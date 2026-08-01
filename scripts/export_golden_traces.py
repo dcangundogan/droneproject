@@ -28,6 +28,16 @@ FIELDS = (
     ("armed", 1),
     ("crashed", 1),
 )
+PHYSICS_FIELDS = (
+    ("position", 3),
+    ("velocity", 3),
+    ("orientation", 3),
+    ("motor_state", 4),
+    ("velocity_command", 3),
+    ("battery", 1),
+    ("health", 1),
+    ("armed", 1),
+)
 DEFAULT_DRONE_COUNTS = (25, 100, 1000)
 DEFAULT_SCENARIOS = (
     "takeoff_hover",
@@ -174,10 +184,10 @@ def _frame_from_state(state: dict, count: int) -> np.ndarray:
     return frame
 
 
-def _manifest_fields() -> list[dict[str, object]]:
+def _manifest_fields(fields=FIELDS) -> list[dict[str, object]]:
     result = []
     offset = 0
-    for name, components in FIELDS:
+    for name, components in fields:
         result.append({"name": name, "components": components, "offset": offset})
         offset += components
     return result
@@ -242,6 +252,81 @@ def export_one(
     return manifest_path
 
 
+def export_physics_substep(
+    simulation_module, source_root: Path, output_dir: Path, count: int, seed: int,
+) -> Path:
+    """Write tick 0 inputs and tick 1 Python output for one physics substep."""
+    _seed_all(seed, simulation_module)
+    rng = np.random.default_rng(seed)
+    config = simulation_module.SimulationConfig(num_drones=count, enable_sensors=False)
+    physics = simulation_module.GPUPhysicsEngine(config, xp=np)
+
+    physics.positions[:] = rng.uniform(-20.0, 20.0, (count, 3)).astype(np.float32)
+    physics.positions[:, 2] = rng.uniform(0.05, 20.0, count).astype(np.float32)
+    physics.velocities[:] = rng.uniform(-2.0, 2.0, (count, 3)).astype(np.float32)
+    physics.orientations[:] = rng.uniform(-0.2, 0.2, (count, 3)).astype(np.float32)
+    physics.motor_states[:] = rng.uniform(0.0, 1.0, (count, 4)).astype(np.float32)
+    physics.velocity_commands[:] = rng.uniform(-5.0, 5.0, (count, 3)).astype(np.float32)
+    physics.velocity_commands[:, 2] = rng.uniform(-6.0, 6.0, count).astype(np.float32)
+    physics.battery[:] = rng.uniform(20.0, 100.0, count).astype(np.float32)
+    physics.health[:] = rng.uniform(40.0, 100.0, count).astype(np.float32)
+    physics.armed[:] = (np.arange(count) % 3) != 0
+
+    def frame() -> np.ndarray:
+        arrays = {
+            "position": physics.positions,
+            "velocity": physics.velocities,
+            "orientation": physics.orientations,
+            "motor_state": physics.motor_states,
+            "velocity_command": physics.velocity_commands,
+            "battery": physics.battery,
+            "health": physics.health,
+            "armed": physics.armed,
+        }
+        result = np.empty((count, sum(width for _, width in PHYSICS_FIELDS)), dtype="<f4")
+        offset = 0
+        for name, width in PHYSICS_FIELDS:
+            values = np.asarray(arrays[name], dtype=np.float32).reshape(count, width)
+            result[:, offset:offset + width] = values
+            offset += width
+        return result
+
+    initial = frame()
+    physics.step(dt=config.physics_dt)
+    expected = frame()
+    stem = f"physics_substep_n{count}_seed{seed}"
+    binary_path = output_dir / f"{stem}.bin"
+    manifest_path = output_dir / f"{stem}.json"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    with binary_path.open("wb") as stream:
+        initial.tofile(stream)
+        expected.tofile(stream)
+
+    stride = initial.shape[1]
+    manifest = {
+        "format": FORMAT_NAME,
+        "version": FORMAT_VERSION,
+        "dtype": "<f4",
+        "layout": "tick-major,drone-major,field-major",
+        "fields": _manifest_fields(PHYSICS_FIELDS),
+        "shape": [2, count, stride],
+        "scenario": "physics_substep",
+        "seed": seed,
+        "duration": config.physics_dt,
+        "control_dt": 0.02,
+        "physics_dt": config.physics_dt,
+        "binary_file": binary_path.name,
+        "binary_bytes": binary_path.stat().st_size,
+        "config": dataclasses.asdict(config),
+        "source": _source_revision(source_root),
+        "generated_at_utc": dt.datetime.now(dt.UTC).isoformat(),
+    }
+    manifest_path.write_text(
+        json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8",
+    )
+    return manifest_path
+
+
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -255,6 +340,10 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--scenarios", nargs="+", choices=DEFAULT_SCENARIOS, default=DEFAULT_SCENARIOS)
     parser.add_argument("--duration", type=float, default=20.0)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument(
+        "--physics-substep", action="store_true",
+        help="export the two-frame single-physics-substep parity fixture",
+    )
     return parser.parse_args()
 
 
@@ -265,10 +354,19 @@ def main() -> int:
     simulation_module = _install_source(source_root)
 
     manifests = []
+    if args.physics_substep:
+        for count in args.drones:
+            print(f"[golden] physics_substep n={count}")
+            manifests.append(export_physics_substep(
+                simulation_module, source_root, output_dir, count, args.seed,
+            ).name)
+        scenarios = ()
+    else:
+        scenarios = args.scenarios
     for count in args.drones:
         if count < 3:
             raise ValueError("at least three drones are required for the cascade trace")
-        for scenario in args.scenarios:
+        for scenario in scenarios:
             print(f"[golden] scenario={scenario} n={count} duration={args.duration:.3f}s")
             manifest = export_one(
                 simulation_module, source_root, output_dir,

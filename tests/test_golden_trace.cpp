@@ -54,6 +54,13 @@ TEST_CASE("SoA state buffers are 32-byte aligned", "[core][phase0]") {
     REQUIRE(is_aligned(state.vx));
     REQUIRE(is_aligned(state.vy));
     REQUIRE(is_aligned(state.vz));
+    REQUIRE(is_aligned(state.roll));
+    REQUIRE(is_aligned(state.pitch));
+    REQUIRE(is_aligned(state.yaw));
+    REQUIRE(is_aligned(state.motor_0));
+    REQUIRE(is_aligned(state.motor_1));
+    REQUIRE(is_aligned(state.motor_2));
+    REQUIRE(is_aligned(state.motor_3));
     REQUIRE(is_aligned(state.target_x));
     REQUIRE(is_aligned(state.target_y));
     REQUIRE(is_aligned(state.target_z));

@@ -58,6 +58,13 @@ struct SwarmState {
     StateBuffer<float> vx;
     StateBuffer<float> vy;
     StateBuffer<float> vz;
+    StateBuffer<float> roll;
+    StateBuffer<float> pitch;
+    StateBuffer<float> yaw;
+    StateBuffer<float> motor_0;
+    StateBuffer<float> motor_1;
+    StateBuffer<float> motor_2;
+    StateBuffer<float> motor_3;
     StateBuffer<float> target_x;
     StateBuffer<float> target_y;
     StateBuffer<float> target_z;
@@ -73,6 +80,13 @@ struct SwarmState {
         vx.resize(count);
         vy.resize(count);
         vz.resize(count);
+        roll.resize(count);
+        pitch.resize(count);
+        yaw.resize(count);
+        motor_0.resize(count);
+        motor_1.resize(count);
+        motor_2.resize(count);
+        motor_3.resize(count);
         target_x.resize(count);
         target_y.resize(count);
         target_z.resize(count);

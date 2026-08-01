@@ -1,7 +1,7 @@
 # paralleldrone native
 
-Native C++20 port of `paralleldronewithoutgazebo`. The project is currently at
-Phase 0: build skeleton and Python-to-C++ golden trace harness.
+Native C++20 port of `paralleldronewithoutgazebo`. Phases 0 and 1 provide the
+build/parity harness and the CPU float32 physics core.
 
 ## Build
 
@@ -35,3 +35,7 @@ Each manifest records source revision/dirty state, exact simulation config,
 field offsets, dimensions, timing, seed, and the associated raw little-endian
 float32 binary. `armed` is included in addition to the prompt's required fields
 because later parity criteria require exact discrete-state agreement.
+
+Use `--physics-substep` to export the two-frame fixtures used by Phase 1. Tick
+zero contains identical engine inputs and tick one contains the Python result
+after one `0.004 s` substep.
