@@ -3,7 +3,9 @@
   "manifests": [
     "takeoff_hover_n25_seed42.json",
     "physics_substep_n25_seed42.json",
-    "physics_substep_n1000_seed42.json"
+    "physics_substep_n1000_seed42.json",
+    "phase2_takeoff_hover_n25_seed42.json",
+    "phase2_waypoint_n25_seed42.json"
   ],
   "version": 1
 }

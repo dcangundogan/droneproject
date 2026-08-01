@@ -52,6 +52,8 @@ DEFAULT_SCENARIOS = (
     "waypoint_obstacles",
     "crash_cascade",
 )
+PHASE2_SCENARIOS = ("phase2_takeoff_hover", "phase2_waypoint")
+ALL_SCENARIOS = DEFAULT_SCENARIOS + PHASE2_SCENARIOS
 
 
 class _NullLogger:
@@ -137,6 +139,10 @@ def _scenario_schedule(sim, name: str, ticks: int) -> Callable[[int], None]:
 
         return crash_action
 
+    if name in PHASE2_SCENARIOS:
+        sim.set_obstacles([])
+        sim.reset()
+
     sim.takeoff(8.0)
 
     actions: dict[str, Callable[[], None]] = {
@@ -148,9 +154,10 @@ def _scenario_schedule(sim, name: str, ticks: int) -> Callable[[int], None]:
         "formation_helix": sim.formation_helix,
         "formation_rings": sim.formation_rings,
         "waypoint_obstacles": lambda: sim.set_waypoint(35.0, 35.0, 8.0),
+        "phase2_waypoint": lambda: sim.set_waypoint(35.0, 35.0, 8.0),
     }
 
-    if name == "takeoff_hover":
+    if name in ("takeoff_hover", "phase2_takeoff_hover"):
         return lambda _tick: None
     if name == "formation_transition":
         def transition_action(tick: int) -> None:
@@ -337,7 +344,7 @@ def _parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--output-dir", type=Path, default=Path("golden-traces"))
     parser.add_argument("--drones", type=int, nargs="+", default=DEFAULT_DRONE_COUNTS)
-    parser.add_argument("--scenarios", nargs="+", choices=DEFAULT_SCENARIOS, default=DEFAULT_SCENARIOS)
+    parser.add_argument("--scenarios", nargs="+", choices=ALL_SCENARIOS, default=DEFAULT_SCENARIOS)
     parser.add_argument("--duration", type=float, default=20.0)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
@@ -374,12 +381,22 @@ def main() -> int:
             )
             manifests.append(manifest.name)
 
+    index_path = output_dir / "index.json"
+    existing_manifests: list[str] = []
+    if index_path.is_file():
+        with contextlib.suppress(json.JSONDecodeError, OSError, KeyError, TypeError):
+            existing = json.loads(index_path.read_text(encoding="utf-8"))
+            if existing["format"] == "paralleldrone-golden-trace-index":
+                existing_manifests = list(existing["manifests"])
+    merged_manifests = existing_manifests + [
+        name for name in manifests if name not in existing_manifests
+    ]
     index = {
         "format": "paralleldrone-golden-trace-index",
         "version": FORMAT_VERSION,
-        "manifests": manifests,
+        "manifests": merged_manifests,
     }
-    (output_dir / "index.json").write_text(
+    index_path.write_text(
         json.dumps(index, indent=2, sort_keys=True) + "\n", encoding="utf-8",
     )
     print(f"[golden] wrote {len(manifests)} trace(s) to {output_dir}")

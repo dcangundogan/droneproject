@@ -30,7 +30,12 @@ function(drone_enable_sanitizers target)
     endif()
 endfunction()
 
-add_library(swarm_core src/sim/physics.cpp)
+add_library(
+    swarm_core
+    src/sim/controller.cpp
+    src/sim/physics.cpp
+    src/sim/simulation.cpp
+)
 target_include_directories(swarm_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 drone_enable_warnings(swarm_core)
 drone_enable_sanitizers(swarm_core)
@@ -70,8 +75,11 @@ if(DRONE_BUILD_TESTS)
     add_executable(
         swarm_tests
         tests/support/golden_trace.cpp
+        tests/support/allocation_probe.cpp
         tests/test_golden_trace.cpp
         tests/test_physics.cpp
+        tests/test_controller_trajectory.cpp
+        tests/test_step_allocations.cpp
     )
     target_include_directories(
         swarm_tests

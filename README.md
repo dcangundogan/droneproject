@@ -1,7 +1,7 @@
 # paralleldrone native
 
-Native C++20 port of `paralleldronewithoutgazebo`. Phases 0 and 1 provide the
-build/parity harness and the CPU float32 physics core.
+Native C++20 port of `paralleldronewithoutgazebo`. Phases 0 through 2 provide
+the build/parity harness, CPU float32 physics core, and CPU all-pairs controller.
 
 ## Build
 
@@ -39,3 +39,6 @@ because later parity criteria require exact discrete-state agreement.
 Use `--physics-substep` to export the two-frame fixtures used by Phase 1. Tick
 zero contains identical engine inputs and tick one contains the Python result
 after one `0.004 s` substep.
+
+Phase 2 fixtures isolate the controller from obstacles and crashes. Generate
+them with `--scenarios phase2_takeoff_hover phase2_waypoint --drones 25`.

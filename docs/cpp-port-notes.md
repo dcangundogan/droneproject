@@ -41,3 +41,24 @@ The Python implementation is the behavioral oracle. The audited components are:
    of an obstacle update. Protocol parity initially preserves this behavior.
 
 No Python behavior was changed in Phase 0.
+
+## Phase 2 checkpoint
+
+The native CPU all-pairs controller preserves the Python loop ordering and
+float32 operations for attraction, kinematic braking, the `0.15 m` deadband,
+approach-boosted drone repulsion, perpendicular damping, and velocity caps.
+The fixed-step loop computes control once at 50 Hz and performs five physics
+substeps at `0.004 s`. Its steady-state `step()` path performs zero heap
+allocations after warmup.
+
+The 20-second, 25-drone golden-trace results on 2026-08-01 were:
+
+- Takeoff and hover position RMS error: `7.8231e-07 m`.
+- Waypoint flight position RMS error: `2.08136e-06 m`.
+- Target values and discrete armed/crashed state matched exactly.
+
+Both trajectories are below the required `0.05 m` RMS limit. The five-test
+suite passed with both GCC 15.2.0 (MinGW) and MSVC 19.44.35222. The validation
+commands were `cmake --build --preset dev && ctest --preset dev` and
+`cmake --build --preset windows-msvc && ctest --preset windows-msvc` from the
+matching compiler environments.
