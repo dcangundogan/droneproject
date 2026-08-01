@@ -1,0 +1,7 @@
+{
+  "format": "paralleldrone-golden-trace-index",
+  "manifests": [
+    "takeoff_hover_n25_seed42.json"
+  ],
+  "version": 1
+}

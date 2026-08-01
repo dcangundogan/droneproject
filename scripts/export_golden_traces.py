@@ -1,0 +1,292 @@
+#!/usr/bin/env python3
+"""Export deterministic Python-simulator traces for native parity tests."""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import dataclasses
+import datetime as dt
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from typing import Callable
+
+import numpy as np
+
+
+FORMAT_NAME = "paralleldrone-golden-trace"
+FORMAT_VERSION = 1
+FIELDS = (
+    ("position", 3),
+    ("velocity", 3),
+    ("target", 3),
+    ("battery", 1),
+    ("health", 1),
+    ("armed", 1),
+    ("crashed", 1),
+)
+DEFAULT_DRONE_COUNTS = (25, 100, 1000)
+DEFAULT_SCENARIOS = (
+    "takeoff_hover",
+    "formation_grid",
+    "formation_circle",
+    "formation_v",
+    "formation_column",
+    "formation_arrow",
+    "formation_helix",
+    "formation_rings",
+    "formation_transition",
+    "waypoint_obstacles",
+    "crash_cascade",
+)
+
+
+class _NullLogger:
+    def setup_drone_session(self, _count: int) -> None:
+        pass
+
+    def update_main_log(self, _fps: float, _count: int) -> None:
+        pass
+
+    def log_drone_data(self, *_args, **_kwargs) -> None:
+        pass
+
+
+def _source_revision(source_root: Path) -> dict[str, object]:
+    def git(*args: str) -> str:
+        result = subprocess.run(
+            ["git", "-c", f"safe.directory={source_root.resolve()}", *args],
+            cwd=source_root, text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False,
+        )
+        return result.stdout.strip() if result.returncode == 0 else "unknown"
+
+    return {
+        "root": str(source_root.resolve()),
+        "commit": git("rev-parse", "HEAD"),
+        "dirty": bool(git("status", "--porcelain")),
+    }
+
+
+def _install_source(source_root: Path):
+    required = source_root / "paralleldrone" / "gpu" / "simulation.py"
+    if not required.is_file():
+        raise FileNotFoundError(f"Python simulator not found: {required}")
+    sys.path.insert(0, str(source_root))
+
+    from paralleldrone.gpu import simulation as simulation_module
+
+    simulation_module.get_logger = lambda: _NullLogger()
+    return simulation_module
+
+
+def _seed_all(seed: int, simulation_module) -> None:
+    np.random.seed(seed)
+    if simulation_module.GPU_AVAILABLE:
+        simulation_module.cp.random.seed(seed)
+
+
+def _prepare_sim(simulation_module, count: int, seed: int):
+    _seed_all(seed, simulation_module)
+    sim = simulation_module.GPUSwarmSimulation(
+        num_drones=count, enable_sensors=False, mode="CPU",
+    )
+    # Formation planning is normally asynchronous. Golden generation runs it
+    # inline so identical seeds cannot differ because of worker scheduling.
+    if sim._formation_executor is not None:
+        sim._formation_executor.shutdown()
+        sim._formation_executor = None
+    sim.reset()
+    return sim
+
+
+def _scenario_schedule(sim, name: str, ticks: int) -> Callable[[int], None]:
+    action_tick = max(1, ticks // 4)
+    transition_tick = max(action_tick + 1, ticks // 2)
+
+    if name == "crash_cascade":
+        sim.set_obstacles([])
+        sim.arm_all()
+        positions = np.zeros((sim.num_drones, 3), dtype=np.float32)
+        positions[:, 0] = np.arange(sim.num_drones, dtype=np.float32) * 10.0
+        positions[:, 2] = 5.0
+        sim.physics.positions[:] = positions
+        sim.controller.targets[:] = positions
+
+        def crash_action(tick: int) -> None:
+            if tick == action_tick:
+                sim.physics.positions[0] = (0.0, 0.0, 5.0)
+                sim.physics.positions[1] = (0.1, 0.0, 5.0)
+            elif tick == transition_tick and sim.num_drones >= 3:
+                # Drone 2 enters the wreck radius after drones 0/1 have
+                # crashed. The Python cascade mask must keep drone 2 live.
+                sim.physics.positions[2] = (0.2, 0.0, 5.0)
+
+        return crash_action
+
+    sim.takeoff(8.0)
+
+    actions: dict[str, Callable[[], None]] = {
+        "formation_grid": sim.formation_grid,
+        "formation_circle": sim.formation_circle,
+        "formation_v": sim.formation_v,
+        "formation_column": sim.formation_column,
+        "formation_arrow": sim.formation_arrow,
+        "formation_helix": sim.formation_helix,
+        "formation_rings": sim.formation_rings,
+        "waypoint_obstacles": lambda: sim.set_waypoint(35.0, 35.0, 8.0),
+    }
+
+    if name == "takeoff_hover":
+        return lambda _tick: None
+    if name == "formation_transition":
+        def transition_action(tick: int) -> None:
+            if tick == action_tick:
+                sim.formation_grid()
+            elif tick == transition_tick:
+                sim.formation_circle()
+
+        return transition_action
+    if name not in actions:
+        raise ValueError(f"unknown scenario: {name}")
+
+    action = actions[name]
+    return lambda tick: action() if tick == action_tick else None
+
+
+def _frame_from_state(state: dict, count: int) -> np.ndarray:
+    frame = np.empty((count, sum(width for _, width in FIELDS)), dtype="<f4")
+    offset = 0
+    for key, width in FIELDS:
+        source_key = {
+            "position": "positions",
+            "velocity": "velocities",
+            "target": "targets",
+        }.get(key, key)
+        values = np.asarray(state[source_key], dtype=np.float32)
+        if width == 1:
+            values = values.reshape(count, 1)
+        frame[:, offset:offset + width] = values
+        offset += width
+    return frame
+
+
+def _manifest_fields() -> list[dict[str, object]]:
+    result = []
+    offset = 0
+    for name, components in FIELDS:
+        result.append({"name": name, "components": components, "offset": offset})
+        offset += components
+    return result
+
+
+def export_one(
+    simulation_module,
+    source_root: Path,
+    output_dir: Path,
+    scenario: str,
+    count: int,
+    duration: float,
+    seed: int,
+) -> Path:
+    sim = _prepare_sim(simulation_module, count, seed)
+    tick_count = int(round(duration / sim.control_dt))
+    if tick_count < 1:
+        sim.shutdown()
+        raise ValueError("duration must contain at least one 0.02 s control tick")
+
+    before_step = _scenario_schedule(sim, scenario, tick_count)
+    stem = f"{scenario}_n{count}_seed{seed}"
+    binary_path = output_dir / f"{stem}.bin"
+    temporary_path = binary_path.with_suffix(".bin.tmp")
+    manifest_path = output_dir / f"{stem}.json"
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        with temporary_path.open("wb") as stream:
+            for tick in range(tick_count):
+                before_step(tick)
+                sim.step()
+                _frame_from_state(sim.get_state(include_sensors=False), count).tofile(stream)
+        temporary_path.replace(binary_path)
+
+        stride = sum(width for _, width in FIELDS)
+        manifest = {
+            "format": FORMAT_NAME,
+            "version": FORMAT_VERSION,
+            "dtype": "<f4",
+            "layout": "tick-major,drone-major,field-major",
+            "fields": _manifest_fields(),
+            "shape": [tick_count, count, stride],
+            "scenario": scenario,
+            "seed": seed,
+            "duration": tick_count * sim.control_dt,
+            "control_dt": sim.control_dt,
+            "physics_dt": sim.config.physics_dt,
+            "binary_file": binary_path.name,
+            "binary_bytes": binary_path.stat().st_size,
+            "config": dataclasses.asdict(sim.config),
+            "source": _source_revision(source_root),
+            "generated_at_utc": dt.datetime.now(dt.UTC).isoformat(),
+        }
+        manifest_path.write_text(
+            json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8",
+        )
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            temporary_path.unlink()
+        sim.shutdown()
+    return manifest_path
+
+
+def _parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--source-root", type=Path,
+        default=os.environ.get("PARALLELDRONE_SOURCE_ROOT"),
+        required="PARALLELDRONE_SOURCE_ROOT" not in os.environ,
+        help="checkout containing the Python paralleldrone package",
+    )
+    parser.add_argument("--output-dir", type=Path, default=Path("golden-traces"))
+    parser.add_argument("--drones", type=int, nargs="+", default=DEFAULT_DRONE_COUNTS)
+    parser.add_argument("--scenarios", nargs="+", choices=DEFAULT_SCENARIOS, default=DEFAULT_SCENARIOS)
+    parser.add_argument("--duration", type=float, default=20.0)
+    parser.add_argument("--seed", type=int, default=42)
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = _parse_args()
+    source_root = args.source_root.resolve()
+    output_dir = args.output_dir.resolve()
+    simulation_module = _install_source(source_root)
+
+    manifests = []
+    for count in args.drones:
+        if count < 3:
+            raise ValueError("at least three drones are required for the cascade trace")
+        for scenario in args.scenarios:
+            print(f"[golden] scenario={scenario} n={count} duration={args.duration:.3f}s")
+            manifest = export_one(
+                simulation_module, source_root, output_dir,
+                scenario, count, args.duration, args.seed,
+            )
+            manifests.append(manifest.name)
+
+    index = {
+        "format": "paralleldrone-golden-trace-index",
+        "version": FORMAT_VERSION,
+        "manifests": manifests,
+    }
+    (output_dir / "index.json").write_text(
+        json.dumps(index, indent=2, sort_keys=True) + "\n", encoding="utf-8",
+    )
+    print(f"[golden] wrote {len(manifests)} trace(s) to {output_dir}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

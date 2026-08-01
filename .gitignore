@@ -1,0 +1,7 @@
+/cmake-build-*/
+/out/
+/logs/
+/.idea/
+__pycache__/
+*.pyc
+*.tmp
