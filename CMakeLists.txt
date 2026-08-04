@@ -103,7 +103,7 @@ endif()
 
 # GL-free half of the renderer. Kept separate so swarm_tests can link it and
 # assert every ported parity value without a window or a GPU.
-add_library(render_core src/render/camera.cpp src/render/coords.cpp src/render/replay/source.cpp)
+add_library(render_core src/render/camera.cpp src/render/coords.cpp src/render/replay/source.cpp src/render/profiler.cpp)
 target_link_libraries(render_core PUBLIC swarm_core glm::glm)
 target_include_directories(render_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 drone_enable_warnings(render_core)
@@ -176,6 +176,7 @@ if(DRONE_BUILD_TESTS)
         tests/test_coords.cpp
         tests/test_replay_source.cpp
         tests/test_camera.cpp
+        tests/test_profiler.cpp
     )
     if(DRONE_ENABLE_CUDA)
         target_sources(swarm_tests PRIVATE tests/test_cuda_kernels.cpp)
