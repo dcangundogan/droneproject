@@ -169,3 +169,42 @@ TEST_CASE("non-finite input is encoded as zero and decodes as zero",
     REQUIRE(decoded.x[0] == 0.0F);
     REQUIRE(decoded.y[0] == 0.0F);
 }
+
+TEST_CASE("an oversized n on a state line is rejected without UB",
+          "[r0][protocol-decoder]") {
+    // A finite double that overflows the std::size_t cast outright: casting
+    // it unguarded is UB per [conv.fpint].
+    double time = 0.0;
+    drone::SwarmState state;
+    REQUIRE_FALSE(drone::net::ProtocolDecoder::state(
+        R"({"type":"state","t":1.0,"n":1e300})", time, state));
+
+    // A value that casts cleanly but is wildly larger than this short line
+    // could ever encode; must be rejected before SwarmState::resize ever
+    // reaches AlignedAllocator::allocate (which throws for this size).
+    REQUIRE_FALSE(drone::net::ProtocolDecoder::state(
+        R"({"type":"state","t":1.0,"n":99999999999})", time, state));
+
+    // Same guard applies to meta and obstacles.
+    drone::net::Meta meta;
+    REQUIRE_FALSE(drone::net::ProtocolDecoder::meta(
+        R"({"type":"meta","start_time":0.0,"scenario":null,"sim_dt":0.004,)"
+        R"("n":1e300})",
+        meta));
+    std::vector<drone::Obstacle> obstacles;
+    REQUIRE_FALSE(drone::net::ProtocolDecoder::obstacles(
+        R"({"type":"obstacles","t":0.0,"n":1e300,"obstacles":[]})", time,
+        obstacles));
+}
+
+TEST_CASE("a deeply nested unknown value is rejected without stack overflow",
+          "[r0][protocol-decoder]") {
+    // Thousands of unmatched '[' under an unknown key must not recurse the
+    // call stack to death; skip_value's depth bound must trip well before
+    // that and return false.
+    double time = 0.0;
+    drone::SwarmState state;
+    std::string line = R"({"type":"state","t":1.0,"n":0,"unknown":)";
+    line.append(100000, '[');
+    REQUIRE_FALSE(drone::net::ProtocolDecoder::state(line, time, state));
+}

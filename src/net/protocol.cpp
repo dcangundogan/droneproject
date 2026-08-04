@@ -165,6 +165,12 @@ const std::string& ProtocolEncoder::obstacles(
 
 namespace {
 
+// Bound on skip_value's recursion depth. A corrupted line with thousands of
+// nested brackets under an unknown key must be rejected, not recurse until
+// the stack overflows; no legitimate protocol-v1 value nests anywhere close
+// to this deep.
+constexpr int kMaxSkipDepth = 64;
+
 struct Cursor {
     const char* p;
     const char* end;
@@ -248,59 +254,65 @@ bool Cursor::key(std::string& out) {
     return eat(':');
 }
 
-bool Cursor::skip_value() noexcept {
-    skip_ws();
-    if (p >= end) return false;
-    const char c = *p;
-    if (c == '"') {
-        ++p;
-        while (p < end && *p != '"') {
-            if (*p == '\\') {
-                ++p;
-                if (p >= end) return false;
+// Recursion-depth-bounded implementation behind Cursor::skip_value. A free
+// function (rather than a further member of Cursor) so the depth counter is
+// an explicit parameter, not mutable state on the cursor.
+[[nodiscard]] bool skip_value_bounded(Cursor& c, int depth) noexcept {
+    if (depth > kMaxSkipDepth) return false;
+    c.skip_ws();
+    if (c.p >= c.end) return false;
+    const char ch = *c.p;
+    if (ch == '"') {
+        ++c.p;
+        while (c.p < c.end && *c.p != '"') {
+            if (*c.p == '\\') {
+                ++c.p;
+                if (c.p >= c.end) return false;
             }
-            ++p;
+            ++c.p;
         }
-        if (p >= end) return false;
-        ++p;
+        if (c.p >= c.end) return false;
+        ++c.p;
         return true;
     }
-    if (c == '{' || c == '[') {
-        const char close = (c == '{') ? '}' : ']';
-        ++p;
-        skip_ws();
-        if (p < end && *p == close) { ++p; return true; }
+    if (ch == '{' || ch == '[') {
+        const char close = (ch == '{') ? '}' : ']';
+        ++c.p;
+        c.skip_ws();
+        if (c.p < c.end && *c.p == close) { ++c.p; return true; }
         while (true) {
-            if (c == '{') {
-                skip_ws();
-                if (p >= end || *p != '"') return false;
-                if (!skip_value()) return false;  // the key string itself
-                if (!eat(':')) return false;
-                if (!skip_value()) return false;
+            if (ch == '{') {
+                c.skip_ws();
+                if (c.p >= c.end || *c.p != '"') return false;
+                if (!skip_value_bounded(c, depth + 1)) return false;  // the key string itself
+                if (!c.eat(':')) return false;
+                if (!skip_value_bounded(c, depth + 1)) return false;
             } else {
-                if (!skip_value()) return false;
+                if (!skip_value_bounded(c, depth + 1)) return false;
             }
-            skip_ws();
-            if (p < end && *p == ',') { ++p; continue; }
-            if (p < end && *p == close) { ++p; return true; }
+            c.skip_ws();
+            if (c.p < c.end && *c.p == ',') { ++c.p; continue; }
+            if (c.p < c.end && *c.p == close) { ++c.p; return true; }
             return false;
         }
     }
-    if (c == 't') {
-        if (end - p >= 4 && std::strncmp(p, "true", 4) == 0) { p += 4; return true; }
+    if (ch == 't') {
+        if (c.end - c.p >= 4 && std::strncmp(c.p, "true", 4) == 0) { c.p += 4; return true; }
         return false;
     }
-    if (c == 'f') {
-        if (end - p >= 5 && std::strncmp(p, "false", 5) == 0) { p += 5; return true; }
+    if (ch == 'f') {
+        if (c.end - c.p >= 5 && std::strncmp(c.p, "false", 5) == 0) { c.p += 5; return true; }
         return false;
     }
-    if (c == 'n') {
-        if (end - p >= 4 && std::strncmp(p, "null", 4) == 0) { p += 4; return true; }
+    if (ch == 'n') {
+        if (c.end - c.p >= 4 && std::strncmp(c.p, "null", 4) == 0) { c.p += 4; return true; }
         return false;
     }
     double tmp = 0.0;
-    return number(tmp);
+    return c.number(tmp);
 }
+
+bool Cursor::skip_value() noexcept { return skip_value_bounded(*this, 0); }
 
 // Reads `[a,b,c]` into three floats.
 [[nodiscard]] bool read_vec3(Cursor& c, float& x, float& y, float& z) {
@@ -377,6 +389,24 @@ bool Cursor::skip_value() noexcept {
     return c.eat(']');
 }
 
+// Reads a JSON number meant to be an element count (the envelope's "n") and
+// bounds it before it is ever cast to std::size_t or used to size an
+// allocation. `nd > max_count` rejects both values that overflow the
+// std::size_t cast outright (e.g. 1e300 -- UB per [conv.fpint] if cast
+// unchecked) and values that fit but could never be backed by this many
+// bytes of JSON (e.g. "n":99999999999 on a short line), which would
+// otherwise reach SwarmState::resize/AlignedAllocator::allocate and throw
+// std::bad_array_new_length or std::bad_alloc instead of returning false. No
+// envelope can encode more than one element per byte of `line`, so
+// `line.size()` is a safe, cheap upper bound that needs no arbitrary cap.
+[[nodiscard]] bool read_count(Cursor& c, std::size_t max_count, std::size_t& out) noexcept {
+    double nd = 0.0;
+    if (!c.number(nd)) return false;
+    if (!(nd >= 0.0) || nd > static_cast<double>(max_count)) return false;
+    out = static_cast<std::size_t>(nd);
+    return true;
+}
+
 // Reads a single obstacle object; used inside ProtocolDecoder::obstacles.
 [[nodiscard]] bool read_obstacle(Cursor& c, Obstacle& out) {
     if (!c.eat('{')) return false;
@@ -429,6 +459,12 @@ bool Cursor::skip_value() noexcept {
         } else if (field == "variant") {
             double value = 0.0;
             if (!c.number(value)) return false;
+            // Guard against UB from casting an out-of-int-range double
+            // ([conv.fpint]) before narrowing.
+            if (value < static_cast<double>(std::numeric_limits<int>::min()) ||
+                value > static_cast<double>(std::numeric_limits<int>::max())) {
+                return false;
+            }
             variant = static_cast<int>(value);
         } else if (!c.skip_value()) {
             return false;
@@ -535,10 +571,7 @@ bool ProtocolDecoder::meta(std::string_view line, Meta& out) {
             if (!c.number(sim_dt)) return false;
             has_sim_dt = true;
         } else if (field == "n") {
-            double nd = 0.0;
-            if (!c.number(nd)) return false;
-            if (nd < 0.0) return false;
-            n = static_cast<std::size_t>(nd);
+            if (!read_count(c, line.size(), n)) return false;
             has_n = true;
         } else if (!c.skip_value()) {
             return false;
@@ -595,10 +628,7 @@ bool ProtocolDecoder::state(std::string_view line, double& time, SwarmState& out
             if (!c.number(t_value)) return false;
             has_t = true;
         } else if (field == "n") {
-            double nd = 0.0;
-            if (!c.number(nd)) return false;
-            if (nd < 0.0) return false;
-            n = static_cast<std::size_t>(nd);
+            if (!read_count(c, line.size(), n)) return false;
             has_n = true;
             out.resize(n);
         } else if (field == "pos") {
@@ -676,10 +706,7 @@ bool ProtocolDecoder::obstacles(
             if (!c.number(t_value)) return false;
             has_t = true;
         } else if (field == "n") {
-            double nd = 0.0;
-            if (!c.number(nd)) return false;
-            if (nd < 0.0) return false;
-            n = static_cast<std::size_t>(nd);
+            if (!read_count(c, line.size(), n)) return false;
             has_n = true;
         } else if (field == "obstacles") {
             if (!c.eat('[')) return false;
