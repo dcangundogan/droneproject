@@ -5,6 +5,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "core/state.hpp"
 #include "sim/obstacles.hpp"
@@ -38,6 +39,21 @@ private:
     void vec3(float x, float y, float z);
 
     std::string buffer_;
+};
+
+enum class EnvelopeType { meta, state, obstacles, unknown };
+
+// Decodes exactly what ProtocolEncoder emits. Hand-rolled rather than DOM-based
+// because a 10,000-drone state envelope is ~1.56 MB and a replay fixture is
+// hundreds of megabytes; a DOM per line is unaffordable. Order-tolerant on keys.
+class ProtocolDecoder {
+public:
+    [[nodiscard]] static EnvelopeType peek(std::string_view line) noexcept;
+    [[nodiscard]] static bool meta(std::string_view line, Meta& out);
+    [[nodiscard]] static bool state(std::string_view line, double& time, SwarmState& out);
+    [[nodiscard]] static bool obstacles(
+        std::string_view line, double& time, std::vector<Obstacle>& out
+    );
 };
 
 }  // namespace drone::net

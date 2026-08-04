@@ -152,6 +152,7 @@ if(DRONE_BUILD_TESTS)
         tests/test_options.cpp
         tests/test_phase3_trajectory.cpp
         tests/test_protocol.cpp
+        tests/test_protocol_decoder.cpp
         tests/test_scenario.cpp
         tests/test_unified_websocket_server.cpp
         tests/test_frame_recorder.cpp
