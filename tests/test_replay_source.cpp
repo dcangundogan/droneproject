@@ -5,6 +5,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 
@@ -36,6 +37,22 @@ std::filesystem::path write_fixture(
     out.close();
     std::filesystem::remove(std::filesystem::path(path).concat(".dvr"));
     return path;
+}
+
+// Overwrites `size` bytes of `sidecar` at `offset`, simulating a corrupted
+// .dvr header field while leaving the rest of the file intact. Offsets
+// match the sidecar header layout this task documents: char magic[4] (0),
+// uint32 format_version (4), uint64 source_size (8), int64 source_mtime
+// (16), uint64 frames (24), uint64 count (32) -- pinned on the production
+// side by static_asserts on offsetof(SidecarHeader, ...) in source.cpp.
+void corrupt_sidecar_bytes(
+    const std::filesystem::path& sidecar, std::streamoff offset, const void* data,
+    std::size_t size
+) {
+    std::fstream file(sidecar, std::ios::binary | std::ios::in | std::ios::out);
+    REQUIRE(file.is_open());
+    file.seekp(offset);
+    file.write(static_cast<const char*>(data), static_cast<std::streamsize>(size));
 }
 
 }  // namespace
@@ -127,6 +144,42 @@ TEST_CASE("the sidecar cache reproduces a direct parse", "[r0][replay]") {
     REQUIRE(warm.stats().duration == Approx(cold.duration));
     REQUIRE(warm.current().z[5] == 5.0F);
 
+    // Compare every retained field across every frame between the cached
+    // load and an independent direct parse of identical content -- the
+    // spot checks above alone would miss, e.g., a swapped pos_y_/pos_z_
+    // between write_cache and load_from_cache.
+    {
+        const auto direct_copy =
+            std::filesystem::temp_directory_path() / "replay_cache_direct.jsonl";
+        // Some libstdc++ builds don't honour overwrite_existing reliably
+        // against a leftover file from a prior run, so remove it first.
+        std::filesystem::remove(direct_copy);
+        std::filesystem::copy_file(
+            path, direct_copy, std::filesystem::copy_options::overwrite_existing
+        );
+        std::filesystem::remove(std::filesystem::path(direct_copy).concat(".dvr"));
+        drone::render::ReplaySource direct(direct_copy);
+        REQUIRE_FALSE(direct.stats().from_cache);
+        REQUIRE(direct.stats().frames == warm.stats().frames);
+
+        for (std::size_t f = 0; f < direct.stats().frames; ++f) {
+            const double t = static_cast<double>(f) / 30.0;
+            direct.seek(t);
+            warm.seek(t);
+            const auto a = direct.current();
+            const auto b = warm.current();
+            REQUIRE(a.count == b.count);
+            for (std::size_t i = 0; i < a.count; ++i) {
+                REQUIRE(a.x[i] == b.x[i]);
+                REQUIRE(a.y[i] == b.y[i]);
+                REQUIRE(a.z[i] == b.z[i]);
+                REQUIRE(a.yaw[i] == b.yaw[i]);
+                REQUIRE(a.armed[i] == b.armed[i]);
+                REQUIRE(a.crashed[i] == b.crashed[i]);
+            }
+        }
+    }
+
     // A stale sidecar must be rejected rather than silently believed.
     {
         std::ofstream corrupt(sidecar, std::ios::binary | std::ios::trunc);
@@ -135,6 +188,58 @@ TEST_CASE("the sidecar cache reproduces a direct parse", "[r0][replay]") {
     drone::render::ReplaySource rebuilt(path);
     REQUIRE_FALSE(rebuilt.stats().from_cache);
     REQUIRE(rebuilt.stats().frames == cold.frames);
+    REQUIRE(std::filesystem::exists(sidecar));  // rebuilt with a fresh, valid sidecar
+
+    // A full-length header with a corrupted magic must be rejected too --
+    // "XXXX garbage" above is only 12 bytes and never reaches this check.
+    {
+        const char bad_magic[4] = {'X', 'X', 'X', 'X'};
+        corrupt_sidecar_bytes(sidecar, 0, bad_magic, sizeof(bad_magic));
+        drone::render::ReplaySource source(path);
+        REQUIRE_FALSE(source.stats().from_cache);
+        REQUIRE(source.stats().frames == cold.frames);
+    }
+
+    // A mismatched format_version must be rejected.
+    {
+        const std::uint32_t bad_version = 99;
+        corrupt_sidecar_bytes(sidecar, 4, &bad_version, sizeof(bad_version));
+        drone::render::ReplaySource source(path);
+        REQUIRE_FALSE(source.stats().from_cache);
+        REQUIRE(source.stats().frames == cold.frames);
+    }
+
+    // A mismatched source_size must be rejected.
+    {
+        const std::uint64_t bad_size = 123456789ULL;
+        corrupt_sidecar_bytes(sidecar, 8, &bad_size, sizeof(bad_size));
+        drone::render::ReplaySource source(path);
+        REQUIRE_FALSE(source.stats().from_cache);
+        REQUIRE(source.stats().frames == cold.frames);
+    }
+
+    // A mismatched source_mtime must be rejected.
+    {
+        const std::int64_t bad_mtime = 123456789LL;
+        corrupt_sidecar_bytes(sidecar, 16, &bad_mtime, sizeof(bad_mtime));
+        drone::render::ReplaySource source(path);
+        REQUIRE_FALSE(source.stats().from_cache);
+        REQUIRE(source.stats().frames == cold.frames);
+    }
+
+    // A header with valid magic/version/size/mtime but a corrupted `frames`
+    // must fall back to re-parsing and yield correct data -- not throw a
+    // wrong exception type out of the constructor, and not hand the
+    // renderer a FrameView pointing past undersized buffers. This is the
+    // case the Critical review finding targeted.
+    {
+        const std::uint64_t bad_frames = 0xFFFFFFFFULL;
+        corrupt_sidecar_bytes(sidecar, 24, &bad_frames, sizeof(bad_frames));
+        drone::render::ReplaySource source(path);
+        REQUIRE_FALSE(source.stats().from_cache);
+        REQUIRE(source.stats().frames == cold.frames);
+        REQUIRE(source.current().z[5] == 5.0F);
+    }
 }
 
 TEST_CASE("obstacles envelopes are retained", "[r0][replay]") {
