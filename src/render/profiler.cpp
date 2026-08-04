@@ -14,19 +14,12 @@ constexpr double budget_ms = 16.667;  // 60 FPS
 }
 
 Profiler::Profiler(std::size_t window)
-    : window_(window),
-      cpu_samples_(new double[stage_count * window]),
-      gpu_samples_(new double[stage_count * window]),
-      scratch_(new double[window]) {
-    // Initialize all samples to 0.0.
-    std::fill(cpu_samples_, cpu_samples_ + stage_count * window, 0.0);
-    std::fill(gpu_samples_, gpu_samples_ + stage_count * window, 0.0);
-}
-
-Profiler::~Profiler() {
-    delete[] cpu_samples_;
-    delete[] gpu_samples_;
-    delete[] scratch_;
+    : window_(window > 0 ? window : 1),
+      cpu_samples_(stage_count * window_, 0.0),
+      gpu_samples_(stage_count * window_, 0.0),
+      frame_numbers_(window_, 0),
+      cpu_sample_counts_(stage_count, 0),
+      gpu_sample_counts_(stage_count, 0) {
 }
 
 void Profiler::begin_frame() noexcept {
@@ -38,6 +31,7 @@ void Profiler::add_cpu_sample(Stage stage, double milliseconds) noexcept {
     std::size_t idx = static_cast<std::size_t>(stage);
     if (idx >= stage_count) return;
     cpu_samples_[idx * window_ + head_] = milliseconds;
+    cpu_sample_counts_[idx] = std::min(cpu_sample_counts_[idx] + 1, window_);
 
     // Track frame and present times separately for dropped frame detection.
     if (stage == Stage::frame) {
@@ -51,9 +45,11 @@ void Profiler::add_gpu_sample(Stage stage, double milliseconds) noexcept {
     std::size_t idx = static_cast<std::size_t>(stage);
     if (idx >= stage_count) return;
     gpu_samples_[idx * window_ + head_] = milliseconds;
+    gpu_sample_counts_[idx] = std::min(gpu_sample_counts_[idx] + 1, window_);
 }
 
 void Profiler::end_frame() noexcept {
+    frame_numbers_[head_] = frame_count_;
     ++frame_count_;
 
     // Check if this frame exceeded the budget.
@@ -66,65 +62,116 @@ void Profiler::end_frame() noexcept {
     head_ = (head_ + 1) % window_;
 }
 
-double Profiler::mean(Stage stage) const noexcept {
+double Profiler::mean_cpu(Stage stage) const noexcept {
     std::size_t idx = static_cast<std::size_t>(stage);
     if (idx >= stage_count) return 0.0;
 
-    if (frame_count_ == 0) return 0.0;
-
-    // Determine how many samples are actually valid.
-    std::size_t count = std::min(frame_count_, window_);
+    std::size_t count = cpu_sample_counts_[idx];
+    if (count == 0) return 0.0;
 
     double sum = 0.0;
-    for (std::size_t i = 0; i < count; ++i) {
-        sum += cpu_samples_[idx * window_ + i] + gpu_samples_[idx * window_ + i];
+    for (std::size_t i = 0; i < window_; ++i) {
+        sum += cpu_samples_[idx * window_ + i];
     }
 
     return sum / static_cast<double>(count);
 }
 
-double Profiler::p99(Stage stage) const noexcept {
+double Profiler::p99_cpu(Stage stage) const noexcept {
     std::size_t idx = static_cast<std::size_t>(stage);
     if (idx >= stage_count) return 0.0;
 
-    if (frame_count_ == 0) return 0.0;
+    std::size_t count = cpu_sample_counts_[idx];
+    if (count == 0) return 0.0;
 
-    // Determine how many samples are actually valid.
-    std::size_t count = std::min(frame_count_, window_);
+    // Allocate scratch space on the stack for this calculation.
+    std::vector<double> scratch(count);
 
     // Copy samples to scratch space.
     for (std::size_t i = 0; i < count; ++i) {
-        scratch_[i] = cpu_samples_[idx * window_ + i] + gpu_samples_[idx * window_ + i];
+        scratch[i] = cpu_samples_[idx * window_ + i];
     }
 
     // Sort for percentile calculation.
-    std::sort(scratch_, scratch_ + count);
+    std::sort(scratch.begin(), scratch.end());
 
-    // Nearest-rank method: index = ceil(p * (n - 1) / 100)
-    // This ensures that with n samples, the 99th percentile is at index ceil(0.99 * (n - 1))
-    // For 100 samples: index = ceil(0.99 * 99) = ceil(98.01) = 99 (the last element) ✓
-    // For 4 samples: index = ceil(0.99 * 3) = ceil(2.97) = 3 (the last element) ✓
-
+    // Nearest-rank method: index = ceil(99 * (count - 1) / 100)
     if (count == 1) {
-        return scratch_[0];
+        return scratch[0];
     }
 
     // index = ceil(99 * (count - 1) / 100)
     // Using integer arithmetic: ceil(a/b) = (a + b - 1) / b
     std::size_t index = (99 * (count - 1) + 99) / 100;
 
-    return scratch_[index];
+    return scratch[index];
 }
 
-double Profiler::last(Stage stage) const noexcept {
+double Profiler::last_cpu(Stage stage) const noexcept {
     std::size_t idx = static_cast<std::size_t>(stage);
     if (idx >= stage_count) return 0.0;
 
-    if (frame_count_ == 0) return 0.0;
+    if (cpu_sample_counts_[idx] == 0) return 0.0;
 
     // The last sample is at (head_ - 1 + window_) % window_.
     std::size_t last_idx = (head_ + window_ - 1) % window_;
-    return cpu_samples_[idx * window_ + last_idx] + gpu_samples_[idx * window_ + last_idx];
+    return cpu_samples_[idx * window_ + last_idx];
+}
+
+double Profiler::mean_gpu(Stage stage) const noexcept {
+    std::size_t idx = static_cast<std::size_t>(stage);
+    if (idx >= stage_count) return 0.0;
+
+    std::size_t count = gpu_sample_counts_[idx];
+    if (count == 0) return 0.0;
+
+    double sum = 0.0;
+    for (std::size_t i = 0; i < window_; ++i) {
+        sum += gpu_samples_[idx * window_ + i];
+    }
+
+    return sum / static_cast<double>(count);
+}
+
+double Profiler::p99_gpu(Stage stage) const noexcept {
+    std::size_t idx = static_cast<std::size_t>(stage);
+    if (idx >= stage_count) return 0.0;
+
+    std::size_t count = gpu_sample_counts_[idx];
+    if (count == 0) return 0.0;
+
+    // Allocate scratch space on the stack for this calculation.
+    std::vector<double> scratch(count);
+
+    // Copy samples to scratch space.
+    for (std::size_t i = 0; i < count; ++i) {
+        scratch[i] = gpu_samples_[idx * window_ + i];
+    }
+
+    // Sort for percentile calculation.
+    std::sort(scratch.begin(), scratch.end());
+
+    // Nearest-rank method: index = ceil(99 * (count - 1) / 100)
+    if (count == 1) {
+        return scratch[0];
+    }
+
+    // index = ceil(99 * (count - 1) / 100)
+    // Using integer arithmetic: ceil(a/b) = (a + b - 1) / b
+    std::size_t index = (99 * (count - 1) + 99) / 100;
+
+    return scratch[index];
+}
+
+double Profiler::last_gpu(Stage stage) const noexcept {
+    std::size_t idx = static_cast<std::size_t>(stage);
+    if (idx >= stage_count) return 0.0;
+
+    if (gpu_sample_counts_[idx] == 0) return 0.0;
+
+    // The last sample is at (head_ - 1 + window_) % window_.
+    std::size_t last_idx = (head_ + window_ - 1) % window_;
+    return gpu_samples_[idx * window_ + last_idx];
 }
 
 std::uint64_t Profiler::frames() const noexcept {
@@ -144,14 +191,30 @@ void Profiler::write_csv(const std::filesystem::path& path) const {
     // Write header.
     out << "frame,stage,cpu_ms,gpu_ms\n";
 
-    // Write per-frame rows.
-    std::size_t count = std::min(frame_count_, window_);
-    for (std::size_t frame_idx = 0; frame_idx < count; ++frame_idx) {
+    // Determine how many live samples we have.
+    std::size_t live_count = std::min(frame_count_, window_);
+
+    // Write per-frame rows in chronological order (oldest first).
+    // Find the oldest sample in the ring.
+    std::size_t oldest_idx;
+    if (frame_count_ <= window_) {
+        // Ring hasn't wrapped yet, oldest is at index 0.
+        oldest_idx = 0;
+    } else {
+        // Ring has wrapped, oldest is at current head_.
+        oldest_idx = head_;
+    }
+
+    // Iterate through live samples in chronological order.
+    for (std::size_t i = 0; i < live_count; ++i) {
+        std::size_t ring_idx = (oldest_idx + i) % window_;
+        std::uint64_t real_frame = frame_numbers_[ring_idx];
+
         for (std::size_t stage_idx = 0; stage_idx < stage_count; ++stage_idx) {
             Stage stage = static_cast<Stage>(stage_idx);
-            double cpu = cpu_samples_[stage_idx * window_ + frame_idx];
-            double gpu = gpu_samples_[stage_idx * window_ + frame_idx];
-            out << frame_idx << "," << stage_name(stage) << "," << cpu << "," << gpu << "\n";
+            double cpu = cpu_samples_[stage_idx * window_ + ring_idx];
+            double gpu = gpu_samples_[stage_idx * window_ + ring_idx];
+            out << real_frame << "," << stage_name(stage) << "," << cpu << "," << gpu << "\n";
         }
     }
 
@@ -159,9 +222,14 @@ void Profiler::write_csv(const std::filesystem::path& path) const {
     out << "# stage,mean_ms,p99_ms,frames,dropped\n";
     for (std::size_t stage_idx = 0; stage_idx < stage_count; ++stage_idx) {
         Stage stage = static_cast<Stage>(stage_idx);
+        // Sum CPU and GPU for backward compatibility with brief's CSV schema
+        double cpu_mean = mean_cpu(stage);
+        double gpu_mean = mean_gpu(stage);
+        double cpu_p99 = p99_cpu(stage);
+        double gpu_p99 = p99_gpu(stage);
         out << stage_name(stage) << ","
-            << mean(stage) << ","
-            << p99(stage) << ","
+            << (cpu_mean + gpu_mean) << ","
+            << (cpu_p99 + gpu_p99) << ","
             << frames() << ","
             << dropped() << "\n";
     }
@@ -186,14 +254,16 @@ const char* Profiler::stage_name(Stage stage) noexcept {
 }
 
 ScopedCpuTimer::ScopedCpuTimer(Profiler& profiler, Stage stage) noexcept
-    : profiler_(profiler), stage_(stage) {
-    start_ns_ = std::chrono::steady_clock::now().time_since_epoch().count();
+    : profiler_(profiler), stage_(stage),
+      start_ns_(std::chrono::steady_clock::now().time_since_epoch().count()) {
 }
 
 ScopedCpuTimer::~ScopedCpuTimer() {
-    std::uint64_t end_ns = std::chrono::steady_clock::now().time_since_epoch().count();
-    double elapsed_ms = static_cast<double>(end_ns - start_ns_) / 1e6;
-    profiler_.add_cpu_sample(stage_, elapsed_ms);
+    auto end_time = std::chrono::steady_clock::now();
+    auto start_time = std::chrono::steady_clock::time_point(
+        std::chrono::steady_clock::duration(start_ns_));
+    std::chrono::duration<double, std::milli> elapsed = end_time - start_time;
+    profiler_.add_cpu_sample(stage_, elapsed.count());
 }
 
 }  // namespace drone::render
