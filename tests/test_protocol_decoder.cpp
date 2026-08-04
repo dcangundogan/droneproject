@@ -208,3 +208,37 @@ TEST_CASE("a deeply nested unknown value is rejected without stack overflow",
     line.append(100000, '[');
     REQUIRE_FALSE(drone::net::ProtocolDecoder::state(line, time, state));
 }
+
+TEST_CASE("meta round-trips a swarm-scale n that exceeds the line's byte count",
+          "[r0][protocol-decoder]") {
+    // Regression (round-2 fix): Meta::n carries no per-element payload --
+    // unlike state's/obstacles' "n", nothing after it in the line is sized
+    // by it (unified_websocket_server.cpp sets it from state.size(), and
+    // ProtocolDecoder::meta only ever assigns out.n = n). A meta line for a
+    // 10,000-drone swarm is ~100 bytes long, so bounding "n" by line.size()
+    // (the guard correctly used for state/obstacles) wrongly rejected every
+    // meta line for a swarm bigger than a few dozen drones, including the
+    // flagship 10,000-drone R0 fixture. This must keep decoding.
+    drone::net::ProtocolEncoder encoder;
+    const std::string line = encoder.meta({0.0, std::nullopt, 0.004, 10000});
+    drone::net::Meta out;
+    REQUIRE(drone::net::ProtocolDecoder::meta(line, out));
+    REQUIRE(out.n == 10000);
+}
+
+TEST_CASE("obstacle variant NaN is rejected instead of cast to int",
+          "[r0][protocol-decoder]") {
+    // Regression (round-2 fix): std::from_chars on this toolchain accepts
+    // the bare word "nan". The variant guard originally used plain
+    // `value < min || value > max`, and NaN compares false against both
+    // < and >, so the guard was skipped and static_cast<int>(NaN) ran --
+    // UB per [conv.fpint]. The fix expresses the safe range positively and
+    // negates it, so NaN (which fails every comparison) is rejected.
+    double time = 0.0;
+    std::vector<drone::Obstacle> obstacles;
+    REQUIRE_FALSE(drone::net::ProtocolDecoder::obstacles(
+        R"({"type":"obstacles","t":0.0,"n":1,"obstacles":)"
+        R"([{"id":"obs-1","type":"sphere","pos":[0,0,0],"radius":1.0,)"
+        R"("variant":nan}]})",
+        time, obstacles));
+}

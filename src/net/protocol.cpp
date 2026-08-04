@@ -389,7 +389,9 @@ bool Cursor::skip_value() noexcept { return skip_value_bounded(*this, 0); }
     return c.eat(']');
 }
 
-// Reads a JSON number meant to be an element count (the envelope's "n") and
+// Reads a JSON number meant to be an element count for an array that is
+// physically present later in the same line (state's "n" against its
+// pos/vel/... arrays, obstacles' "n" against its "obstacles" array) and
 // bounds it before it is ever cast to std::size_t or used to size an
 // allocation. `nd > max_count` rejects both values that overflow the
 // std::size_t cast outright (e.g. 1e300 -- UB per [conv.fpint] if cast
@@ -399,10 +401,31 @@ bool Cursor::skip_value() noexcept { return skip_value_bounded(*this, 0); }
 // std::bad_array_new_length or std::bad_alloc instead of returning false. No
 // envelope can encode more than one element per byte of `line`, so
 // `line.size()` is a safe, cheap upper bound that needs no arbitrary cap.
+// NOT for Meta::n -- see read_swarm_size below.
 [[nodiscard]] bool read_count(Cursor& c, std::size_t max_count, std::size_t& out) noexcept {
     double nd = 0.0;
     if (!c.number(nd)) return false;
     if (!(nd >= 0.0) || nd > static_cast<double>(max_count)) return false;
+    out = static_cast<std::size_t>(nd);
+    return true;
+}
+
+// Reads Meta::n. Unlike state's/obstacles' "n", the meta envelope carries no
+// per-element payload at all -- Meta::n just mirrors the swarm's drone count
+// for later lines (see unified_websocket_server.cpp) and ProtocolDecoder::meta
+// never resizes anything from it. It must therefore NOT be bounded by
+// line.size() (a meta line for a 10,000-drone swarm is ~100 bytes). Bound
+// only by what std::size_t can represent. NaN-safe via the negated `>=`
+// idiom: std::from_chars accepts the bare word "nan", and NaN compares false
+// against both `<` and `>`, so a naive two-sided range check would let it
+// through to an out-of-range UB cast ([conv.fpint]).
+[[nodiscard]] bool read_swarm_size(Cursor& c, std::size_t& out) noexcept {
+    double nd = 0.0;
+    if (!c.number(nd)) return false;
+    if (!(nd >= 0.0) ||
+        nd > static_cast<double>(std::numeric_limits<std::size_t>::max())) {
+        return false;
+    }
     out = static_cast<std::size_t>(nd);
     return true;
 }
@@ -459,10 +482,13 @@ bool Cursor::skip_value() noexcept { return skip_value_bounded(*this, 0); }
         } else if (field == "variant") {
             double value = 0.0;
             if (!c.number(value)) return false;
-            // Guard against UB from casting an out-of-int-range double
-            // ([conv.fpint]) before narrowing.
-            if (value < static_cast<double>(std::numeric_limits<int>::min()) ||
-                value > static_cast<double>(std::numeric_limits<int>::max())) {
+            // NaN-safe range check: std::from_chars accepts the bare word
+            // "nan", and NaN compares false against both < and > so a
+            // naive `value < min || value > max` guard lets it through to
+            // an out-of-int-range UB cast ([conv.fpint]). Express the safe
+            // range positively and negate, the same idiom read_count uses.
+            if (!(value >= static_cast<double>(std::numeric_limits<int>::min()) &&
+                  value <= static_cast<double>(std::numeric_limits<int>::max()))) {
                 return false;
             }
             variant = static_cast<int>(value);
@@ -571,7 +597,7 @@ bool ProtocolDecoder::meta(std::string_view line, Meta& out) {
             if (!c.number(sim_dt)) return false;
             has_sim_dt = true;
         } else if (field == "n") {
-            if (!read_count(c, line.size(), n)) return false;
+            if (!read_swarm_size(c, n)) return false;
             has_n = true;
         } else if (!c.skip_value()) {
             return false;
