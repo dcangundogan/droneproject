@@ -1,0 +1,94 @@
+{
+  "binary_bytes": 1300000,
+  "binary_file": "formation_arrow_n25_seed42.bin",
+  "config": {
+    "air_density": 1.225,
+    "apf_repulsion_gain": 20.0,
+    "arm_length": 0.2,
+    "avoidance_radius": 6.0,
+    "avoidance_strength": 1.0,
+    "collision_radius": 0.3,
+    "drag_coefficient": 0.5,
+    "drone_approach_boost": 1.5,
+    "enable_sensors": false,
+    "gps_noise_std": 0.0,
+    "gps_update_rate": 10.0,
+    "gravity": 9.81,
+    "imu_noise_std": 0.0,
+    "kp": 1.0,
+    "mass": 1.5,
+    "max_acceleration": 10.0,
+    "max_rpm": 10000.0,
+    "max_thrust": 40.0,
+    "max_velocity_xy": 5.0,
+    "max_velocity_z": 6.0,
+    "motor_time_constant": 0.05,
+    "num_drones": 25,
+    "obstacle_approach_boost": 3.5,
+    "obstacle_avoidance_margin": 5.0,
+    "obstacle_lookahead_time": 0.4,
+    "obstacle_repulsion_gain": 35.0,
+    "obstacle_tangent_gain": 8.0,
+    "physics_dt": 0.004,
+    "position_deadband": 0.15,
+    "prop_diameter": 0.254,
+    "timescale": 1.0
+  },
+  "control_dt": 0.02,
+  "dtype": "<f4",
+  "duration": 20.0,
+  "fields": [
+    {
+      "components": 3,
+      "name": "position",
+      "offset": 0
+    },
+    {
+      "components": 3,
+      "name": "velocity",
+      "offset": 3
+    },
+    {
+      "components": 3,
+      "name": "target",
+      "offset": 6
+    },
+    {
+      "components": 1,
+      "name": "battery",
+      "offset": 9
+    },
+    {
+      "components": 1,
+      "name": "health",
+      "offset": 10
+    },
+    {
+      "components": 1,
+      "name": "armed",
+      "offset": 11
+    },
+    {
+      "components": 1,
+      "name": "crashed",
+      "offset": 12
+    }
+  ],
+  "format": "paralleldrone-golden-trace",
+  "generated_at_utc": "2026-08-01T18:07:51.866904+00:00",
+  "layout": "tick-major,drone-major,field-major",
+  "physics_dt": 0.004,
+  "scenario": "formation_arrow",
+  "seed": 42,
+  "shape": [
+    1000,
+    25,
+    13
+  ],
+  "source": {
+    "commit": "86527bb8e6ab3185ac7fe30a4d0958eef569f313",
+    "dirty": true,
+    "root": "C:\\Users\\gundo\\paralleldronewithoutgazebo"
+  },
+  "version": 1
+}

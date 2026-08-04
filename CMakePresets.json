@@ -28,14 +28,22 @@
       "name": "windows-msvc",
       "inherits": "base",
       "displayName": "Windows MSVC Release",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
       "condition": {
         "type": "equals",
         "lhs": "${hostSystemName}",
         "rhs": "Windows"
-      },
+      }
+    },
+    {
+      "name": "windows-cuda",
+      "inherits": "windows-msvc",
+      "displayName": "Windows MSVC + CUDA 12.9 Release",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "CMAKE_CXX_COMPILER": "cl"
+        "DRONE_ENABLE_CUDA": "ON",
+        "CMAKE_CUDA_COMPILER": "C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v12.9/bin/nvcc.exe",
+        "DRONE_CUDA_ARCHITECTURES": "86;89"
       }
     },
     {
@@ -69,7 +77,16 @@
   ],
   "buildPresets": [
     { "name": "dev", "configurePreset": "dev" },
-    { "name": "windows-msvc", "configurePreset": "windows-msvc" },
+    {
+      "name": "windows-msvc",
+      "configurePreset": "windows-msvc",
+      "configuration": "Release"
+    },
+    {
+      "name": "windows-cuda",
+      "configurePreset": "windows-cuda",
+      "configuration": "Release"
+    },
     { "name": "linux-gcc", "configurePreset": "linux-gcc" },
     { "name": "sanitizers", "configurePreset": "sanitizers" }
   ],
@@ -82,6 +99,13 @@
     {
       "name": "windows-msvc",
       "configurePreset": "windows-msvc",
+      "configuration": "Release",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "windows-cuda",
+      "configurePreset": "windows-cuda",
+      "configuration": "Release",
       "output": { "outputOnFailure": true }
     },
     {

@@ -14,8 +14,29 @@ void PhysicsEngine::reset(std::size_t count) {
     config_.num_drones = count;
     state_.resize(count);
     commands_.resize(count);
+    std::ranges::fill(state_.x, 0.0F);
+    std::ranges::fill(state_.y, 0.0F);
+    std::ranges::fill(state_.z, 0.0F);
+    std::ranges::fill(state_.vx, 0.0F);
+    std::ranges::fill(state_.vy, 0.0F);
+    std::ranges::fill(state_.vz, 0.0F);
+    std::ranges::fill(state_.roll, 0.0F);
+    std::ranges::fill(state_.pitch, 0.0F);
+    std::ranges::fill(state_.yaw, 0.0F);
+    std::ranges::fill(state_.motor_0, 0.0F);
+    std::ranges::fill(state_.motor_1, 0.0F);
+    std::ranges::fill(state_.motor_2, 0.0F);
+    std::ranges::fill(state_.motor_3, 0.0F);
+    std::ranges::fill(state_.target_x, 0.0F);
+    std::ranges::fill(state_.target_y, 0.0F);
+    std::ranges::fill(state_.target_z, 0.0F);
     std::ranges::fill(state_.battery, 100.0F);
     std::ranges::fill(state_.health, 100.0F);
+    std::ranges::fill(state_.armed, static_cast<unsigned char>(0));
+    std::ranges::fill(state_.crashed, static_cast<unsigned char>(0));
+    std::ranges::fill(commands_.x, 0.0F);
+    std::ranges::fill(commands_.y, 0.0F);
+    std::ranges::fill(commands_.z, 0.0F);
 }
 
 void PhysicsEngine::arm_all() noexcept {

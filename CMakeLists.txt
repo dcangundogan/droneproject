@@ -1,19 +1,56 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(paralleldrone_native VERSION 0.1.0 LANGUAGES CXX)
+project(paralleldrone_native VERSION 1.0.0 LANGUAGES CXX)
 
 option(DRONE_BUILD_TESTS "Build the native parity and unit tests" ON)
 option(DRONE_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+option(DRONE_ENABLE_CUDA "Build the native CUDA backend" OFF)
+set(DRONE_CUDA_ARCHITECTURES "86;89" CACHE STRING "CUDA SM architectures")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+include(FetchContent)
+set(FETCHCONTENT_UPDATES_DISCONNECTED ON)
+FetchContent_Declare(
+    cpm
+    GIT_REPOSITORY https://github.com/cpm-cmake/CPM.cmake.git
+    GIT_TAG v0.43.1
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(cpm)
+include("${cpm_SOURCE_DIR}/cmake/CPM.cmake")
+
+CPMAddPackage(
+    NAME IXWebSocket
+    GITHUB_REPOSITORY machinezone/IXWebSocket
+    GIT_TAG v12.0.1
+    OPTIONS
+        "USE_TLS OFF"
+        "USE_ZLIB OFF"
+        "BUILD_DEMO OFF"
+        "IXWEBSOCKET_INSTALL OFF"
+)
+
+if(MSVC)
+    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/EHsc>)
+endif()
+
 function(drone_enable_warnings target)
     if(MSVC)
-        target_compile_options(${target} PRIVATE /W4 /permissive-)
+        target_compile_options(
+            ${target} PRIVATE
+            $<$<COMPILE_LANGUAGE:CXX>:/W4>
+            $<$<COMPILE_LANGUAGE:CXX>:/permissive->
+        )
     else()
-        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_options(
+            ${target} PRIVATE
+            $<$<COMPILE_LANGUAGE:CXX>:-Wall>
+            $<$<COMPILE_LANGUAGE:CXX>:-Wextra>
+            $<$<COMPILE_LANGUAGE:CXX>:-Wpedantic>
+        )
     endif()
 endfunction()
 
@@ -32,13 +69,54 @@ endfunction()
 
 add_library(
     swarm_core
+    src/app/options.cpp
+    src/app/scenario.cpp
+    src/cpu/backend_cpu.cpp
+    src/core/backend.cpp
+    src/net/frame_recorder.cpp
+    src/net/protocol.cpp
+    src/net/unified_websocket_server.cpp
+    src/sim/crash.cpp
     src/sim/controller.cpp
+    src/sim/formations.cpp
+    src/sim/obstacles.cpp
     src/sim/physics.cpp
     src/sim/simulation.cpp
+    src/sim/spatial_grid.cpp
+    src/sim/transitions.cpp
 )
 target_include_directories(swarm_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(swarm_core PUBLIC ixwebsocket::ixwebsocket)
 drone_enable_warnings(swarm_core)
 drone_enable_sanitizers(swarm_core)
+find_package(OpenMP QUIET)
+if(OpenMP_CXX_FOUND)
+    target_link_libraries(swarm_core PUBLIC OpenMP::OpenMP_CXX)
+endif()
+
+if(DRONE_ENABLE_CUDA)
+    enable_language(CUDA)
+    find_package(CUDAToolkit REQUIRED)
+    target_sources(
+        swarm_core PRIVATE
+        src/cuda/backend_cuda.cu
+        src/cuda/kernels.cu
+        src/cuda/spatial_grid_cuda.cu
+    )
+    target_link_libraries(swarm_core PUBLIC CUDA::cudart)
+    target_compile_definitions(swarm_core PUBLIC DRONE_HAS_CUDA=1)
+    set_target_properties(
+        swarm_core PROPERTIES
+        CUDA_ARCHITECTURES "${DRONE_CUDA_ARCHITECTURES}"
+        CUDA_SEPARABLE_COMPILATION OFF
+        CUDA_STANDARD 20
+        CUDA_STANDARD_REQUIRED ON
+    )
+
+    add_executable(swarm-benchmark bench/backend_benchmark.cpp)
+    target_link_libraries(swarm-benchmark PRIVATE swarm_core)
+    drone_enable_warnings(swarm-benchmark)
+endif()
 
 add_executable(drone-sim src/app/main.cpp)
 target_link_libraries(drone-sim PRIVATE swarm_core)
@@ -47,18 +125,6 @@ drone_enable_sanitizers(drone-sim)
 
 if(DRONE_BUILD_TESTS)
     include(CTest)
-    include(FetchContent)
-    set(FETCHCONTENT_UPDATES_DISCONNECTED ON)
-
-    FetchContent_Declare(
-        cpm
-        GIT_REPOSITORY https://github.com/cpm-cmake/CPM.cmake.git
-        GIT_TAG v0.43.1
-        GIT_SHALLOW TRUE
-    )
-    FetchContent_MakeAvailable(cpm)
-    include("${cpm_SOURCE_DIR}/cmake/CPM.cmake")
-
     CPMAddPackage(
         NAME Catch2
         GITHUB_REPOSITORY catchorg/Catch2
@@ -77,10 +143,24 @@ if(DRONE_BUILD_TESTS)
         tests/support/golden_trace.cpp
         tests/support/allocation_probe.cpp
         tests/test_golden_trace.cpp
+        tests/test_backend_selection.cpp
         tests/test_physics.cpp
         tests/test_controller_trajectory.cpp
+        tests/test_crash.cpp
         tests/test_step_allocations.cpp
+        tests/test_obstacles.cpp
+        tests/test_options.cpp
+        tests/test_phase3_trajectory.cpp
+        tests/test_protocol.cpp
+        tests/test_scenario.cpp
+        tests/test_unified_websocket_server.cpp
+        tests/test_frame_recorder.cpp
+        tests/test_spatial_grid.cpp
+        tests/test_simulation_grid.cpp
     )
+    if(DRONE_ENABLE_CUDA)
+        target_sources(swarm_tests PRIVATE tests/test_cuda_kernels.cpp)
+    endif()
     target_include_directories(
         swarm_tests
         PRIVATE
@@ -98,4 +178,23 @@ if(DRONE_BUILD_TESTS)
     list(APPEND CMAKE_MODULE_PATH "${Catch2_SOURCE_DIR}/extras")
     include(Catch)
     catch_discover_tests(swarm_tests)
+
+    add_test(
+        NAME phase7_retirement_layout
+        COMMAND "${CMAKE_COMMAND}"
+            -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_retirement.cmake"
+    )
+    set_tests_properties(phase7_retirement_layout PROPERTIES LABELS "phase7;acceptance")
+
+    add_test(
+        NAME phase7_native_runner
+        COMMAND drone-sim
+            --backend cpu
+            --headless
+            --drones 3
+            --duration 0.01
+            --no-websocket
+    )
+    set_tests_properties(phase7_native_runner PROPERTIES LABELS "phase7;acceptance")
 endif()

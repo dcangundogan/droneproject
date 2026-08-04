@@ -1,5 +1,6 @@
 #include "sim/simulation.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace drone {
@@ -14,8 +15,24 @@ SimulationConfig make_config(std::size_t count) {
 
 }  // namespace
 
-Simulation::Simulation(std::size_t count)
-    : config_(make_config(count)), physics_(config_), controller_(config_) {
+Simulation::Simulation(std::size_t count, NeighborSearch neighbor_search)
+    : config_(make_config(count)), physics_(config_),
+      controller_(config_, neighbor_search), neighbor_search_(neighbor_search),
+      crash_grid_(
+          count,
+          std::max(config_.avoidance_radius, config_.collision_radius * 2.0F)
+      ) {
+    offset_x_.resize(count);
+    offset_y_.resize(count);
+    offset_z_.resize(count);
+    phase2_x_.resize(count);
+    phase2_y_.resize(count);
+    phase2_z_.resize(count);
+    final_x_.resize(count);
+    final_y_.resize(count);
+    final_z_.resize(count);
+    transition_layer_.resize(count);
+    crash_candidate_.resize(count);
     reset();
 }
 
@@ -25,29 +42,78 @@ void Simulation::reset() {
     const auto columns = static_cast<std::size_t>(
         std::ceil(std::sqrt(static_cast<float>(config_.num_drones)))
     );
-    const float center = static_cast<float>(columns) / 2.0F;
+    std::size_t placed = 0;
+    std::size_t grid_columns = columns;
+    while (placed < config_.num_drones) {
+        for (std::size_t i = 0; i < grid_columns * grid_columns &&
+             placed < config_.num_drones; ++i) {
+            const std::size_t row = i / grid_columns;
+            const std::size_t column = i % grid_columns;
+            const float x = (static_cast<float>(column) -
+                static_cast<float>(grid_columns) / 2.0F) * 6.0F;
+            const float y = (static_cast<float>(row) -
+                static_cast<float>(grid_columns) / 2.0F) * 6.0F;
+            bool duplicate = false;
+            for (std::size_t prior = 0; prior < placed; ++prior) {
+                duplicate = duplicate ||
+                    (state.x[prior] == x && state.y[prior] == y);
+            }
+            if (duplicate || spawn_blocked(x, y)) {
+                continue;
+            }
+            state.x[placed] = x;
+            state.y[placed] = y;
+            state.z[placed] = 0.1F;
+            ++placed;
+        }
+        grid_columns += 2;
+    }
+
+    formation_center_x_ = 0.0F;
+    formation_center_y_ = 0.0F;
+    formation_center_z_ = 0.0F;
     for (std::size_t i = 0; i < config_.num_drones; ++i) {
-        const std::size_t row = i / columns;
-        const std::size_t column = i % columns;
-        state.x[i] = (static_cast<float>(column) - center) * 6.0F;
-        state.y[i] = (static_cast<float>(row) - center) * 6.0F;
         state.z[i] = 0.1F;
         state.target_x[i] = state.x[i];
         state.target_y[i] = state.y[i];
         state.target_z[i] = state.z[i];
+        formation_center_x_ += state.x[i];
+        formation_center_y_ += state.y[i];
+        formation_center_z_ += state.z[i];
     }
+    const float inverse_count = 1.0F / static_cast<float>(config_.num_drones);
+    formation_center_x_ *= inverse_count;
+    formation_center_y_ *= inverse_count;
+    formation_center_z_ *= inverse_count;
+    for (std::size_t i = 0; i < config_.num_drones; ++i) {
+        offset_x_[i] = state.x[i] - formation_center_x_;
+        offset_y_[i] = state.y[i] - formation_center_y_;
+        offset_z_[i] = 0.0F;
+    }
+    transition_phase_ = TransitionPhase::none;
     time_ = 0.0F;
 }
 
 void Simulation::takeoff(float altitude) {
-    physics_.arm_all();
     auto& state = physics_.state();
     for (std::size_t i = 0; i < state.size(); ++i) {
+        state.armed[i] = state.crashed[i] == 0U ? 1U : 0U;
         state.target_z[i] = altitude;
     }
+    cruise_altitude_ = altitude;
+}
+
+void Simulation::land() {
+    transition_phase_ = TransitionPhase::none;
+    auto& state = physics_.state();
+    for (std::size_t i = 0; i < state.size(); ++i) {
+        if (state.crashed[i] == 0U) state.target_z[i] = 0.1F;
+    }
+    cruise_altitude_ = 0.1F;
 }
 
 void Simulation::set_waypoint(float x, float y, float z) {
+    transition_phase_ = TransitionPhase::none;
     auto& state = physics_.state();
     float center_x = 0.0F;
     float center_y = 0.0F;
@@ -58,10 +124,16 @@ void Simulation::set_waypoint(float x, float y, float z) {
     center_x /= static_cast<float>(state.size());
     center_y /= static_cast<float>(state.size());
     for (std::size_t i = 0; i < state.size(); ++i) {
-        state.target_x[i] = x + state.x[i] - center_x;
-        state.target_y[i] = y + state.y[i] - center_y;
-        state.target_z[i] = z;
+        offset_x_[i] = state.x[i] - center_x;
+        offset_y_[i] = state.y[i] - center_y;
+        offset_z_[i] = 0.0F;
+        state.target_x[i] = x + offset_x_[i];
+        state.target_y[i] = y + offset_y_[i];
+        state.target_z[i] = z + offset_z_[i];
     }
+    formation_center_x_ = x;
+    formation_center_y_ = y;
+    formation_center_z_ = z;
 }
 
 void Simulation::step() {
@@ -71,6 +143,8 @@ void Simulation::step() {
         physics_.step(config_.physics_dt);
     }
     time_ += control_dt_;
+    detect_crashes();
+    advance_transition();
 }
 
 }  // namespace drone

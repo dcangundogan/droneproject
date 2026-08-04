@@ -19,6 +19,9 @@ import numpy as np
 
 FORMAT_NAME = "paralleldrone-golden-trace"
 FORMAT_VERSION = 1
+# Final revision of the retired Python simulator. The exporter intentionally
+# refuses another revision so newly generated fixtures always name one oracle.
+ORACLE_COMMIT = "86527bb8e6ab3185ac7fe30a4d0958eef569f313"
 FIELDS = (
     ("position", 3),
     ("velocity", 3),
@@ -81,6 +84,31 @@ def _source_revision(source_root: Path) -> dict[str, object]:
         "commit": git("rev-parse", "HEAD"),
         "dirty": bool(git("status", "--porcelain")),
     }
+
+
+def _verify_oracle_source(source_root: Path) -> None:
+    revision = _source_revision(source_root)
+    if revision["commit"] != ORACLE_COMMIT:
+        raise RuntimeError(
+            "golden traces must come from retired Python oracle "
+            f"{ORACLE_COMMIT}; source checkout is at {revision['commit']}"
+        )
+    changed_engine = subprocess.run(
+        [
+            "git", "-c", f"safe.directory={source_root.resolve()}",
+            "status", "--porcelain", "--", "paralleldrone",
+        ],
+        cwd=source_root,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+    if changed_engine.returncode != 0 or changed_engine.stdout.strip():
+        raise RuntimeError(
+            "retired Python oracle has local engine changes; restore paralleldrone/ "
+            "before exporting provenance fixtures"
+        )
 
 
 def _install_source(source_root: Path):
@@ -358,6 +386,7 @@ def main() -> int:
     args = _parse_args()
     source_root = args.source_root.resolve()
     output_dir = args.output_dir.resolve()
+    _verify_oracle_source(source_root)
     simulation_module = _install_source(source_root)
 
     manifests = []

@@ -62,3 +62,209 @@ suite passed with both GCC 15.2.0 (MinGW) and MSVC 19.44.35222. The validation
 commands were `cmake --build --preset dev && ctest --preset dev` and
 `cmake --build --preset windows-msvc && ctest --preset windows-msvc` from the
 matching compiler environments.
+
+## Phase 3 checkpoint
+
+The native CPU path now includes signed-distance fields and outward normals for
+spheres, vertical cylinders, and axis-aligned boxes; the source obstacle-field
+normalization and spawn-footprint filtering; the radial, inbound-projection,
+tangential, and 0.4 s lookahead terms; and the obstacle-top descent guard.
+
+Grid, circle, V, column, arrow, helix, and rings formations are implemented with
+collision-safe layered transitions. A dependency-free optimal assignment port
+matches the Python/SciPy oracle, while all assignment and transition planning
+stays outside the fixed-step loop. Crash handling detects live/live and obstacle
+collisions, instantaneously disarms and stops new wrecks, pins wreck commands and
+velocities, excludes existing wrecks from cascade detection, and prevents
+`takeoff()` from reviving them.
+
+The 20-second N=25 trajectory RMS errors on 2026-08-01 were:
+
+- Grid: `1.05421e-06 m`; circle: `3.95361e-05 m`.
+- V: `9.56498e-06 m`; column: `9.14814e-07 m`.
+- Arrow: `2.60928e-06 m`; helix: `4.67505e-06 m`.
+- Rings: `9.76535e-05 m`; grid-to-circle transition: `3.08488e-06 m`.
+- Default-obstacle waypoint: `1.12928e-05 m`.
+
+The crash-cascade trace matched discrete crashed state exactly. The complete
+13-test suite passed with MinGW/GCC and MSVC 19.44.35219.0. The step-loop
+allocation test remains green with the new obstacle/crash/transition work.
+
+The `collision_radius = 0.3 m` conflict remains intentionally unresolved. The
+native implementation preserves the configured Python behavior, and its induced
+cascade trace uses 0.1 m separation. The source tests that place drones 0.5 m
+apart while describing a 1.0 m crash sphere cannot be ported literally until the
+intended constant is confirmed.
+
+## Phase 4 checkpoint
+
+The three CuPy RawKernels are now compiled native CUDA: fused `swarm_step`,
+`commit_and_integrate`, and production-formula `apf_repulsion`. CUDA is an
+optional CMake language so CPU-only builds remain usable without a toolkit. The
+Windows CUDA preset uses CUDA 12.9, targets SM 8.6 and 8.9, and keeps separable
+compilation disabled.
+
+`ISwarmBackend` now has concrete CPU and CUDA implementations plus automatic
+factory dispatch. Selection preserves the Python N=500 crossover and normalized
+`DRONE_BACKEND=cpu_par|gpu` override. CUDA allocations and host-to-device setup
+happen in `reset()`. Control/integration steps launch into persistent device
+buffers; state returns to the host only from `read_state()`.
+
+On 2026-08-01, 50 all-pairs steps produced CPU/CUDA position RMS errors of
+`1.99018e-07 m` at N=100 and `2.00499e-07 m` at N=1000. The CUDA-enabled suite
+passed all 17 tests on CUDA 12.9.86, MSVC 19.44.35219.0, and an RTX 4070 Laptop
+(SM 8.9). The CPU-only suite passed all 14 tests.
+
+Native fused-kernel timings used 10 warmups, 100 CUDA-event samples, and reported
+median/p99 milliseconds per compute+commit step:
+
+| N | median | p99 |
+|---:|---:|---:|
+| 100 | 0.0174 | 0.0757 |
+| 500 | 0.0727 | 0.0983 |
+| 1,000 | 0.1525 | 0.1905 |
+| 5,000 | 0.8376 | 1.4356 |
+| 10,000 | 1.6445 | 2.2508 |
+
+Command: `out\build\cuda-phase4\swarm-benchmark.exe`. The closest recorded
+Python fused-kernel run (`results/raw_20260512_180047.csv`) measured about
+`0.1904 ms` at N=1000 and `0.8719 ms` at N=5000, so the native medians are
+slightly lower on this run.
+
+Two performance decisions remain intentionally open. The CUDA backend currently
+retains compact contiguous float3 storage to port the RawKernel contract exactly;
+float3 versus padded float4 has not yet been benchmarked. The native crossover
+also remains N=500 because the current native CPU backend is not yet the planned
+OpenMP implementation; changing the threshold now would not be representative.
+
+## Phase 5 checkpoint
+
+Both backends now default to a uniform spatial grid with an explicit
+`NeighborSearch::all_pairs` reference path. Cell size is
+`max(avoidance_radius, collision_radius * 2)`. The CPU implementation computes
+bucket membership and control outputs with OpenMP when available, then performs
+a stable scatter into preallocated buckets. The CUDA implementation hashes
+cells, counts with atomics, uses CUB `DeviceScan::ExclusiveSum`, and scatters
+indices into persistent device storage. Each control tick scans only the 27
+adjacent cells. Hash collisions are safe because distance checks remain exact;
+duplicate neighbor-bucket hashes are suppressed. Dense neighborhoods fall back
+to a linear all-pairs traversal because it is faster than indirect bucket
+walks in that regime.
+
+The native workload generator now reproduces NumPy `default_rng(42)` PCG64
+output byte-for-byte for the benchmark's `U(-50, 50)` positions and
+`U(-1, 1)` velocities. A unit test freezes the first generated values against
+Python. Grid construction and compute are included inside every timed sample.
+The CPU grid step and both CUDA paths allocate all storage in `reset()`; the CPU
+path has a zero-allocation step assertion.
+
+The high-level CPU `Simulation` also defaults to the grid for its production
+APF and crash-pair scans. Its explicit all-pairs mode remains available for
+parity. A dense 100-drone, 20-step comparison measured `2.30355e-07 m` position
+RMS with identical armed/crashed state, and a separate induced-pair test checks
+cascade masking exactly.
+
+On 2026-08-02, this command on the RTX 4070 Laptop (SM 8.9), CUDA 12.9.86,
+and MSVC 19.44 produced:
+
+`out\build\windows-cuda\Release\swarm-benchmark.exe`
+
+| N | backend | search | median ms | p99 ms |
+|---:|:---|:---|---:|---:|
+| 25 | CPU | grid | 0.0090 | 0.0188 |
+| 1,000 | CPU | grid | 0.0998 | 0.2177 |
+| 1,000 | GPU | grid | 0.1014 | 0.1925 |
+| 1,250 | CPU | grid | 0.1421 | 0.3516 |
+| 1,250 | GPU | grid | 0.1055 | 0.1781 |
+| 10,000 | GPU | grid | 0.2579 | 0.3379 |
+| 10,000 | GPU | all-pairs | 1.2216 | 1.4981 |
+
+The 10,000-drone grid result is below the 5 ms target. The measured native
+dispatch crossover is N=1250: CPU grid is slightly faster at N=1000, while GPU
+grid is faster at N=1250. `gpu_crossover_n` was updated from the inherited
+Python value of 500 to 1250 for this hardware. The benchmark accepts
+`--all-pairs` to force and report only the O(N²) reference path.
+
+The CPU-only suite passes 19 tests and the CUDA-enabled suite passes 23 tests.
+Grid/all-pairs parity is checked at N=100 and N=1000 with exact discrete
+armed/crashed state. The recorded 20-step position RMS was `0.0 m` for both
+CPU and CUDA at both acceptance sizes.
+
+## Phase 6 checkpoint
+
+The native executable now owns command-line parsing, fixed-step execution,
+scenario sequencing, protocol-v1 serialization, WebSocket publication, and
+JSONL recording. It accepts the required backend, all-pairs, headless, drone
+count, wall-duration, and seed flags, plus scenario, recording, and WebSocket
+controls. Scenario names and action order match the Python runner. Each step is
+issued once, observes a settle period, waits on an altitude/target/transition
+completion gate or timeout, then dwells before advancing.
+
+The unified server uses port 8767 and sends `meta`, `obstacles`, and `state`
+envelopes. A newly connected client receives metadata and the latest static and
+dynamic snapshots. State publication is capped at 30 Hz; obstacles broadcast
+only when their generation changes. Stable default IDs match Python's
+`obs-1` through `obs-36`. The serializer reuses a reserved string buffer and
+does not add a production JSON dependency. The bounded recorder never blocks
+the simulation producer, counts saturated-queue drops, drains on shutdown, and
+always receives metadata first.
+
+IXWebSocket 12.0.1 is the one new production dependency. It was selected for
+its small cross-platform server API, Windows socket initialization helpers, and
+CPM-compatible CMake target. TLS, compression, demos, and installation rules
+are disabled because the viewer uses local unencrypted `ws://` transport.
+
+Acceptance results on 2026-08-02:
+
+- The CPU-only suite passed all 30 tests; the CUDA suite passed all 34 tests.
+- A Node WebSocket client received `meta → obstacles → state` from a native
+  eight-drone run, and the JSONL recording began with protocol-v1 metadata.
+- The unmodified production viewer build connected to a native N=10,000 CUDA
+  run. Headless Chrome reported `CONNECTED`, drone count `10000`, one WebGL
+  canvas, and 36 obstacles; the captured acceptance image is
+  `out/phase6-viewer.png`.
+- The first deterministic N=8 CPU/all-pairs frame was compared against a fresh
+  Python CPU run with sensors disabled. Envelope and nested keys, IDs, strings,
+  booleans, and discrete state matched exactly. Maximum absolute differences
+  were `0` for position/orientation/battery/health/targets, `1.49e-08` for
+  velocity, and `3.82e-07` overall (float32 obstacle representation).
+- A direct N=10,000 CUDA WebSocket client received and parsed the first
+  1,559,688-byte state envelope in 50 ms after connecting.
+
+`scripts/viewer_live_smoke.mjs` provides the dependency-free DevTools check
+used for render acceptance. It waits for the viewer's live button, connects it
+to the already-running native server, verifies the connected/count DOM, and
+captures a screenshot.
+
+## Phase 7 checkpoint
+
+The Python simulation engine is retired. The repository contains no Python
+package or engine entry point, and `drone-sim` neither embeds nor launches a
+Python interpreter. Python remains only in three offline development tools:
+golden-trace export, recording comparison, and native benchmark plotting.
+
+The golden-trace exporter is pinned to the final oracle revision
+`86527bb8e6ab3185ac7fe30a4d0958eef569f313`. It rejects a checkout at another
+commit and rejects tracked changes under `paralleldrone/`, while every fixture
+manifest continues to record its source revision and dirty state. The native
+benchmark can now write a stable CSV schema consumed by the retained
+`benchmark/plot_results.py` post-processor.
+
+The README now describes the finished native application rather than the port
+sequence, and the CMake project version is 1.0.0. A Phase 7 CTest gate audits
+the allowed Python files and oracle pin, while a separate smoke test launches
+the built native runner on the CPU backend. This closes the port after the
+complete CPU/CUDA suite and native smoke acceptance are green.
+
+Final acceptance on 2026-08-02:
+
+- `cmake --build --preset windows-cuda` completed with MSVC and CUDA 12.9;
+  `ctest --preset windows-cuda --output-on-failure` passed 36/36 tests.
+- `cmake --build --preset dev` completed for the CPU-only build;
+  `ctest --preset dev --output-on-failure` passed 32/32 tests.
+- The rebuilt benchmark wrote `out/phase7-benchmark.csv`; the plotting-only
+  tool produced `out/phase7-benchmark.png`. The same run measured the N=10,000
+  CUDA grid at 0.2508 ms median and 0.3430 ms p99.
+- The exporter provenance check accepted the archived checkout at the pinned
+  commit, and the native retirement smoke test exited successfully without a
+  Python process in the simulation path.

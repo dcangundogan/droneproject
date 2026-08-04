@@ -5,7 +5,17 @@
     "physics_substep_n25_seed42.json",
     "physics_substep_n1000_seed42.json",
     "phase2_takeoff_hover_n25_seed42.json",
-    "phase2_waypoint_n25_seed42.json"
+    "phase2_waypoint_n25_seed42.json",
+    "formation_grid_n25_seed42.json",
+    "formation_circle_n25_seed42.json",
+    "formation_v_n25_seed42.json",
+    "formation_column_n25_seed42.json",
+    "formation_arrow_n25_seed42.json",
+    "formation_helix_n25_seed42.json",
+    "formation_rings_n25_seed42.json",
+    "formation_transition_n25_seed42.json",
+    "crash_cascade_n25_seed42.json",
+    "waypoint_obstacles_n25_seed42.json"
   ],
   "version": 1
 }
