@@ -389,6 +389,20 @@ bool Cursor::skip_value() noexcept { return skip_value_bounded(*this, 0); }
     return c.eat(']');
 }
 
+// Parses a JSON number that must be non-negative (rejecting negative values
+// and, via the negated `>=`, NaN -- std::from_chars accepts the bare word
+// "nan", and NaN compares false against every ordinary relational operator,
+// so a naive `nd < 0.0` check alone would let it through). Shared by
+// read_count and read_swarm_size below, which differ only in how they bound
+// the upper end.
+[[nodiscard]] bool read_nonnegative_number(Cursor& c, double& out) noexcept {
+    double nd = 0.0;
+    if (!c.number(nd)) return false;
+    if (!(nd >= 0.0)) return false;
+    out = nd;
+    return true;
+}
+
 // Reads a JSON number meant to be an element count for an array that is
 // physically present later in the same line (state's "n" against its
 // pos/vel/... arrays, obstacles' "n" against its "obstacles" array) and
@@ -401,11 +415,13 @@ bool Cursor::skip_value() noexcept { return skip_value_bounded(*this, 0); }
 // std::bad_array_new_length or std::bad_alloc instead of returning false. No
 // envelope can encode more than one element per byte of `line`, so
 // `line.size()` is a safe, cheap upper bound that needs no arbitrary cap.
-// NOT for Meta::n -- see read_swarm_size below.
+// `max_count` here is always small enough (a line length) that
+// static_cast<double>(max_count) is exact, so this comparison has no
+// rounding hazard. NOT for Meta::n -- see read_swarm_size below.
 [[nodiscard]] bool read_count(Cursor& c, std::size_t max_count, std::size_t& out) noexcept {
     double nd = 0.0;
-    if (!c.number(nd)) return false;
-    if (!(nd >= 0.0) || nd > static_cast<double>(max_count)) return false;
+    if (!read_nonnegative_number(c, nd)) return false;
+    if (nd > static_cast<double>(max_count)) return false;
     out = static_cast<std::size_t>(nd);
     return true;
 }
@@ -415,17 +431,19 @@ bool Cursor::skip_value() noexcept { return skip_value_bounded(*this, 0); }
 // for later lines (see unified_websocket_server.cpp) and ProtocolDecoder::meta
 // never resizes anything from it. It must therefore NOT be bounded by
 // line.size() (a meta line for a 10,000-drone swarm is ~100 bytes). Bound
-// only by what std::size_t can represent. NaN-safe via the negated `>=`
-// idiom: std::from_chars accepts the bare word "nan", and NaN compares false
-// against both `<` and `>`, so a naive two-sided range check would let it
-// through to an out-of-range UB cast ([conv.fpint]).
+// only by what std::size_t can represent.
+//
+// This must NOT be written as `nd > static_cast<double>(SIZE_MAX)`: on a
+// 64-bit std::size_t that cast itself rounds *up* to exactly 2^64 (the ULP
+// at this magnitude is 2048, and SIZE_MAX is nearer 2^64 than 2^64 - 2048),
+// so nd == 2^64 would wrongly pass the guard and reach the
+// static_cast<std::size_t> below -- UB per [conv.fpint], since 2^64 is one
+// past the largest representable std::size_t. 0x1p64 (== 2^64) is exact in
+// IEEE-754 double, so comparing strictly against it has no rounding hazard.
 [[nodiscard]] bool read_swarm_size(Cursor& c, std::size_t& out) noexcept {
     double nd = 0.0;
-    if (!c.number(nd)) return false;
-    if (!(nd >= 0.0) ||
-        nd > static_cast<double>(std::numeric_limits<std::size_t>::max())) {
-        return false;
-    }
+    if (!read_nonnegative_number(c, nd)) return false;
+    if (nd >= 0x1p64) return false;
     out = static_cast<std::size_t>(nd);
     return true;
 }

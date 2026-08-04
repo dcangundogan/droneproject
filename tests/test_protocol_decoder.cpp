@@ -226,6 +226,23 @@ TEST_CASE("meta round-trips a swarm-scale n that exceeds the line's byte count",
     REQUIRE(out.n == 10000);
 }
 
+TEST_CASE("meta n at exactly 2^64 is rejected instead of cast to size_t",
+          "[r0][protocol-decoder]") {
+    // Regression (round-3 fix): static_cast<double>(SIZE_MAX) rounds *up* to
+    // exactly 2^64 on a 64-bit std::size_t (the ULP at this magnitude is
+    // 2048, and SIZE_MAX is nearer 2^64 than 2^64 - 2048). A guard written
+    // as `nd > static_cast<double>(SIZE_MAX)` therefore lets nd == 2^64
+    // itself through -- one past the largest representable std::size_t, so
+    // the subsequent static_cast<std::size_t>(nd) is UB. read_swarm_size
+    // must reject this value outright via a strict comparison against the
+    // exact literal 0x1p64.
+    drone::net::Meta meta;
+    REQUIRE_FALSE(drone::net::ProtocolDecoder::meta(
+        R"({"type":"meta","start_time":0.0,"scenario":null,"sim_dt":0.004,)"
+        R"("n":18446744073709551616})",
+        meta));
+}
+
 TEST_CASE("obstacle variant NaN is rejected instead of cast to int",
           "[r0][protocol-decoder]") {
     // Regression (round-2 fix): std::from_chars on this toolchain accepts
