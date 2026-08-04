@@ -33,21 +33,34 @@ public:
     [[nodiscard]] static const char* stage_name(Stage stage) noexcept;
 
 private:
+    // A ring dedicated to exactly one (stage, channel) pair. `head`/`count`
+    // are private to this ring, so a stage sampled on some frames and not
+    // others keeps its own live samples contiguous at indices [0, count) —
+    // never mixed with another stage's writes or with never-written slots.
+    struct Ring {
+        std::vector<double> samples;
+        std::vector<std::uint64_t> frame_numbers;  // real frame number per sample
+        std::size_t head = 0;   // index for next write
+        std::size_t count = 0;  // live samples, capped at samples.size()
+
+        explicit Ring(std::size_t window)
+            : samples(window, 0.0), frame_numbers(window, 0) {}
+    };
+
     std::size_t window_;
     std::uint64_t frame_count_ = 0;
     std::uint64_t dropped_count_ = 0;
-    std::size_t head_ = 0;  // Index for next write in ring buffers.
 
-    // Ring buffers: one per stage. Each buffer has 'window_' entries.
-    std::vector<double> cpu_samples_;
-    std::vector<double> gpu_samples_;
-    std::vector<std::uint64_t> frame_numbers_;
+    // One ring per stage per channel; sized and allocated once in the constructor.
+    std::vector<Ring> cpu_rings_;
+    std::vector<Ring> gpu_rings_;
 
-    // Per-stage sample counts (track how many real samples for each stage/channel).
-    // cpu_sample_counts[stage_idx] = number of actual CPU samples for that stage
-    // gpu_sample_counts[stage_idx] = number of actual GPU samples for that stage
-    std::vector<std::size_t> cpu_sample_counts_;
-    std::vector<std::size_t> gpu_sample_counts_;
+    // Ledger of real frame numbers for the last `window_` calls to end_frame(),
+    // used only to pick which frames write_csv reports over. Independent of
+    // per-stage sampling, since stages may be sampled on a different subset
+    // of frames than this ledger's window.
+    std::vector<std::uint64_t> frame_ledger_;
+    std::size_t ledger_head_ = 0;
 
     // Per-frame frame and present timings for dropped frame detection.
     double frame_ms_ = 0.0;

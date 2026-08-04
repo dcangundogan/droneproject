@@ -5,6 +5,7 @@
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
+#include <unordered_map>
 
 namespace drone::render {
 
@@ -15,11 +16,9 @@ constexpr double budget_ms = 16.667;  // 60 FPS
 
 Profiler::Profiler(std::size_t window)
     : window_(window > 0 ? window : 1),
-      cpu_samples_(stage_count * window_, 0.0),
-      gpu_samples_(stage_count * window_, 0.0),
-      frame_numbers_(window_, 0),
-      cpu_sample_counts_(stage_count, 0),
-      gpu_sample_counts_(stage_count, 0) {
+      cpu_rings_(stage_count, Ring(window_)),
+      gpu_rings_(stage_count, Ring(window_)),
+      frame_ledger_(window_, 0) {
 }
 
 void Profiler::begin_frame() noexcept {
@@ -30,8 +29,12 @@ void Profiler::begin_frame() noexcept {
 void Profiler::add_cpu_sample(Stage stage, double milliseconds) noexcept {
     std::size_t idx = static_cast<std::size_t>(stage);
     if (idx >= stage_count) return;
-    cpu_samples_[idx * window_ + head_] = milliseconds;
-    cpu_sample_counts_[idx] = std::min(cpu_sample_counts_[idx] + 1, window_);
+
+    Ring& ring = cpu_rings_[idx];
+    ring.samples[ring.head] = milliseconds;
+    ring.frame_numbers[ring.head] = frame_count_;
+    ring.head = (ring.head + 1) % window_;
+    ring.count = std::min(ring.count + 1, window_);
 
     // Track frame and present times separately for dropped frame detection.
     if (stage == Stage::frame) {
@@ -44,12 +47,17 @@ void Profiler::add_cpu_sample(Stage stage, double milliseconds) noexcept {
 void Profiler::add_gpu_sample(Stage stage, double milliseconds) noexcept {
     std::size_t idx = static_cast<std::size_t>(stage);
     if (idx >= stage_count) return;
-    gpu_samples_[idx * window_ + head_] = milliseconds;
-    gpu_sample_counts_[idx] = std::min(gpu_sample_counts_[idx] + 1, window_);
+
+    Ring& ring = gpu_rings_[idx];
+    ring.samples[ring.head] = milliseconds;
+    ring.frame_numbers[ring.head] = frame_count_;
+    ring.head = (ring.head + 1) % window_;
+    ring.count = std::min(ring.count + 1, window_);
 }
 
 void Profiler::end_frame() noexcept {
-    frame_numbers_[head_] = frame_count_;
+    frame_ledger_[ledger_head_] = frame_count_;
+    ledger_head_ = (ledger_head_ + 1) % window_;
     ++frame_count_;
 
     // Check if this frame exceeded the budget.
@@ -57,121 +65,83 @@ void Profiler::end_frame() noexcept {
     if (total > budget_ms) {
         ++dropped_count_;
     }
-
-    // Advance ring buffer head.
-    head_ = (head_ + 1) % window_;
 }
+
+namespace {
+
+// Live samples of a ring always occupy physical indices [0, count) — either
+// because the ring hasn't wrapped yet (writes so far landed at 0..count-1
+// in order), or because it has fully wrapped (count == capacity and every
+// slot holds a live sample). Order within [0, count) is only chronological
+// in the unwrapped case, which is fine: mean/p99 are order-independent, and
+// `last` is computed separately from `head`.
+double ring_mean(const std::vector<double>& samples, std::size_t count) {
+    if (count == 0) return 0.0;
+    double sum = 0.0;
+    for (std::size_t i = 0; i < count; ++i) {
+        sum += samples[i];
+    }
+    return sum / static_cast<double>(count);
+}
+
+double ring_p99(const std::vector<double>& samples, std::size_t count) {
+    if (count == 0) return 0.0;
+
+    std::vector<double> scratch(samples.begin(), samples.begin() + static_cast<std::ptrdiff_t>(count));
+    std::sort(scratch.begin(), scratch.end());
+
+    // Nearest-rank: index = ceil(99 * (count - 1) / 100). For count == 1
+    // this naturally evaluates to index 0 without a special case.
+    std::size_t index = (99 * (count - 1) + 99) / 100;
+    return scratch[index];
+}
+
+}  // namespace
 
 double Profiler::mean_cpu(Stage stage) const noexcept {
     std::size_t idx = static_cast<std::size_t>(stage);
     if (idx >= stage_count) return 0.0;
-
-    std::size_t count = cpu_sample_counts_[idx];
-    if (count == 0) return 0.0;
-
-    double sum = 0.0;
-    for (std::size_t i = 0; i < window_; ++i) {
-        sum += cpu_samples_[idx * window_ + i];
-    }
-
-    return sum / static_cast<double>(count);
+    const Ring& ring = cpu_rings_[idx];
+    return ring_mean(ring.samples, ring.count);
 }
 
 double Profiler::p99_cpu(Stage stage) const noexcept {
     std::size_t idx = static_cast<std::size_t>(stage);
     if (idx >= stage_count) return 0.0;
-
-    std::size_t count = cpu_sample_counts_[idx];
-    if (count == 0) return 0.0;
-
-    // Allocate scratch space on the stack for this calculation.
-    std::vector<double> scratch(count);
-
-    // Copy samples to scratch space.
-    for (std::size_t i = 0; i < count; ++i) {
-        scratch[i] = cpu_samples_[idx * window_ + i];
-    }
-
-    // Sort for percentile calculation.
-    std::sort(scratch.begin(), scratch.end());
-
-    // Nearest-rank method: index = ceil(99 * (count - 1) / 100)
-    if (count == 1) {
-        return scratch[0];
-    }
-
-    // index = ceil(99 * (count - 1) / 100)
-    // Using integer arithmetic: ceil(a/b) = (a + b - 1) / b
-    std::size_t index = (99 * (count - 1) + 99) / 100;
-
-    return scratch[index];
+    const Ring& ring = cpu_rings_[idx];
+    return ring_p99(ring.samples, ring.count);
 }
 
 double Profiler::last_cpu(Stage stage) const noexcept {
     std::size_t idx = static_cast<std::size_t>(stage);
     if (idx >= stage_count) return 0.0;
-
-    if (cpu_sample_counts_[idx] == 0) return 0.0;
-
-    // The last sample is at (head_ - 1 + window_) % window_.
-    std::size_t last_idx = (head_ + window_ - 1) % window_;
-    return cpu_samples_[idx * window_ + last_idx];
+    const Ring& ring = cpu_rings_[idx];
+    if (ring.count == 0) return 0.0;
+    std::size_t last_idx = (ring.head + window_ - 1) % window_;
+    return ring.samples[last_idx];
 }
 
 double Profiler::mean_gpu(Stage stage) const noexcept {
     std::size_t idx = static_cast<std::size_t>(stage);
     if (idx >= stage_count) return 0.0;
-
-    std::size_t count = gpu_sample_counts_[idx];
-    if (count == 0) return 0.0;
-
-    double sum = 0.0;
-    for (std::size_t i = 0; i < window_; ++i) {
-        sum += gpu_samples_[idx * window_ + i];
-    }
-
-    return sum / static_cast<double>(count);
+    const Ring& ring = gpu_rings_[idx];
+    return ring_mean(ring.samples, ring.count);
 }
 
 double Profiler::p99_gpu(Stage stage) const noexcept {
     std::size_t idx = static_cast<std::size_t>(stage);
     if (idx >= stage_count) return 0.0;
-
-    std::size_t count = gpu_sample_counts_[idx];
-    if (count == 0) return 0.0;
-
-    // Allocate scratch space on the stack for this calculation.
-    std::vector<double> scratch(count);
-
-    // Copy samples to scratch space.
-    for (std::size_t i = 0; i < count; ++i) {
-        scratch[i] = gpu_samples_[idx * window_ + i];
-    }
-
-    // Sort for percentile calculation.
-    std::sort(scratch.begin(), scratch.end());
-
-    // Nearest-rank method: index = ceil(99 * (count - 1) / 100)
-    if (count == 1) {
-        return scratch[0];
-    }
-
-    // index = ceil(99 * (count - 1) / 100)
-    // Using integer arithmetic: ceil(a/b) = (a + b - 1) / b
-    std::size_t index = (99 * (count - 1) + 99) / 100;
-
-    return scratch[index];
+    const Ring& ring = gpu_rings_[idx];
+    return ring_p99(ring.samples, ring.count);
 }
 
 double Profiler::last_gpu(Stage stage) const noexcept {
     std::size_t idx = static_cast<std::size_t>(stage);
     if (idx >= stage_count) return 0.0;
-
-    if (gpu_sample_counts_[idx] == 0) return 0.0;
-
-    // The last sample is at (head_ - 1 + window_) % window_.
-    std::size_t last_idx = (head_ + window_ - 1) % window_;
-    return gpu_samples_[idx * window_ + last_idx];
+    const Ring& ring = gpu_rings_[idx];
+    if (ring.count == 0) return 0.0;
+    std::size_t last_idx = (ring.head + window_ - 1) % window_;
+    return ring.samples[last_idx];
 }
 
 std::uint64_t Profiler::frames() const noexcept {
@@ -191,45 +161,63 @@ void Profiler::write_csv(const std::filesystem::path& path) const {
     // Write header.
     out << "frame,stage,cpu_ms,gpu_ms\n";
 
-    // Determine how many live samples we have.
-    std::size_t live_count = std::min(frame_count_, window_);
+    // The set of real frame numbers this CSV snapshot reports over: the last
+    // `window_` calls to end_frame(), in chronological order.
+    std::size_t live_count = std::min(frame_count_, static_cast<std::uint64_t>(window_));
+    std::size_t oldest_idx = (frame_count_ <= window_) ? 0 : ledger_head_;
 
-    // Write per-frame rows in chronological order (oldest first).
-    // Find the oldest sample in the ring.
-    std::size_t oldest_idx;
-    if (frame_count_ <= window_) {
-        // Ring hasn't wrapped yet, oldest is at index 0.
-        oldest_idx = 0;
-    } else {
-        // Ring has wrapped, oldest is at current head_.
-        oldest_idx = head_;
-    }
-
-    // Iterate through live samples in chronological order.
+    std::vector<std::uint64_t> report_frames;
+    report_frames.reserve(live_count);
     for (std::size_t i = 0; i < live_count; ++i) {
         std::size_t ring_idx = (oldest_idx + i) % window_;
-        std::uint64_t real_frame = frame_numbers_[ring_idx];
+        report_frames.push_back(frame_ledger_[ring_idx]);
+    }
 
+    // For each stage, build a frame-number -> value lookup from that stage's
+    // own live samples, independently for CPU and GPU (a stage may have been
+    // sampled on a different subset of frames for each channel). This is the
+    // per-stage/per-sample real frame number required to label CSV rows
+    // correctly even when stages are sampled sparsely or unevenly.
+    std::vector<std::unordered_map<std::uint64_t, double>> cpu_by_frame(stage_count);
+    std::vector<std::unordered_map<std::uint64_t, double>> gpu_by_frame(stage_count);
+    for (std::size_t stage_idx = 0; stage_idx < stage_count; ++stage_idx) {
+        const Ring& cpu_ring = cpu_rings_[stage_idx];
+        cpu_by_frame[stage_idx].reserve(cpu_ring.count);
+        for (std::size_t i = 0; i < cpu_ring.count; ++i) {
+            cpu_by_frame[stage_idx][cpu_ring.frame_numbers[i]] = cpu_ring.samples[i];
+        }
+
+        const Ring& gpu_ring = gpu_rings_[stage_idx];
+        gpu_by_frame[stage_idx].reserve(gpu_ring.count);
+        for (std::size_t i = 0; i < gpu_ring.count; ++i) {
+            gpu_by_frame[stage_idx][gpu_ring.frame_numbers[i]] = gpu_ring.samples[i];
+        }
+    }
+
+    // Rows are grouped by frame (all stages for frame N, then all stages for
+    // frame N+1, ...) so consumers can read a frame's full stage breakdown
+    // as a contiguous block.
+    for (std::uint64_t real_frame : report_frames) {
         for (std::size_t stage_idx = 0; stage_idx < stage_count; ++stage_idx) {
             Stage stage = static_cast<Stage>(stage_idx);
-            double cpu = cpu_samples_[stage_idx * window_ + ring_idx];
-            double gpu = gpu_samples_[stage_idx * window_ + ring_idx];
+            auto cpu_it = cpu_by_frame[stage_idx].find(real_frame);
+            auto gpu_it = gpu_by_frame[stage_idx].find(real_frame);
+            double cpu = (cpu_it != cpu_by_frame[stage_idx].end()) ? cpu_it->second : 0.0;
+            double gpu = (gpu_it != gpu_by_frame[stage_idx].end()) ? gpu_it->second : 0.0;
             out << real_frame << "," << stage_name(stage) << "," << cpu << "," << gpu << "\n";
         }
     }
 
-    // Write summary block.
-    out << "# stage,mean_ms,p99_ms,frames,dropped\n";
+    // Summary block: CPU and GPU are reported separately so concurrent
+    // CPU/GPU work is never summed into an overstated aggregate.
+    out << "# stage,cpu_mean_ms,cpu_p99_ms,gpu_mean_ms,gpu_p99_ms,frames,dropped\n";
     for (std::size_t stage_idx = 0; stage_idx < stage_count; ++stage_idx) {
         Stage stage = static_cast<Stage>(stage_idx);
-        // Sum CPU and GPU for backward compatibility with brief's CSV schema
-        double cpu_mean = mean_cpu(stage);
-        double gpu_mean = mean_gpu(stage);
-        double cpu_p99 = p99_cpu(stage);
-        double gpu_p99 = p99_gpu(stage);
         out << stage_name(stage) << ","
-            << (cpu_mean + gpu_mean) << ","
-            << (cpu_p99 + gpu_p99) << ","
+            << mean_cpu(stage) << ","
+            << p99_cpu(stage) << ","
+            << mean_gpu(stage) << ","
+            << p99_gpu(stage) << ","
             << frames() << ","
             << dropped() << "\n";
     }

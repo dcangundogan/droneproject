@@ -76,7 +76,7 @@ TEST_CASE("csv contains per-frame rows and a summary", "[r0][profiler]") {
     const std::string text = body.str();
     REQUIRE(text.find("frame,stage,cpu_ms,gpu_ms") != std::string::npos);
     REQUIRE(text.find("opaque") != std::string::npos);
-    REQUIRE(text.find("# stage,mean_ms,p99_ms,frames,dropped") != std::string::npos);
+    REQUIRE(text.find("# stage,cpu_mean_ms,cpu_p99_ms,gpu_mean_ms,gpu_p99_ms,frames,dropped") != std::string::npos);
 }
 
 TEST_CASE("ScopedCpuTimer records a positive span", "[r0][profiler]") {
@@ -186,4 +186,70 @@ TEST_CASE("csv frame numbers are chronological and exact", "[r0][profiler]") {
     REQUIRE(unique_frames[1] == 3);
     REQUIRE(unique_frames[2] == 4);
     REQUIRE(unique_frames[3] == 5);
+}
+
+TEST_CASE("p99_cpu is correct for a stage sampled every other frame", "[r0][profiler]") {
+    drone::render::Profiler profiler(8);
+    // Frame 0: shadow sampled.
+    profiler.begin_frame();
+    profiler.add_cpu_sample(drone::render::Stage::shadow, 10.0);
+    profiler.end_frame();
+    // Frame 1: shadow skipped.
+    profiler.begin_frame();
+    profiler.end_frame();
+    // Frame 2: shadow sampled.
+    profiler.begin_frame();
+    profiler.add_cpu_sample(drone::render::Stage::shadow, 15.0);
+    profiler.end_frame();
+
+    // Only two real samples exist for shadow (10.0, 15.0). With a shared
+    // ring indexed by global frame position, p99 would read the
+    // never-written slot at physical index 1 instead of the real 15.0.
+    REQUIRE(profiler.p99_cpu(drone::render::Stage::shadow) == Approx(15.0));
+}
+
+TEST_CASE("last_cpu holds the most recent real sample across skipped frames", "[r0][profiler]") {
+    drone::render::Profiler profiler(8);
+    profiler.begin_frame();
+    profiler.add_cpu_sample(drone::render::Stage::shadow, 42.0);
+    profiler.end_frame();
+
+    // Two frames go by without sampling shadow at all.
+    for (int i = 0; i < 2; ++i) {
+        profiler.begin_frame();
+        profiler.end_frame();
+    }
+
+    REQUIRE(profiler.last_cpu(drone::render::Stage::shadow) == Approx(42.0));
+}
+
+TEST_CASE("mean_cpu on a sparse stage reflects only samples live after the ring wraps", "[r0][profiler]") {
+    drone::render::Profiler profiler(4);
+    const double values[] = {1.0, 2.0, 3.0, 4.0, 5.0, 6.0};
+    // shadow is sampled on every other frame across 12 frames: 6 real
+    // samples land in shadow's own 4-slot ring, wrapping it once.
+    for (int i = 0; i < 12; ++i) {
+        profiler.begin_frame();
+        if (i % 2 == 0) {
+            profiler.add_cpu_sample(drone::render::Stage::shadow, values[i / 2]);
+        }
+        profiler.end_frame();
+    }
+
+    // Only the last 4 real samples (3, 4, 5, 6) are still live in the window.
+    REQUIRE(profiler.mean_cpu(drone::render::Stage::shadow) == Approx(4.5));
+}
+
+TEST_CASE("a stage never sampled reports zero across all six accessors", "[r0][profiler]") {
+    drone::render::Profiler profiler(8);
+    profiler.begin_frame();
+    profiler.add_cpu_sample(drone::render::Stage::frame, 5.0);
+    profiler.end_frame();
+
+    REQUIRE(profiler.mean_cpu(drone::render::Stage::ui) == 0.0);
+    REQUIRE(profiler.mean_gpu(drone::render::Stage::ui) == 0.0);
+    REQUIRE(profiler.p99_cpu(drone::render::Stage::ui) == 0.0);
+    REQUIRE(profiler.p99_gpu(drone::render::Stage::ui) == 0.0);
+    REQUIRE(profiler.last_cpu(drone::render::Stage::ui) == 0.0);
+    REQUIRE(profiler.last_gpu(drone::render::Stage::ui) == 0.0);
 }
