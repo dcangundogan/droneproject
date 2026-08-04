@@ -33,6 +33,13 @@ CPMAddPackage(
         "IXWEBSOCKET_INSTALL OFF"
 )
 
+CPMAddPackage(
+    NAME glm
+    GITHUB_REPOSITORY g-truc/glm
+    GIT_TAG 1.0.1
+    OPTIONS "GLM_BUILD_TESTS OFF" "BUILD_SHARED_LIBS OFF"
+)
+
 if(MSVC)
     add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/EHsc>)
 endif()
@@ -93,6 +100,14 @@ find_package(OpenMP QUIET)
 if(OpenMP_CXX_FOUND)
     target_link_libraries(swarm_core PUBLIC OpenMP::OpenMP_CXX)
 endif()
+
+# GL-free half of the renderer. Kept separate so swarm_tests can link it and
+# assert every ported parity value without a window or a GPU.
+add_library(render_core src/render/coords.cpp)
+target_link_libraries(render_core PUBLIC swarm_core glm::glm)
+target_include_directories(render_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+drone_enable_warnings(render_core)
+drone_enable_sanitizers(render_core)
 
 if(DRONE_ENABLE_CUDA)
     enable_language(CUDA)
@@ -158,6 +173,7 @@ if(DRONE_BUILD_TESTS)
         tests/test_frame_recorder.cpp
         tests/test_spatial_grid.cpp
         tests/test_simulation_grid.cpp
+        tests/test_coords.cpp
     )
     if(DRONE_ENABLE_CUDA)
         target_sources(swarm_tests PRIVATE tests/test_cuda_kernels.cpp)
@@ -172,7 +188,7 @@ if(DRONE_BUILD_TESTS)
         swarm_tests
         PRIVATE DRONE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data"
     )
-    target_link_libraries(swarm_tests PRIVATE swarm_core Catch2::Catch2WithMain)
+    target_link_libraries(swarm_tests PRIVATE swarm_core render_core Catch2::Catch2WithMain)
     drone_enable_warnings(swarm_tests)
     drone_enable_sanitizers(swarm_tests)
 
