@@ -21,6 +21,11 @@ public:
     void zoom(float scroll_ticks) noexcept;
     void pan(float dx, float dy) noexcept;
     void focus(glm::vec3 world_target) noexcept;
+    void reset() noexcept;
+
+    [[nodiscard]] CameraMode mode() const noexcept { return mode_; }
+    [[nodiscard]] glm::vec3 target() const noexcept { return target_; }
+    [[nodiscard]] float radius() const noexcept { return radius_; }
 
     // Deterministic: identical frame_index yields an identical matrix, so two
     // profiling runs are comparable. In path_orbit mode this depends solely

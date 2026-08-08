@@ -40,10 +40,12 @@ struct DroneTelemetry {
     float vy = 0.0F;
     float vz = 0.0F;
     float yaw = 0.0F;
-    float battery = 1.0F;
-    float health = 1.0F;
+    // Native simulation convention: percentages in the inclusive 0..100 range.
+    float battery = 100.0F;
+    float health = 100.0F;
     bool armed = true;
     bool crashed = false;
+    bool battery_health_available = true;
 };
 
 [[nodiscard]] BackendKind pick_backend(

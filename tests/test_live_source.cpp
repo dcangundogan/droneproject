@@ -16,6 +16,10 @@ TEST_CASE("CPU live source advances fixed-step engine without a replay", "[r3][l
     REQUIRE(frame.count == 25);
     REQUIRE(frame.x != nullptr);
     REQUIRE(source.drone(0).has_value());
+    REQUIRE(source.drone(0)->battery <= 100.0F);
+    REQUIRE(source.drone(0)->battery > 99.0F);
+    REQUIRE(source.drone(0)->health <= 100.0F);
+    REQUIRE(source.drone(0)->battery_health_available);
     REQUIRE(source.obstacles().empty());
 
     auto obstacle = drone::Obstacle::cylinder({4.0F, 6.0F, 0.0F}, 2.0F, 8.0F);

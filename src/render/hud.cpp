@@ -7,6 +7,9 @@
 #include "render/environment/editor.hpp"
 #include "render/camera.hpp"
 #include "render/window.hpp"
+#include "render/camera_input.hpp"
+#include "render/hud_layout.hpp"
+#include "render/selection_state.hpp"
 
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
@@ -17,6 +20,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
 #include <stdexcept>
 #include <charconv>
 #include <limits>
@@ -31,6 +35,13 @@ namespace {
 
 constexpr std::array<double, 5> replay_speeds{0.25, 0.5, 1.0, 2.0, 4.0};
 constexpr const char* replay_speed_labels[] = {"0.25x", "0.5x", "1x", "2x", "4x"};
+
+void set_default_window_rect(const HudRect& rect, const ImVec2& origin) {
+    ImGui::SetNextWindowPos(
+        ImVec2(origin.x + rect.x, origin.y + rect.y), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(
+        ImVec2(rect.width, rect.height), ImGuiCond_FirstUseEver);
+}
 
 void draw_timing_table(const Profiler& profiler) {
     constexpr ImGuiTableFlags flags =
@@ -60,15 +71,12 @@ void draw_timing_table(const Profiler& profiler) {
     ImGui::EndTable();
 }
 
-void draw_replay_controls(ReplaySource* source) {
-    const ImGuiViewport* viewport = ImGui::GetMainViewport();
-    const ImVec2 position{viewport->WorkPos.x + 10.0F,
-                          viewport->WorkPos.y + viewport->WorkSize.y - 10.0F};
-    ImGui::SetNextWindowPos(position, ImGuiCond_Always, ImVec2(0.0F, 1.0F));
+void draw_replay_controls(ReplaySource* source, const HudLayout& layout,
+                          const ImVec2& origin) {
+    set_default_window_rect(layout.replay_controls, origin);
     ImGui::SetNextWindowBgAlpha(0.88F);
     constexpr ImGuiWindowFlags flags =
-        ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse |
-        ImGuiWindowFlags_NoSavedSettings;
+        ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings;
     if (!ImGui::Begin("Replay Controls", nullptr, flags)) {
         ImGui::End();
         return;
@@ -111,16 +119,12 @@ void draw_replay_controls(ReplaySource* source) {
     ImGui::End();
 }
 
-void draw_render_settings(Renderer& renderer) {
-    const ImGuiViewport* viewport = ImGui::GetMainViewport();
-    const ImVec2 position{
-        viewport->WorkPos.x + viewport->WorkSize.x - 10.0F,
-        viewport->WorkPos.y + 10.0F};
-    ImGui::SetNextWindowPos(position, ImGuiCond_Always, ImVec2(1.0F, 0.0F));
+void draw_render_settings(Renderer& renderer, const HudLayout& layout,
+                          const ImVec2& origin) {
+    set_default_window_rect(layout.render_settings, origin);
     ImGui::SetNextWindowBgAlpha(0.88F);
     constexpr ImGuiWindowFlags flags =
-        ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse |
-        ImGuiWindowFlags_NoSavedSettings;
+        ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings;
     if (ImGui::Begin("Render Settings", nullptr, flags)) {
         bool realistic = renderer.realistic();
         if (ImGui::Checkbox("Realistic materials", &realistic)) {
@@ -174,15 +178,20 @@ std::optional<std::size_t> parse_drone_filter(const std::array<char, 32>& text) 
                                     : std::nullopt;
 }
 
-void draw_drone_panels(
+void format_drone_label(char (&label)[32], std::size_t index) noexcept {
+    static_cast<void>(std::snprintf(label, sizeof(label), "Drone %zu", index));
+}
+
+std::optional<glm::vec3> draw_drone_panels(
     ReplaySource* replay, LiveSource* live, Camera& camera,
-    std::optional<std::size_t>& selected, bool& follow,
-    std::array<char, 32>& filter) {
+    SelectionState& selection, bool& follow,
+    std::array<char, 32>& filter, const HudLayout& layout,
+    const ImVec2& origin) {
     const FrameView frame = replay != nullptr
         ? replay->current() : (live != nullptr ? live->current() : FrameView{});
-    if (selected.has_value() && *selected >= frame.count) selected.reset();
+    selection.trim(frame.count);
 
-    ImGui::SetNextWindowSize(ImVec2(330.0F, 430.0F), ImGuiCond_FirstUseEver);
+    set_default_window_rect(layout.drones, origin);
     // The list is available immediately but starts collapsed: formatting even
     // the clipped visible slice is editor/UI work and must not consume the
     // normal 10k render-path budget until the operator opens the panel.
@@ -191,10 +200,40 @@ void draw_drone_panels(
         ImGui::InputTextWithHint("##drone-search", "Drone ID", filter.data(), filter.size());
         const auto exact = parse_drone_filter(filter);
         ImGui::BeginChild("drone-list", ImVec2(0.0F, 0.0F), ImGuiChildFlags_Borders);
+        if (filter[0] == '\0' && !ImGui::GetIO().WantTextInput &&
+            ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
+            std::ptrdiff_t navigation = 0;
+            const float row_height = std::max(ImGui::GetTextLineHeightWithSpacing(), 1.0F);
+            const auto page = static_cast<std::ptrdiff_t>(
+                std::max(1.0F, ImGui::GetContentRegionAvail().y / row_height));
+            if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) navigation = -1;
+            if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) navigation = 1;
+            if (ImGui::IsKeyPressed(ImGuiKey_PageUp)) navigation = -page;
+            if (ImGui::IsKeyPressed(ImGuiKey_PageDown)) navigation = page;
+            if (navigation != 0 && selection.move_primary(navigation, frame.count)) {
+                const float scroll = static_cast<float>(
+                    selection.primary().value_or(0)) * row_height;
+                ImGui::SetScrollY(std::max(0.0F, scroll - ImGui::GetWindowHeight() * 0.5F));
+            }
+        }
         if (exact.has_value()) {
             if (*exact < frame.count) {
-                const std::string label = "Drone " + std::to_string(*exact);
-                if (ImGui::Selectable(label.c_str(), selected == exact)) selected = exact;
+                char label[32]{};
+                format_drone_label(label, *exact);
+                if (ImGui::Selectable(label, selection.contains(*exact))) {
+                    selection.select_only(*exact);
+                }
+                if (ImGui::IsItemHovered() &&
+                    ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                    selection.select_only(*exact);
+                    const auto telemetry = live != nullptr
+                        ? live->drone(*exact) : std::optional<DroneTelemetry>{};
+                    if (telemetry.has_value()) {
+                        camera.focus({telemetry->x, telemetry->y, telemetry->z});
+                    } else {
+                        camera.focus({frame.x[*exact], frame.y[*exact], frame.z[*exact]});
+                    }
+                }
             } else {
                 ImGui::TextDisabled("No matching drone");
             }
@@ -204,10 +243,22 @@ void draw_drone_panels(
                 frame.count, static_cast<std::size_t>(std::numeric_limits<int>::max()))));
             while (clipper.Step()) {
                 for (int id = clipper.DisplayStart; id < clipper.DisplayEnd; ++id) {
-                    const std::string label = "Drone " + std::to_string(id);
-                    if (ImGui::Selectable(
-                            label.c_str(), selected == static_cast<std::size_t>(id))) {
-                        selected = static_cast<std::size_t>(id);
+                    const auto index = static_cast<std::size_t>(id);
+                    char label[32]{};
+                    format_drone_label(label, index);
+                    if (ImGui::Selectable(label, selection.contains(index))) {
+                        selection.select_only(index);
+                    }
+                    if (ImGui::IsItemHovered() &&
+                        ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                        selection.select_only(index);
+                        const auto telemetry = live != nullptr
+                            ? live->drone(index) : std::optional<DroneTelemetry>{};
+                        if (telemetry.has_value()) {
+                            camera.focus({telemetry->x, telemetry->y, telemetry->z});
+                        } else {
+                            camera.focus({frame.x[index], frame.y[index], frame.z[index]});
+                        }
                     }
                 }
             }
@@ -218,21 +269,30 @@ void draw_drone_panels(
     }
     ImGui::End();
 
-    if (!selected.has_value()) return;
+    const auto selected = selection.primary();
+    if (!selected.has_value()) {
+        follow = false;
+        return std::nullopt;
+    }
     std::optional<DroneTelemetry> telemetry;
     if (live != nullptr) {
         telemetry = live->drone(*selected);
     } else if (replay != nullptr && *selected < frame.count) {
         telemetry = DroneTelemetry{
             frame.x[*selected], frame.y[*selected], frame.z[*selected],
-            0.0F, 0.0F, 0.0F, frame.yaw[*selected], 1.0F, 1.0F,
-            frame.armed[*selected] != 0, frame.crashed[*selected] != 0};
+            0.0F, 0.0F, 0.0F, frame.yaw[*selected], 100.0F, 100.0F,
+            frame.armed[*selected] != 0, frame.crashed[*selected] != 0, false};
     }
-    if (!telemetry.has_value()) return;
+    if (!telemetry.has_value()) return std::nullopt;
 
     if (follow) camera.focus({telemetry->x, telemetry->y, telemetry->z});
+    set_default_window_rect(layout.drone_detail, origin);
     if (ImGui::Begin("Drone Detail")) {
         ImGui::Text("Drone %zu", *selected);
+        if (ImGui::Button("Focus")) {
+            camera.focus({telemetry->x, telemetry->y, telemetry->z});
+        }
+        ImGui::SameLine();
         ImGui::Checkbox("Camera follow", &follow);
         ImGui::Separator();
         ImGui::Text("Position  %.3f  %.3f  %.3f",
@@ -240,23 +300,32 @@ void draw_drone_panels(
         ImGui::Text("Velocity  %.3f  %.3f  %.3f",
                     telemetry->vx, telemetry->vy, telemetry->vz);
         ImGui::Text("Yaw %.3f rad", telemetry->yaw);
-        ImGui::Text("Battery %.1f%%   Health %.1f%%",
-                    telemetry->battery * 100.0F, telemetry->health * 100.0F);
+        if (telemetry->battery_health_available) {
+            ImGui::Text("Battery %.1f%%   Health %.1f%%",
+                        telemetry->battery, telemetry->health);
+        } else {
+            ImGui::TextDisabled("Battery unavailable   Health unavailable (replay)");
+        }
         ImGui::Text("%s%s", telemetry->armed ? "Armed" : "Disarmed",
                     telemetry->crashed ? " / Crashed" : "");
     }
     ImGui::End();
+    return glm::vec3{telemetry->x, telemetry->y, telemetry->z};
 }
 
 }  // namespace
 
-void Hud::draw_editor(Renderer& renderer, Camera& camera) {
+void Hud::draw_editor(Renderer& renderer, Camera& camera, const HudLayout& layout) {
     EnvironmentEditor& editor = renderer.editor();
     const auto& pack = editor.pack();
 
-    ImGui::SetNextWindowSize(ImVec2(390.0F, 620.0F), ImGuiCond_FirstUseEver);
+    const ImGuiViewport* main_viewport = ImGui::GetMainViewport();
+    set_default_window_rect(layout.editor, main_viewport->WorkPos);
     ImGui::SetNextWindowCollapsed(true, ImGuiCond_FirstUseEver);
+    bool editor_keyboard_active = false;
     if (ImGui::Begin("Environment Editor")) {
+        editor_keyboard_active = ImGui::IsWindowFocused(
+            ImGuiFocusedFlags_RootAndChildWindows);
         ImGui::Text("%s (%zu obstacles)", pack.name.c_str(),
                     pack.obstacle_placements.size());
         ImGui::BeginDisabled(!editor.can_undo());
@@ -383,9 +452,9 @@ void Hud::draw_editor(Renderer& renderer, Camera& camera) {
     }
     ImGui::End();
 
-    if (ImGui::IsKeyPressed(ImGuiKey_W)) gizmo_operation_ = 0;
-    if (ImGui::IsKeyPressed(ImGuiKey_E)) gizmo_operation_ = 1;
-    if (ImGui::IsKeyPressed(ImGuiKey_R)) gizmo_operation_ = 2;
+    if (editor_keyboard_active && ImGui::IsKeyPressed(ImGuiKey_W)) gizmo_operation_ = 0;
+    if (editor_keyboard_active && ImGui::IsKeyPressed(ImGuiKey_E)) gizmo_operation_ = 1;
+    if (editor_keyboard_active && ImGui::IsKeyPressed(ImGuiKey_R)) gizmo_operation_ = 2;
 
     if (const Obstacle* current = editor.selected()) {
         glm::mat4 matrix = glm::translate(glm::mat4(1.0F), glm::vec3{
@@ -425,10 +494,9 @@ void Hud::draw_editor(Renderer& renderer, Camera& camera) {
     ImGuiIO& io = ImGui::GetIO();
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.WantCaptureMouse &&
         !ImGuizmo::IsOver() && !ImGuizmo::IsUsing()) {
-        const int mouse_x = static_cast<int>(
-            io.MousePos.x * io.DisplayFramebufferScale.x);
-        const int mouse_y = static_cast<int>(
-            io.MousePos.y * io.DisplayFramebufferScale.y);
+        const FramebufferPoint mouse = framebuffer_mouse_position(
+            io.MousePos.x, io.MousePos.y,
+            io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y);
         if (placement_armed_) {
             const float ndc_x = 2.0F * io.MousePos.x /
                 std::max(io.DisplaySize.x, 1.0F) - 1.0F;
@@ -458,13 +526,14 @@ void Hud::draw_editor(Renderer& renderer, Camera& camera) {
             }
             placement_armed_ = false;
         } else {
-            editor.select(renderer.pick_obstacle(camera, mouse_x, mouse_y));
+            editor.select(renderer.pick_obstacle(camera, mouse.x, mouse.y));
         }
     }
 }
 
-Hud::Hud(Window& window, Profiler& profiler)
-    : ui_gpu_timer_(profiler, Stage::ui) {
+Hud::Hud(Window& window, Profiler& profiler, SelectionState& selection)
+    : ui_gpu_timer_(profiler, Stage::ui), selection_(selection),
+      content_scale_(window.content_scale()) {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
@@ -472,6 +541,10 @@ Hud::Hud(Window& window, Profiler& profiler)
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
     ImGui::StyleColorsDark();
+    ImGui::GetStyle().ScaleAllSizes(content_scale_);
+    ImFontConfig font_config;
+    font_config.SizePixels = 13.0F * content_scale_;
+    io.Fonts->AddFontDefault(&font_config);
 
     if (!ImGui_ImplGlfw_InitForOpenGL(window.handle(), true)) {
         ImGui::DestroyContext();
@@ -506,64 +579,120 @@ void Hud::draw(const Profiler& profiler, ReplaySource* source,
     ImGui::NewFrame();
 
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos(
-        ImVec2(viewport->WorkPos.x + 10.0F, viewport->WorkPos.y + 10.0F),
-        ImGuiCond_Always);
+    const HudLayout layout = compute_hud_layout(
+        viewport->WorkSize.x, viewport->WorkSize.y, content_scale_);
+
+    if (ImGui::IsKeyPressed(ImGuiKey_F3, false)) {
+        performance_visible_ = !performance_visible_;
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_F1, false)) {
+        help_visible_ = !help_visible_;
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+        ImGui::SetWindowCollapsed("Drones", true);
+    }
+
     ImGui::SetNextWindowBgAlpha(0.86F);
     constexpr ImGuiWindowFlags overlay_flags =
-        ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoDecoration |
-        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+        ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings |
         ImGuiWindowFlags_NoFocusOnAppearing;
-    if (ImGui::Begin("Performance HUD", nullptr, overlay_flags)) {
-        if (!error.empty()) {
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0F, 0.35F, 0.35F, 1.0F));
-            ImGui::TextWrapped("Replay error: %.*s", static_cast<int>(error.size()), error.data());
-            ImGui::PopStyleColor();
-            ImGui::Separator();
-        }
-
-        const double frame_ms = profiler.last_cpu(Stage::frame) +
-                                profiler.last_cpu(Stage::present);
-        ImGui::Text("FPS %.1f   Frame %.3f ms", ImGui::GetIO().Framerate, frame_ms);
-        ImGui::Text("Frame %llu   Dropped %llu",
-                    static_cast<unsigned long long>(frame_index),
-                    static_cast<unsigned long long>(profiler.dropped()));
-        if (live_source != nullptr) {
-            ImGui::Text("Backend %.*s (live)",
-                        static_cast<int>(live_source->backend_label().size()),
-                        live_source->backend_label().data());
-        } else {
-            ImGui::TextUnformatted("Backend replay");
-        }
-
-        if (source != nullptr) {
-            const FrameView frame = source->current();
-            const auto& scenario = source->meta().scenario;
-            ImGui::Text("Drones %zu   Mission %.2f s", frame.count, source->position());
-            ImGui::Text("Scenario %s", scenario.has_value() ? scenario->c_str() : "none");
-            if (source->stats().skipped_lines != 0) {
-                ImGui::TextColored(ImVec4(1.0F, 0.75F, 0.2F, 1.0F),
-                                   "Skipped replay lines: %zu",
-                                   source->stats().skipped_lines);
+    if (performance_visible_) {
+        set_default_window_rect(layout.performance, viewport->WorkPos);
+        const bool performance_open = ImGui::Begin(
+            "Performance HUD", &performance_visible_, overlay_flags);
+        if (performance_open) {
+            if (!error.empty()) {
+                ImGui::PushStyleColor(
+                    ImGuiCol_Text, ImVec4(1.0F, 0.35F, 0.35F, 1.0F));
+                ImGui::TextWrapped(
+                    "Replay error: %.*s", static_cast<int>(error.size()),
+                    error.data());
+                ImGui::PopStyleColor();
+                ImGui::Separator();
             }
-        } else if (live_source != nullptr) {
-            ImGui::Text("Drones %zu   Mission %.2f s",
-                        live_source->count(), live_source->time());
-            ImGui::TextUnformatted("Scenario none");
-        } else {
-            ImGui::TextUnformatted("Drones 0   Mission 0.00 s");
-            ImGui::TextUnformatted("Scenario none");
-        }
-        ImGui::SeparatorText("Timings (ms)");
-        draw_timing_table(profiler);
-    }
-    ImGui::End();
 
-    draw_replay_controls(source);
-    draw_render_settings(renderer);
-    draw_drone_panels(source, live_source, camera, selected_drone_,
-                      follow_selected_, drone_filter_);
-    draw_editor(renderer, camera);
+            const double frame_ms = profiler.last_cpu(Stage::frame) +
+                                     profiler.last_cpu(Stage::present);
+            ImGui::Text(
+                "FPS %.1f   Frame %.3f ms", ImGui::GetIO().Framerate, frame_ms);
+            ImGui::Text("Frame %llu   Dropped %llu",
+                        static_cast<unsigned long long>(frame_index),
+                        static_cast<unsigned long long>(profiler.dropped()));
+            if (live_source != nullptr) {
+                ImGui::Text("Backend %.*s (live)",
+                            static_cast<int>(live_source->backend_label().size()),
+                            live_source->backend_label().data());
+            } else {
+                ImGui::TextUnformatted("Backend replay");
+            }
+
+            if (source != nullptr) {
+                const FrameView frame = source->current();
+                const auto& scenario = source->meta().scenario;
+                ImGui::Text(
+                    "Drones %zu   Mission %.2f s", frame.count, source->position());
+                ImGui::Text(
+                    "Scenario %s", scenario.has_value() ? scenario->c_str() : "none");
+                if (source->stats().skipped_lines != 0) {
+                    ImGui::TextColored(ImVec4(1.0F, 0.75F, 0.2F, 1.0F),
+                                       "Skipped replay lines: %zu",
+                                       source->stats().skipped_lines);
+                }
+            } else if (live_source != nullptr) {
+                ImGui::Text("Drones %zu   Mission %.2f s",
+                            live_source->count(), live_source->time());
+                ImGui::TextUnformatted("Scenario none");
+            } else {
+                ImGui::TextUnformatted("Drones 0   Mission 0.00 s");
+                ImGui::TextUnformatted("Scenario none");
+            }
+            ImGui::SeparatorText("Timings (ms)");
+            draw_timing_table(profiler);
+        }
+        ImGui::End();
+    }
+
+    if (help_visible_) {
+        set_default_window_rect(layout.help, viewport->WorkPos);
+        ImGui::SetNextWindowBgAlpha(0.90F);
+        if (ImGui::Begin("Controls", &help_visible_, overlay_flags)) {
+            ImGui::TextUnformatted("Mouse");
+            ImGui::BulletText("Left drag: orbit");
+            ImGui::BulletText("Middle or Shift+left drag: pan");
+            ImGui::BulletText("Scroll: proportional zoom");
+            ImGui::SeparatorText("Keyboard");
+            ImGui::BulletText("F: focus selected drone");
+            ImGui::BulletText("R: reset orbit camera");
+            ImGui::BulletText("F1: toggle this help");
+            ImGui::BulletText("F3: toggle performance HUD");
+            ImGui::BulletText("Escape: collapse drone list");
+            ImGui::BulletText("Arrows/PageUp/PageDown: navigate drone list");
+        }
+        ImGui::End();
+    }
+
+    draw_replay_controls(source, layout, viewport->WorkPos);
+    draw_render_settings(renderer, layout, viewport->WorkPos);
+    const auto focus_target = draw_drone_panels(
+        source, live_source, camera, selection_, follow_selected_, drone_filter_,
+        layout, viewport->WorkPos);
+    draw_editor(renderer, camera, layout);
+
+    ImGuiIO& io = ImGui::GetIO();
+    CameraInputFrame camera_input;
+    camera_input.mouse_dx = io.MouseDelta.x;
+    camera_input.mouse_dy = io.MouseDelta.y;
+    camera_input.scroll_ticks = io.MouseWheel;
+    camera_input.left_down = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+    camera_input.middle_down = ImGui::IsMouseDown(ImGuiMouseButton_Middle);
+    camera_input.shift_down = io.KeyShift;
+    camera_input.mouse_captured = io.WantCaptureMouse;
+    camera_input.keyboard_captured = io.WantCaptureKeyboard;
+    camera_input.gizmo_active = ImGuizmo::IsOver() || ImGuizmo::IsUsing();
+    camera_input.focus_requested = ImGui::IsKeyPressed(ImGuiKey_F, false);
+    camera_input.reset_requested = ImGui::IsKeyPressed(ImGuiKey_R, false);
+    camera_input.focus_target = focus_target;
+    apply_camera_input(camera, camera_input);
 
     ImGui::Render();
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());

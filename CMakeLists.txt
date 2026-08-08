@@ -156,12 +156,14 @@ add_library(
     src/render/assets/manifests.cpp
     src/render/assets/obstacle_transform.cpp
     src/render/camera.cpp
+    src/render/camera_input.cpp
     src/render/coords.cpp
     src/render/drone_lod.cpp
     src/render/drone_mesh.cpp
     src/render/environment/loader.cpp
     src/render/environment/editor.cpp
     src/render/environment/pack.cpp
+    src/render/hud_layout.cpp
     src/render/live/source.cpp
     src/render/replay/source.cpp
     src/render/profiler.cpp
@@ -283,6 +285,9 @@ if(DRONE_BUILD_TESTS)
         tests/test_environment_editor.cpp
         tests/test_replay_source.cpp
         tests/test_camera.cpp
+        tests/test_camera_input.cpp
+        tests/test_selection_state.cpp
+        tests/test_hud_layout.cpp
         tests/test_profiler.cpp
         tests/test_manifests.cpp
         tests/test_obstacle_transform.cpp

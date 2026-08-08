@@ -18,6 +18,10 @@ constexpr float kMaxElevationDeg = 89.0F;
 
 constexpr float kMinRadius = 2.0F;
 constexpr float kMaxRadius = 1200.0F;
+constexpr float kDefaultAzimuthRadians = 0.0F;
+constexpr float kDefaultElevationRadians = 0.4363323F;
+constexpr float kDefaultRadius = 120.0F;
+constexpr glm::vec3 kDefaultTarget{0.0F, 0.0F, 0.0F};
 
 // path_orbit: deterministic scripted path for reproducible profiling.
 constexpr float kPathOrbitRadius = 180.0F;
@@ -65,7 +69,12 @@ void Camera::orbit(float delta_azimuth_radians, float delta_elevation_radians) n
 
 void Camera::zoom(float scroll_ticks) noexcept {
     if (mode_ != CameraMode::orbit) return;
-    radius_ = glm::clamp(radius_ - scroll_ticks, kMinRadius, kMaxRadius);
+    constexpr float zoom_rate = 0.12F;
+    const float exponent = glm::clamp(
+        -scroll_ticks * zoom_rate, -20.0F, 20.0F);
+    radius_ = glm::clamp(
+        radius_ * std::exp(exponent),
+        kMinRadius, kMaxRadius);
 }
 
 void Camera::pan(float dx, float dy) noexcept {
@@ -81,6 +90,14 @@ void Camera::pan(float dx, float dy) noexcept {
 void Camera::focus(glm::vec3 world_target) noexcept {
     if (mode_ != CameraMode::orbit) return;
     target_ = world_target;
+}
+
+void Camera::reset() noexcept {
+    if (mode_ != CameraMode::orbit) return;
+    azimuth_radians_ = kDefaultAzimuthRadians;
+    elevation_radians_ = kDefaultElevationRadians;
+    radius_ = kDefaultRadius;
+    target_ = kDefaultTarget;
 }
 
 void Camera::update(std::uint64_t frame_index) noexcept {

@@ -5,6 +5,7 @@
 #include "render/renderer.hpp"
 #include "render/replay/source.hpp"
 #include "render/live/source.hpp"
+#include "render/selection_state.hpp"
 #include "render/window.hpp"
 
 #include <algorithm>
@@ -67,7 +68,8 @@ int main(int argc, char** argv) {
             options.realistic, options.shadows, options.environment);
         renderer.set_source(source.get());
         if (live_source != nullptr) renderer.set_live_source(live_source.get());
-        drone::render::Hud hud(window, profiler);
+        drone::render::SelectionState selection;
+        drone::render::Hud hud(window, profiler, selection);
         drone::render::Camera camera;
         camera.set_mode(options.camera);
 

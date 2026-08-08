@@ -31,7 +31,9 @@ void Profiler::add_cpu_sample(Stage stage, double milliseconds) noexcept {
     if (idx >= stage_count) return;
 
     Ring& ring = cpu_rings_[idx];
+    if (ring.count == window_) ring.sum -= ring.samples[ring.head];
     ring.samples[ring.head] = milliseconds;
+    ring.sum += milliseconds;
     ring.frame_numbers[ring.head] = frame_count_;
     ring.head = (ring.head + 1) % window_;
     ring.count = std::min(ring.count + 1, window_);
@@ -49,7 +51,9 @@ void Profiler::add_gpu_sample(Stage stage, double milliseconds) noexcept {
     if (idx >= stage_count) return;
 
     Ring& ring = gpu_rings_[idx];
+    if (ring.count == window_) ring.sum -= ring.samples[ring.head];
     ring.samples[ring.head] = milliseconds;
+    ring.sum += milliseconds;
     ring.frame_numbers[ring.head] = frame_count_;
     ring.head = (ring.head + 1) % window_;
     ring.count = std::min(ring.count + 1, window_);
@@ -75,24 +79,23 @@ namespace {
 // slot holds a live sample). Order within [0, count) is only chronological
 // in the unwrapped case, which is fine: mean/p99 are order-independent, and
 // `last` is computed separately from `head`.
-double ring_mean(const std::vector<double>& samples, std::size_t count) {
+double ring_mean(double sum, std::size_t count) {
     if (count == 0) return 0.0;
-    double sum = 0.0;
-    for (std::size_t i = 0; i < count; ++i) {
-        sum += samples[i];
-    }
     return sum / static_cast<double>(count);
 }
 
-double ring_p99(const std::vector<double>& samples, std::size_t count) {
+double ring_p99(const std::vector<double>& samples, std::size_t count,
+                std::vector<double>& scratch) {
     if (count == 0) return 0.0;
 
-    std::vector<double> scratch(samples.begin(), samples.begin() + static_cast<std::ptrdiff_t>(count));
-    std::sort(scratch.begin(), scratch.end());
+    std::copy_n(samples.begin(), count, scratch.begin());
 
     // Nearest-rank: index = ceil(99 * (count - 1) / 100). For count == 1
     // this naturally evaluates to index 0 without a special case.
     std::size_t index = (99 * (count - 1) + 99) / 100;
+    std::nth_element(
+        scratch.begin(), scratch.begin() + static_cast<std::ptrdiff_t>(index),
+        scratch.begin() + static_cast<std::ptrdiff_t>(count));
     return scratch[index];
 }
 
@@ -102,14 +105,14 @@ double Profiler::mean_cpu(Stage stage) const noexcept {
     std::size_t idx = static_cast<std::size_t>(stage);
     if (idx >= stage_count) return 0.0;
     const Ring& ring = cpu_rings_[idx];
-    return ring_mean(ring.samples, ring.count);
+    return ring_mean(ring.sum, ring.count);
 }
 
 double Profiler::p99_cpu(Stage stage) const noexcept {
     std::size_t idx = static_cast<std::size_t>(stage);
     if (idx >= stage_count) return 0.0;
     const Ring& ring = cpu_rings_[idx];
-    return ring_p99(ring.samples, ring.count);
+    return ring_p99(ring.samples, ring.count, ring.percentile_scratch);
 }
 
 double Profiler::last_cpu(Stage stage) const noexcept {
@@ -125,14 +128,14 @@ double Profiler::mean_gpu(Stage stage) const noexcept {
     std::size_t idx = static_cast<std::size_t>(stage);
     if (idx >= stage_count) return 0.0;
     const Ring& ring = gpu_rings_[idx];
-    return ring_mean(ring.samples, ring.count);
+    return ring_mean(ring.sum, ring.count);
 }
 
 double Profiler::p99_gpu(Stage stage) const noexcept {
     std::size_t idx = static_cast<std::size_t>(stage);
     if (idx >= stage_count) return 0.0;
     const Ring& ring = gpu_rings_[idx];
-    return ring_p99(ring.samples, ring.count);
+    return ring_p99(ring.samples, ring.count, ring.percentile_scratch);
 }
 
 double Profiler::last_gpu(Stage stage) const noexcept {

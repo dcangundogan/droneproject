@@ -25,6 +25,7 @@ public:
     void swap() noexcept;
     [[nodiscard]] int width() const noexcept;
     [[nodiscard]] int height() const noexcept;
+    [[nodiscard]] float content_scale() const noexcept;
     [[nodiscard]] GLFWwindow* handle() const noexcept { return handle_; }
     [[nodiscard]] bool save_screenshot(const std::filesystem::path& path) const;
 

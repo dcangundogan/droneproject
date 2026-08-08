@@ -1,4 +1,5 @@
 #include "render/profiler.hpp"
+#include "support/allocation_probe.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -262,4 +263,22 @@ TEST_CASE("stage names are stable and complete", "[r0][profiler]") {
         REQUIRE(name != nullptr);
         REQUIRE(std::string(name).size() > 0);
     }
+}
+
+TEST_CASE("HUD percentile queries reuse preallocated scratch", "[r6][allocation][profiler]") {
+    drone::render::Profiler profiler(64);
+    for (int i = 0; i < 64; ++i) {
+        profiler.begin_frame();
+        profiler.add_cpu_sample(drone::render::Stage::frame, i * 0.1);
+        profiler.add_gpu_sample(drone::render::Stage::opaque, i * 0.2);
+        profiler.end_frame();
+    }
+
+    drone::test::begin_allocation_probe();
+    for (int i = 0; i < 100; ++i) {
+        static_cast<void>(profiler.p99_cpu(drone::render::Stage::frame));
+        static_cast<void>(profiler.p99_gpu(drone::render::Stage::opaque));
+    }
+    const auto allocations = drone::test::end_allocation_probe();
+    REQUIRE(allocations == 0);
 }

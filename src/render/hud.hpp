@@ -15,10 +15,12 @@ class LiveSource;
 class Renderer;
 class Camera;
 class Window;
+class SelectionState;
+struct HudLayout;
 
 class Hud {
 public:
-    Hud(Window& window, Profiler& profiler);
+    Hud(Window& window, Profiler& profiler, SelectionState& selection);
     ~Hud();
     Hud(const Hud&) = delete;
     Hud& operator=(const Hud&) = delete;
@@ -31,11 +33,14 @@ public:
               std::uint64_t frame_index);
 
 private:
-    void draw_editor(Renderer& renderer, Camera& camera);
+    void draw_editor(Renderer& renderer, Camera& camera, const HudLayout& layout);
 
     GpuTimer ui_gpu_timer_;
-    std::optional<std::size_t> selected_drone_;
+    SelectionState& selection_;
     bool follow_selected_ = false;
+    bool performance_visible_ = true;
+    bool help_visible_ = false;
+    float content_scale_ = 1.0F;
     std::array<char, 32> drone_filter_{};
     std::array<char, 48> save_as_id_{};
     std::array<char, 96> save_as_name_{};

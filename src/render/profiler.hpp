@@ -39,12 +39,15 @@ private:
     // never mixed with another stage's writes or with never-written slots.
     struct Ring {
         std::vector<double> samples;
+        mutable std::vector<double> percentile_scratch;
         std::vector<std::uint64_t> frame_numbers;  // real frame number per sample
         std::size_t head = 0;   // index for next write
         std::size_t count = 0;  // live samples, capped at samples.size()
+        double sum = 0.0;       // running sum for allocation-free O(1) means
 
         explicit Ring(std::size_t window)
-            : samples(window, 0.0), frame_numbers(window, 0) {}
+            : samples(window, 0.0), percentile_scratch(window, 0.0),
+              frame_numbers(window, 0) {}
     };
 
     std::size_t window_;

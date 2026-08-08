@@ -77,3 +77,18 @@ TEST_CASE("projection honours aspect ratio", "[r0][camera]") {
     degenerate.update(0);
     REQUIRE(std::isfinite(degenerate.projection()[0][0]));
 }
+
+TEST_CASE("interactive zoom is proportional and remains clamped", "[r6][camera]") {
+    drone::render::Camera camera;
+    const float initial = camera.radius();
+    camera.zoom(1.0F);
+    const float first = camera.radius();
+    camera.zoom(1.0F);
+    const float second = camera.radius();
+
+    REQUIRE(first / initial == Approx(second / first).margin(1.0e-5F));
+    camera.zoom(10000.0F);
+    REQUIRE(camera.radius() == Approx(2.0F));
+    camera.zoom(-10000.0F);
+    REQUIRE(camera.radius() == Approx(1200.0F));
+}

@@ -82,6 +82,13 @@ int Window::height() const noexcept {
     return value;
 }
 
+float Window::content_scale() const noexcept {
+    float x_scale = 1.0F;
+    float y_scale = 1.0F;
+    glfwGetWindowContentScale(handle_, &x_scale, &y_scale);
+    return std::max({x_scale, y_scale, 1.0F});
+}
+
 bool Window::save_screenshot(const std::filesystem::path& path) const {
     const int image_width = width();
     const int image_height = height();
