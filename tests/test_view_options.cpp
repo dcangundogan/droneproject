@@ -4,6 +4,7 @@
 
 #include <iterator>
 #include <stdexcept>
+#include <string>
 
 TEST_CASE("view options parse the R0 command line", "[r0][cli]") {
     const char* argv[] = {"drone-view", "--replay", "fixture.jsonl", "--loop",
@@ -29,7 +30,16 @@ TEST_CASE("view options default sensibly", "[r0][cli]") {
     REQUIRE(options.camera == drone::render::CameraMode::orbit);
     REQUIRE(options.frames == 0);
     REQUIRE(options.realistic);
+    REQUIRE(options.vsync);
     REQUIRE_FALSE(options.loop);
+}
+
+TEST_CASE("view options accept both VSync modes", "[r0][cli]") {
+    const char* on_argv[] = {"drone-view", "--vsync", "on"};
+    REQUIRE(drone::parse_view_options(3, on_argv).vsync);
+
+    const char* off_argv[] = {"drone-view", "--vsync", "off"};
+    REQUIRE_FALSE(drone::parse_view_options(3, off_argv).vsync);
 }
 
 TEST_CASE("view options reject bad values", "[r0][cli]") {
@@ -41,6 +51,13 @@ TEST_CASE("view options reject bad values", "[r0][cli]") {
     REQUIRE_THROWS_AS(drone::parse_view_options(2, missing), std::invalid_argument);
     const char* unknown[] = {"drone-view", "--wat"};
     REQUIRE_THROWS_AS(drone::parse_view_options(2, unknown), std::invalid_argument);
+    const char* bad_vsync[] = {"drone-view", "--vsync", "adaptive"};
+    try {
+        static_cast<void>(drone::parse_view_options(3, bad_vsync));
+        FAIL("invalid VSync value was accepted");
+    } catch (const std::invalid_argument& error) {
+        REQUIRE(std::string(error.what()) == "--vsync must be on or off");
+    }
 }
 
 TEST_CASE("fixed camera mode is selectable by name", "[r0][cli]") {

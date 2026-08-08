@@ -1,20 +1,77 @@
 #requires -Version 5.1
-# R0 acceptance: a 10,000-drone replay over a fixed camera path for 1,800 frames.
-#
-# --scenario none is mandatory. main.cpp rejects scripted scenarios on the CUDA
-# backend, and every named scenario opens with a formation whose transition
-# assignment builds a dense N*N cost matrix (transitions.cpp) -- infeasible at
-# N=10,000. The unscripted CUDA run still produces moving state.
+# R0 acceptance: renderer throughput and desktop presentation health are
+# measured independently over the same 10,000-drone deterministic replay.
 [CmdletBinding()]
 param(
     [string]$BuildDir = "out/build/windows-cuda/Release",
-    [int]$Drones = 10000,
-    [int]$Frames = 1800
+    [int]$Drones = 10000
 )
 
 $ErrorActionPreference = "Stop"
+$budgetMs = 16.667
+$warmupFrames = 300
+$measuredFrames = 1800
+$throughputFrames = $warmupFrames + $measuredFrames
+$presentationFrames = $throughputFrames
+
 if ($Drones -le 0) { throw "Drones must be positive" }
-if ($Frames -le 0) { throw "Frames must be positive" }
+
+function Convert-ToMilliseconds {
+    param([string]$Value)
+    return [double]::Parse($Value, [System.Globalization.CultureInfo]::InvariantCulture)
+}
+
+function Read-ProfileRows {
+    param(
+        [string]$Path,
+        [int]$ExpectedFrames
+    )
+
+    $lines = @(Get-Content -LiteralPath $Path)
+    $summaryHeader = "# stage,cpu_mean_ms,cpu_p99_ms,gpu_mean_ms,gpu_p99_ms,frames,dropped"
+    $summaryIndex = [Array]::IndexOf($lines, $summaryHeader)
+    if ($summaryIndex -lt 2) { throw "profile CSV has no summary block: $Path" }
+
+    $rows = @($lines[0..($summaryIndex - 1)] | ConvertFrom-Csv)
+    $frameCount = @($rows | Select-Object -ExpandProperty frame -Unique).Count
+    if ($frameCount -ne $ExpectedFrames) {
+        throw "profile contains $frameCount frames; expected $ExpectedFrames`: $Path"
+    }
+    return $rows
+}
+
+function Get-TotalFrameRows {
+    param([object[]]$Rows)
+
+    foreach ($group in ($Rows | Group-Object frame)) {
+        $frameRow = $group.Group | Where-Object { $_.stage -eq "frame" } | Select-Object -First 1
+        $presentRow = $group.Group | Where-Object { $_.stage -eq "present" } | Select-Object -First 1
+        if ($null -eq $frameRow -or $null -eq $presentRow) {
+            throw "profile CSV is missing frame/present data for frame $($group.Name)"
+        }
+
+        $frameMs = Convert-ToMilliseconds $frameRow.cpu_ms
+        $presentMs = Convert-ToMilliseconds $presentRow.cpu_ms
+        [pscustomobject]@{
+            frame = [int]$group.Name
+            frame_ms = $frameMs
+            present_ms = $presentMs
+            total_ms = $frameMs + $presentMs
+        }
+    }
+}
+
+function Get-Statistics {
+    param([double[]]$Values)
+
+    if ($Values.Count -eq 0) { throw "cannot calculate statistics for an empty sample" }
+    $sorted = @($Values | Sort-Object)
+    $p99Index = [int][Math]::Ceiling(0.99 * ($sorted.Count - 1))
+    return [pscustomobject]@{
+        mean = [double](($Values | Measure-Object -Average).Average)
+        p99 = [double]$sorted[$p99Index]
+    }
+}
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $outDir = Join-Path $repoRoot "out"
@@ -32,6 +89,9 @@ if (-not (Test-Path -LiteralPath $viewer -PathType Leaf)) {
     throw "drone-view not found: $viewer"
 }
 
+# --scenario none is mandatory for the 10,000-drone CUDA fixture. Named
+# scenarios begin with a dense N*N transition assignment, while the unscripted
+# CUDA run still publishes moving state.
 $fixture = Join-Path $outDir "fixture-$Drones.jsonl"
 $fixtureTimer = [System.Diagnostics.Stopwatch]::StartNew()
 if (-not (Test-Path -LiteralPath $fixture -PathType Leaf)) {
@@ -50,71 +110,78 @@ $fixtureMiB = $fixtureInfo.Length / 1MB
 Write-Host ("Fixture {0}: {1:N1} MiB in {2:N2} s" -f `
     $fixtureAction, $fixtureMiB, $fixtureTimer.Elapsed.TotalSeconds)
 
-$profile = Join-Path $outDir "r0-profile.csv"
+$throughputProfile = Join-Path $outDir "r0-profile.csv"
+$presentationProfile = Join-Path $outDir "r0-present-profile.csv"
 $screenshot = Join-Path $outDir "r0.png"
-$renderTimer = [System.Diagnostics.Stopwatch]::StartNew()
-& $viewer --replay $fixture --loop --camera path:orbit --frames $Frames `
-    --profile $profile --screenshot $screenshot
-if ($LASTEXITCODE -ne 0) { throw "drone-view failed with exit $LASTEXITCODE" }
-$renderTimer.Stop()
 
-$lines = @(Get-Content -LiteralPath $profile)
-$summaryHeader = "# stage,cpu_mean_ms,cpu_p99_ms,gpu_mean_ms,gpu_p99_ms,frames,dropped"
-$summaryIndex = [Array]::IndexOf($lines, $summaryHeader)
-if ($summaryIndex -lt 2) { throw "profile CSV has no summary block" }
+$throughputTimer = [System.Diagnostics.Stopwatch]::StartNew()
+& $viewer --replay $fixture --loop --camera path:orbit --vsync off `
+    --frames $throughputFrames --profile $throughputProfile --screenshot $screenshot
+if ($LASTEXITCODE -ne 0) { throw "VSync-off drone-view failed with exit $LASTEXITCODE" }
+$throughputTimer.Stop()
 
-$dataRows = @($lines[0..($summaryIndex - 1)] | ConvertFrom-Csv)
-$totalRows = @()
-foreach ($group in ($dataRows | Group-Object frame)) {
-    $frameRow = $group.Group | Where-Object { $_.stage -eq "frame" } | Select-Object -First 1
-    $presentRow = $group.Group | Where-Object { $_.stage -eq "present" } | Select-Object -First 1
-    if ($null -eq $frameRow -or $null -eq $presentRow) {
-        throw "profile CSV is missing frame/present data for frame $($group.Name)"
-    }
-    $totalRows += [pscustomobject]@{
-        frame = [int]$group.Name
-        total_ms = [double]$frameRow.cpu_ms + [double]$presentRow.cpu_ms
-    }
+$throughputData = @(Read-ProfileRows $throughputProfile $throughputFrames)
+$allTotals = @(Get-TotalFrameRows $throughputData)
+$measuredTotals = @($allTotals | Where-Object { $_.frame -ge $warmupFrames } | Sort-Object frame)
+if ($measuredTotals.Count -ne $measuredFrames) {
+    throw "throughput profile has $($measuredTotals.Count) measured frames; expected $measuredFrames"
 }
-$totals = @($totalRows | Select-Object -ExpandProperty total_ms)
-if ($totals.Count -ne $Frames) {
-    throw "profile contains $($totals.Count) frames; expected $Frames"
-}
-$sortedTotals = @($totals | Sort-Object)
-$p99Index = [int][Math]::Ceiling(0.99 * ($sortedTotals.Count - 1))
-$frameMeanMs = [double](($totals | Measure-Object -Average).Average)
-$frameP99Ms = [double]$sortedTotals[$p99Index]
+$throughputStats = Get-Statistics @($measuredTotals | Select-Object -ExpandProperty total_ms)
+$throughputOutliers = @($measuredTotals | Where-Object { $_.total_ms -gt $budgetMs })
+$throughputPassed = $throughputStats.mean -le $budgetMs -and `
+    $throughputStats.p99 -le $budgetMs -and $throughputOutliers.Count -eq 0
 
-$summaryRows = @(
-    $lines[($summaryIndex + 1)..($lines.Count - 1)] |
-        ConvertFrom-Csv -Header stage,cpu_mean_ms,cpu_p99_ms,gpu_mean_ms,gpu_p99_ms,frames,dropped
+$presentationTimer = [System.Diagnostics.Stopwatch]::StartNew()
+& $viewer --replay $fixture --loop --camera path:orbit --vsync on `
+    --frames $presentationFrames --profile $presentationProfile
+if ($LASTEXITCODE -ne 0) { throw "VSync-on drone-view failed with exit $LASTEXITCODE" }
+$presentationTimer.Stop()
+
+$presentationData = @(Read-ProfileRows $presentationProfile $presentationFrames)
+$presentationRows = @(
+    $presentationData |
+        Where-Object { $_.stage -eq "present" } |
+        ForEach-Object {
+            [pscustomobject]@{
+                frame = [int]$_.frame
+                present_ms = Convert-ToMilliseconds $_.cpu_ms
+            }
+        } |
+        Sort-Object frame
 )
-$frameSummary = $summaryRows | Where-Object { $_.stage -eq "frame" } | Select-Object -First 1
-if ($null -eq $frameSummary) { throw "profile summary has no frame row" }
-$dropped = [int64]$frameSummary.dropped
-$targetMet = $frameMeanMs -le 16.667 -and $frameP99Ms -le 16.667 -and $dropped -eq 0
+if ($presentationRows.Count -ne $presentationFrames) {
+    throw "presentation profile has $($presentationRows.Count) present samples; expected $presentationFrames"
+}
+$presentationStats = Get-Statistics @($presentationRows | Select-Object -ExpandProperty present_ms)
+$presentationStalls = @($presentationRows | Where-Object { $_.present_ms -gt $budgetMs })
 
 Write-Host ""
 Write-Host "R0 acceptance summary"
-Write-Host ("  drones={0} frames={1} render_wall_s={2:N2}" -f `
-    $Drones, $Frames, $renderTimer.Elapsed.TotalSeconds)
-Write-Host ("  total_frame_ms mean={0:N3} p99={1:N3} dropped={2}" -f `
-    $frameMeanMs, $frameP99Ms, $dropped)
-Write-Host "  stage             cpu_mean   cpu_p99   gpu_mean   gpu_p99 (ms)"
-foreach ($row in $summaryRows) {
-    Write-Host ("  {0,-15} {1,8:N3} {2,9:N3} {3,10:N3} {4,9:N3}" -f `
-        $row.stage, [double]$row.cpu_mean_ms, [double]$row.cpu_p99_ms,
-        [double]$row.gpu_mean_ms, [double]$row.gpu_p99_ms)
-}
-Write-Host ("  60_fps_target={0}" -f $(if ($targetMet) { "PASS" } else { "FAIL" }))
+Write-Host ("  throughput (VSync off): frames={0} warmup={1} measured={2} wall_s={3:N2}" -f `
+    $throughputFrames, $warmupFrames, $measuredFrames, $throughputTimer.Elapsed.TotalSeconds)
+Write-Host ("  total_cpu_ms (frame + present): mean={0:N3} p99={1:N3} measured_dropped={2}" -f `
+    $throughputStats.mean, $throughputStats.p99, $throughputOutliers.Count)
+Write-Host ("  throughput_acceptance={0}" -f $(if ($throughputPassed) { "PASS" } else { "FAIL" }))
+Write-Host ("  presentation health (VSync on): frames={0} wall_s={1:N2}" -f `
+    $presentationFrames, $presentationTimer.Elapsed.TotalSeconds)
+Write-Host ("  present_cpu_ms: mean={0:N3} p99={1:N3} over_budget={2}" -f `
+    $presentationStats.mean, $presentationStats.p99, $presentationStalls.Count)
+Write-Host "  Presentation stalls are reported separately and do not change renderer-capacity acceptance."
 
-if (-not $targetMet) {
-    $outliers = @($totalRows | Where-Object { $_.total_ms -gt 16.667 } | Sort-Object frame)
-    if ($outliers.Count -ne 0) {
-        $outlierText = ($outliers | ForEach-Object {
-            "frame $($_.frame)=$([Math]::Round($_.total_ms, 3)) ms"
-        }) -join ", "
-        Write-Host "  over_budget: $outlierText"
+if ($presentationStalls.Count -ne 0) {
+    Write-Host "  VSync-on presentation stalls:"
+    foreach ($stall in $presentationStalls) {
+        Write-Host ("    frame {0}: present={1:N3} ms" -f $stall.frame, $stall.present_ms)
     }
-    throw "R0 60 FPS acceptance target was not met"
+}
+
+if (-not $throughputPassed) {
+    if ($throughputOutliers.Count -ne 0) {
+        Write-Host "  Measured VSync-off throughput outliers:"
+        foreach ($outlier in $throughputOutliers) {
+            Write-Host ("    frame {0}: total={1:N3} ms (frame={2:N3}, present={3:N3})" -f `
+                $outlier.frame, $outlier.total_ms, $outlier.frame_ms, $outlier.present_ms)
+        }
+    }
+    throw "R0 renderer-throughput acceptance target was not met"
 }

@@ -10,6 +10,7 @@ struct WindowConfig {
     int width;
     int height;
     const char* title;
+    bool vsync = true;
 };
 
 class Window {

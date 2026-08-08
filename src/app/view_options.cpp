@@ -32,6 +32,12 @@ render::CameraMode parse_camera(std::string_view value) {
         "--camera must be orbit, path:orbit, or fixed:viewer-default");
 }
 
+bool parse_vsync(std::string_view value) {
+    if (value == "on") return true;
+    if (value == "off") return false;
+    throw std::invalid_argument("--vsync must be on or off");
+}
+
 }  // namespace
 
 ViewOptions parse_view_options(int argc, const char* const* argv) {
@@ -62,6 +68,8 @@ ViewOptions parse_view_options(int argc, const char* const* argv) {
         } else if (arg == "--height") {
             options.height = parse_integer<int>(require_value(i, argc, argv), arg);
             if (options.height <= 0) throw std::invalid_argument("--height must be positive");
+        } else if (arg == "--vsync") {
+            options.vsync = parse_vsync(require_value(i, argc, argv));
         } else {
             throw std::invalid_argument("unknown option: " + std::string(arg));
         }
@@ -79,6 +87,7 @@ std::string view_usage() {
         "  --profile PATH            Write frame timing CSV\n"
         "  --screenshot PATH         Save the final frame as PNG\n"
         "  --width N --height N      Window dimensions (default 1600x900)\n"
+        "  --vsync on|off            Enable or disable VSync (default on)\n"
         "  --realistic | --debug     Select initial visual mode\n";
 }
 

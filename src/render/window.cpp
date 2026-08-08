@@ -56,7 +56,7 @@ Window::Window(const WindowConfig& config) {
         glfwTerminate();
         throw;
     }
-    glfwSwapInterval(1);
+    glfwSwapInterval(config.vsync ? 1 : 0);
 }
 
 Window::~Window() {

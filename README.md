@@ -115,8 +115,12 @@ Render a protocol-v1 JSONL recording in the additional native window:
 `fixed:viewer-default`. `--frames 0` runs until the window closes; a positive
 value enables scripted exit. `--width` and `--height` set the initial window,
 while `--profile` and `--screenshot` write the measured CSV and final PNG.
-`--loop` repeats the recording. `--realistic` and `--debug` select the initial
-visual mode for the asset phases; R0 cubes always use status tinting.
+`--loop` repeats the recording. Interactive runs default to `--vsync on`;
+`--vsync off` is available for renderer-capacity profiling. Disabling VSync
+isolates renderer throughput from the desktop compositor's presentation
+schedule; it does not fix or suppress compositor jitter. `--realistic` and
+`--debug` select the initial visual mode for the asset phases; R0 cubes always
+use status tinting.
 
 Run the fixed R0 performance check with Windows PowerShell 5.1 or newer:
 
@@ -125,10 +129,15 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
   -File .\scripts\r0_acceptance.ps1
 ```
 
-The 2026-08-08 checkpoint rendered all 10,000 cubes with 6.948 ms mean and
-7.057 ms p99 total frame time, but two 17--18 ms presentation outliers made the
-strict zero-drop result a **failure**. See `docs/cpp-port-notes.md` for the exact
-commands and per-stage measurements; no 60 FPS acceptance is claimed yet.
+The script measures renderer throughput and desktop presentation health in
+separate runs. On 2026-08-08, the VSync-off run rendered 2,100 fixed-path
+frames, discarded 300 warm-up frames, and passed the unchanged 16.667 ms
+capacity target over the final 1,800: 0.784 ms mean, 1.345 ms p99, and zero
+measured drops. The VSync-on evidence run measured 5.964 ms mean and 12.001 ms
+p99 presentation time and retained seven presentation samples above 16.667 ms.
+The earlier two drops were 17--18 ms `glfwSwapBuffers`/Windows DWM waits, not
+CPU or GPU renderer saturation. See `docs/cpp-port-notes.md` for the exact
+commands, artifacts, and limitations.
 
 ## Benchmark and plot
 

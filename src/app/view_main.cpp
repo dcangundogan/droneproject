@@ -26,7 +26,8 @@ int main(int argc, char** argv) {
             return 0;
         }
 
-        drone::render::Window window({options.width, options.height, "Drone Swarm"});
+        drone::render::Window window(
+            {options.width, options.height, "Drone Swarm", options.vsync});
         std::unique_ptr<drone::render::ReplaySource> source;
         std::string replay_error;
         if (options.replay.has_value()) {

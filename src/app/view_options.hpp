@@ -18,6 +18,7 @@ struct ViewOptions {
     bool loop = false;
     int width = 1600;
     int height = 900;
+    bool vsync = true;
     bool realistic = true;
     bool show_help = false;
 };
