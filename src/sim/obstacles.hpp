@@ -2,6 +2,7 @@
 
 #include <array>
 #include <string>
+#include <vector>
 
 namespace drone {
 
@@ -40,5 +41,9 @@ struct SdfSample {
 };
 
 [[nodiscard]] SdfSample sample_sdf(const Obstacle& obstacle, Vec3 point) noexcept;
+
+// Applies the engine's canonical placement rules in one shared path. Pack
+// loads and editor updates must use this before publishing a new generation.
+void normalize_obstacles(std::vector<Obstacle>& obstacles) noexcept;
 
 }  // namespace drone

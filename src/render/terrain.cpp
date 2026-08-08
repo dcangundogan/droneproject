@@ -54,6 +54,11 @@ uniform sampler2D uNormalMap;
 uniform float uAlbedoRepeat;
 uniform sampler2DShadow uShadowMap;
 uniform bool uShadowsEnabled;
+uniform vec3 uSunDirection;
+uniform vec3 uSunColor;
+uniform float uSunIntensity;
+uniform vec3 uAmbientColor;
+uniform float uAmbientIntensity;
 
 vec3 neutralToneMap(vec3 color) {
     const float startCompression = 0.76;
@@ -75,9 +80,7 @@ vec3 neutralToneMap(vec3 color) {
 void main() {
     vec3 albedo = texture(uAlbedo, vUv * uAlbedoRepeat).rgb;
     vec3 normal = normalize(texture(uNormalMap, vUv).xyz * 2.0 - 1.0);
-    // SceneRoot.tsx: realistic sun (120, 80, 200), intensity 1.0,
-    // plus white ambient intensity 0.10.
-    vec3 sun = normalize(vec3(120.0, 80.0, 200.0));
+    vec3 sun = normalize(uSunDirection);
     float visibility = 1.0;
     if (uShadowsEnabled) {
         vec3 projected = vLightPosition.xyz / vLightPosition.w;
@@ -88,7 +91,8 @@ void main() {
                 uShadowMap, vec3(projected.xy, projected.z - bias));
         }
     }
-    float light = 0.10 + max(dot(normal, sun), 0.0) * visibility;
+    vec3 light = uAmbientColor * uAmbientIntensity +
+        uSunColor * uSunIntensity * max(dot(normal, sun), 0.0) * visibility;
     vec3 mapped = neutralToneMap(albedo * light);
     outColor = vec4(pow(max(mapped, vec3(0.0)), vec3(1.0 / 2.2)), 1.0);
 }
@@ -412,7 +416,8 @@ Terrain::~Terrain() = default;
 void Terrain::draw(const glm::mat4& view, const glm::mat4& projection,
                    bool realistic, unsigned int shadow_texture,
                    const glm::mat4& light_view_projection,
-                   bool shadows_enabled) const {
+                   bool shadows_enabled, const SkyManifest& sky,
+                   const LightingManifest& lighting) const {
     if (!realistic || impl_->fallback) {
         impl_->draw_fallback(view, projection);
         return;
@@ -439,6 +444,17 @@ void Terrain::draw(const glm::mat4& view, const glm::mat4& projection,
     glUniform1i(impl_->terrain_program.uniform("uShadowMap"), 7);
     glUniform1i(impl_->terrain_program.uniform("uShadowsEnabled"),
                 shadows_enabled ? 1 : 0);
+    const auto sun_direction = environment_sun_direction(sky);
+    glUniform3fv(impl_->terrain_program.uniform("uSunDirection"), 1,
+                 sun_direction.data());
+    glUniform3fv(impl_->terrain_program.uniform("uSunColor"), 1,
+                 lighting.sun_color.data());
+    glUniform1f(impl_->terrain_program.uniform("uSunIntensity"),
+                lighting.sun_intensity);
+    glUniform3fv(impl_->terrain_program.uniform("uAmbientColor"), 1,
+                 lighting.ambient_color.data());
+    glUniform1f(impl_->terrain_program.uniform("uAmbientIntensity"),
+                lighting.ambient_intensity);
     glBindTextureUnit(0, impl_->height_texture);
     glBindTextureUnit(1, impl_->albedo_texture);
     glBindTextureUnit(2, impl_->normal_texture);
@@ -448,5 +464,9 @@ void Terrain::draw(const glm::mat4& view, const glm::mat4& projection,
 }
 
 bool Terrain::using_fallback() const noexcept { return impl_->fallback; }
+
+void Terrain::set_albedo_repeat(float repeat) noexcept {
+    impl_->albedo_repeat = std::max(repeat, 0.001F);
+}
 
 }  // namespace drone::render

@@ -150,6 +150,8 @@ add_library(
     src/render/coords.cpp
     src/render/drone_lod.cpp
     src/render/drone_mesh.cpp
+    src/render/environment/loader.cpp
+    src/render/environment/pack.cpp
     src/render/live/source.cpp
     src/render/replay/source.cpp
     src/render/profiler.cpp
@@ -227,7 +229,10 @@ if(DRONE_ENABLE_CUDA)
 endif()
 
 add_executable(drone-sim src/app/main.cpp)
-target_link_libraries(drone-sim PRIVATE swarm_core)
+target_link_libraries(drone-sim PRIVATE render_core)
+target_compile_definitions(
+    drone-sim PRIVATE DRONE_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets"
+)
 drone_enable_warnings(drone-sim)
 drone_enable_sanitizers(drone-sim)
 
@@ -264,6 +269,7 @@ if(DRONE_BUILD_TESTS)
         tests/test_coords.cpp
         tests/test_drone_lod.cpp
         tests/test_drone_mesh.cpp
+        tests/test_environment_pack.cpp
         tests/test_replay_source.cpp
         tests/test_camera.cpp
         tests/test_profiler.cpp

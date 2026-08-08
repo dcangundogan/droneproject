@@ -70,6 +70,11 @@ layout(location = 0) out vec4 outColor;
 uniform vec4 uBaseColor;
 uniform vec3 uIrradiance[9];
 uniform float uEnvironmentIntensity;
+uniform vec3 uSunDirection;
+uniform vec3 uSunColor;
+uniform float uSunIntensity;
+uniform vec3 uAmbientColor;
+uniform float uAmbientIntensity;
 
 vec3 neutralToneMap(vec3 color) {
     const float startCompression = 0.76;
@@ -106,10 +111,11 @@ vec3 shIrradiance(vec3 n) {
 
 void main() {
     vec3 normal = normalize(vNormal);
-    vec3 sun = normalize(vec3(120.0, 80.0, 200.0));
+    vec3 sun = normalize(uSunDirection);
     float direct = max(dot(normal, sun), 0.0);
     vec3 environment = shIrradiance(normal) * uEnvironmentIntensity;
-    vec3 light = vec3(0.10 + direct) + environment;
+    vec3 light = uAmbientColor * uAmbientIntensity +
+        uSunColor * uSunIntensity * direct + environment;
     vec3 mapped = neutralToneMap(uBaseColor.rgb * light);
     outColor = vec4(pow(max(mapped, vec3(0.0)), vec3(1.0 / 2.2)),
                     uBaseColor.a);
@@ -426,28 +432,19 @@ struct ObstacleRenderer::Impl {
     std::set<std::string> warned_unknown;
     std::size_t fallback_obstacles = 0;
 
-    explicit Impl(const std::filesystem::path& asset_dir)
+    Impl(const std::filesystem::path& asset_dir,
+         const ObstacleManifest& manifest)
         : primitives{
               std::make_unique<PrimitiveGpu>(sphere_lines(), glm::vec3{1.0F, 0.55F, 0.2F}),
               std::make_unique<PrimitiveGpu>(cylinder_lines(), glm::vec3{0.3F, 0.75F, 1.0F}),
               std::make_unique<PrimitiveGpu>(box_lines(), glm::vec3{1.0F, 0.85F, 0.2F})} {
-        ObstacleManifest manifest;
-        try {
-            manifest = parse_obstacle_manifest(
-                read_text_file(asset_dir / "obstacles/manifest.json"));
-        } catch (const std::exception& error) {
-            warning_list.emplace_back(
-                "could not load obstacle manifest: " + std::string{error.what()});
-            return;
-        }
-
         for (const auto& [name, entry] : manifest.subtypes) {
             SubtypeGpu subtype;
             subtype.manifest = entry;
             subtype.variants.resize(static_cast<std::size_t>(entry.variants));
             for (int variant = 0; variant < entry.variants; ++variant) {
                 const auto path = resolve_variant_path(
-                    asset_dir / "obstacles" / entry.folder,
+                    asset_dir / entry.folder,
                     variant, entry.variants, entry.extension);
                 if (!path.has_value()) {
                     warning_list.emplace_back(
@@ -560,7 +557,8 @@ struct ObstacleRenderer::Impl {
     }
 
     void draw_models(const glm::mat4& view, const glm::mat4& projection,
-                     const Sky& sky) const {
+                     const Sky& sky, const SkyManifest& sky_manifest,
+                     const LightingManifest& lighting) const {
         model_program.use();
         glUniformMatrix4fv(model_program.uniform("uView"), 1, GL_FALSE,
                            glm::value_ptr(view));
@@ -569,6 +567,17 @@ struct ObstacleRenderer::Impl {
         glUniform3fv(model_program.uniform("uIrradiance[0]"), 9,
                      glm::value_ptr(sky.irradiance()[0]));
         glUniform1f(model_program.uniform("uEnvironmentIntensity"), sky.intensity());
+        const auto sun_direction = environment_sun_direction(sky_manifest);
+        glUniform3fv(model_program.uniform("uSunDirection"), 1,
+                     sun_direction.data());
+        glUniform3fv(model_program.uniform("uSunColor"), 1,
+                     lighting.sun_color.data());
+        glUniform1f(model_program.uniform("uSunIntensity"),
+                    lighting.sun_intensity);
+        glUniform3fv(model_program.uniform("uAmbientColor"), 1,
+                     lighting.ambient_color.data());
+        glUniform1f(model_program.uniform("uAmbientIntensity"),
+                    lighting.ambient_intensity);
         for (const auto& [name, subtype] : subtypes) {
             static_cast<void>(name);
             for (const VariantGpu& variant : subtype.variants) {
@@ -611,8 +620,10 @@ struct ObstacleRenderer::Impl {
     }
 };
 
-ObstacleRenderer::ObstacleRenderer(const std::filesystem::path& asset_dir)
-    : impl_(std::make_unique<Impl>(asset_dir)) {}
+ObstacleRenderer::ObstacleRenderer(
+    const std::filesystem::path& pack_dir,
+    const ObstacleManifest& manifest)
+    : impl_(std::make_unique<Impl>(pack_dir, manifest)) {}
 
 ObstacleRenderer::~ObstacleRenderer() = default;
 
@@ -622,9 +633,10 @@ void ObstacleRenderer::set_obstacles(const std::vector<Obstacle>& obstacles) {
 
 void ObstacleRenderer::draw(
     const glm::mat4& view, const glm::mat4& projection,
-    const Sky& sky, bool realistic) const {
+    const Sky& sky, bool realistic, const SkyManifest& sky_manifest,
+    const LightingManifest& lighting) const {
     if (realistic) {
-        impl_->draw_models(view, projection, sky);
+        impl_->draw_models(view, projection, sky, sky_manifest, lighting);
         impl_->draw_fallbacks(view, projection, false);
     } else {
         // Obstacles.tsx:65-72 forces primitive hitboxes for every obstacle.

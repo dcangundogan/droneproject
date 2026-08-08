@@ -1,0 +1,94 @@
+{
+  "name": "Default Village",
+  "version": 1,
+  "terrain": {
+    "worldSize": 400,
+    "maxHeight": 2,
+    "segments": 128,
+    "heightmap": "terrain/heightmap.png",
+    "albedo": "terrain/grass.jpg",
+    "albedoRepeat": 90
+  },
+  "sky": {
+    "hdr": "sky/sky.hdr",
+    "exposure": 1.0,
+    "sunAzimuth": 33.69,
+    "sunElevation": 55.49
+  },
+  "lighting": {
+    "sunColor": [1, 1, 1],
+    "sunIntensity": 1.0,
+    "ambientColor": [1, 1, 1],
+    "ambientIntensity": 0.10,
+    "fogDensity": 0.0,
+    "fogColor": [0.031, 0.031, 0.063]
+  },
+  "obstacles": {
+    "subtypes": {
+      "tree": {
+        "folder": "obstacles/tree",
+        "scale": 1.0,
+        "variants": 3,
+        "sizing": "intrinsic",
+        "variantOverrides": [
+          { "scale": 1.08, "offset": [0, -4, 0], "yawDeg": 0 },
+          { "scale": 1.95, "offset": [0, -5.9, 0], "yawDeg": 0 },
+          { "scale": 1.52, "offset": [0, -6.95, 0], "yawDeg": 0 }
+        ]
+      },
+      "house": {
+        "folder": "obstacles/house",
+        "scale": 1.0,
+        "variants": 2,
+        "sizing": "intrinsic",
+        "variantOverrides": [
+          { "scale": 0.96, "offset": [0, 0, 0], "yawDeg": 0 },
+          { "scale": 1.78, "offset": [-1.3, 0.35, -0.25], "yawDeg": 0 }
+        ]
+      }
+    }
+  },
+  "spawn": {
+    "min": [-30, -30],
+    "max": [30, 30],
+    "defaultAltitude": 8
+  },
+  "obstacle_placements": [
+    { "id": "obs-1", "subtype": "house", "variant": 1, "type": "box", "pos": [-40, -10, 10.4], "half_extents": [4.8, 5.0, 10.4] },
+    { "id": "obs-2", "subtype": "house", "variant": 0, "type": "box", "pos": [-30, -30, 8.1], "half_extents": [5.2, 3.5, 8.1] },
+    { "id": "obs-3", "subtype": "house", "variant": 1, "type": "box", "pos": [-40, 10, 10.4], "half_extents": [4.8, 5.0, 10.4] },
+    { "id": "obs-4", "subtype": "house", "variant": 0, "type": "box", "pos": [-50, 20, 8.1], "half_extents": [5.2, 3.5, 8.1] },
+    { "id": "obs-5", "subtype": "house", "variant": 1, "type": "box", "pos": [-30, 40, 10.4], "half_extents": [4.8, 5.0, 10.4] },
+    { "id": "obs-6", "subtype": "house", "variant": 0, "type": "box", "pos": [20, -30, 8.1], "half_extents": [5.2, 3.5, 8.1] },
+    { "id": "obs-7", "subtype": "house", "variant": 1, "type": "box", "pos": [40, -10, 10.4], "half_extents": [4.8, 5.0, 10.4] },
+    { "id": "obs-8", "subtype": "house", "variant": 0, "type": "box", "pos": [40, 20, 8.1], "half_extents": [5.2, 3.5, 8.1] },
+    { "id": "obs-9", "subtype": "house", "variant": 1, "type": "box", "pos": [30, 30, 10.4], "half_extents": [4.8, 5.0, 10.4] },
+    { "id": "obs-10", "subtype": "house", "variant": 0, "type": "box", "pos": [-20, 50, 8.1], "half_extents": [5.2, 3.5, 8.1] },
+    { "id": "obs-11", "subtype": "house", "variant": 1, "type": "box", "pos": [10, 60, 10.4], "half_extents": [4.8, 5.0, 10.4] },
+    { "id": "obs-12", "subtype": "house", "variant": 0, "type": "box", "pos": [40, 60, 8.1], "half_extents": [5.2, 3.5, 8.1] },
+    { "id": "obs-13", "subtype": "house", "variant": 1, "type": "box", "pos": [-20, -50, 10.4], "half_extents": [4.8, 5.0, 10.4] },
+    { "id": "obs-14", "subtype": "house", "variant": 0, "type": "box", "pos": [10, -60, 8.1], "half_extents": [5.2, 3.5, 8.1] },
+    { "id": "obs-15", "subtype": "house", "variant": 1, "type": "box", "pos": [50, -50, 10.4], "half_extents": [4.8, 5.0, 10.4] },
+    { "id": "obs-16", "subtype": "house", "variant": 0, "type": "box", "pos": [-40, -50, 8.1], "half_extents": [5.2, 3.5, 8.1] },
+    { "id": "obs-17", "subtype": "tree", "variant": 0, "type": "cylinder", "pos": [-10, 0, 4.5], "radius": 4.2, "height": 9.0 },
+    { "id": "obs-18", "subtype": "tree", "variant": 1, "type": "cylinder", "pos": [0, 10, 4.75], "radius": 3.1, "height": 9.5 },
+    { "id": "obs-19", "subtype": "tree", "variant": 2, "type": "cylinder", "pos": [10, 0, 4.25], "radius": 3.3, "height": 8.5 },
+    { "id": "obs-20", "subtype": "tree", "variant": 0, "type": "cylinder", "pos": [10, -10, 4.5], "radius": 4.2, "height": 9.0 },
+    { "id": "obs-21", "subtype": "tree", "variant": 2, "type": "cylinder", "pos": [-10, -30, 4.25], "radius": 3.3, "height": 8.5 },
+    { "id": "obs-22", "subtype": "tree", "variant": 1, "type": "cylinder", "pos": [50, -20, 4.75], "radius": 3.1, "height": 9.5 },
+    { "id": "obs-23", "subtype": "tree", "variant": 2, "type": "cylinder", "pos": [40, 0, 4.25], "radius": 3.3, "height": 8.5 },
+    { "id": "obs-24", "subtype": "tree", "variant": 0, "type": "cylinder", "pos": [50, 10, 4.5], "radius": 4.2, "height": 9.0 },
+    { "id": "obs-25", "subtype": "tree", "variant": 2, "type": "cylinder", "pos": [-60, 0, 4.25], "radius": 3.3, "height": 8.5 },
+    { "id": "obs-26", "subtype": "tree", "variant": 1, "type": "cylinder", "pos": [-50, 10, 4.75], "radius": 3.1, "height": 9.5 },
+    { "id": "obs-27", "subtype": "tree", "variant": 0, "type": "cylinder", "pos": [-30, 20, 4.5], "radius": 4.2, "height": 9.0 },
+    { "id": "obs-28", "subtype": "tree", "variant": 1, "type": "cylinder", "pos": [-30, -10, 4.75], "radius": 3.1, "height": 9.5 },
+    { "id": "obs-29", "subtype": "tree", "variant": 2, "type": "cylinder", "pos": [-10, 30, 4.25], "radius": 3.3, "height": 8.5 },
+    { "id": "obs-30", "subtype": "tree", "variant": 0, "type": "cylinder", "pos": [20, 30, 4.5], "radius": 4.2, "height": 9.0 },
+    { "id": "obs-31", "subtype": "tree", "variant": 1, "type": "cylinder", "pos": [-20, 30, 4.75], "radius": 3.1, "height": 9.5 },
+    { "id": "obs-32", "subtype": "tree", "variant": 2, "type": "cylinder", "pos": [-10, -30, 4.25], "radius": 3.3, "height": 8.5 },
+    { "id": "obs-33", "subtype": "tree", "variant": 0, "type": "cylinder", "pos": [30, 10, 4.5], "radius": 4.2, "height": 9.0 },
+    { "id": "obs-34", "subtype": "tree", "variant": 1, "type": "cylinder", "pos": [0, -50, 4.75], "radius": 3.1, "height": 9.5 },
+    { "id": "obs-35", "subtype": "tree", "variant": 2, "type": "cylinder", "pos": [-20, -20, 4.25], "radius": 3.3, "height": 8.5 },
+    { "id": "obs-36", "subtype": "tree", "variant": 0, "type": "cylinder", "pos": [40, 50, 4.5], "radius": 4.2, "height": 9.0 }
+  ]
+}

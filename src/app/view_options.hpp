@@ -26,6 +26,9 @@ struct ViewOptions {
     bool vsync = true;
     bool realistic = true;
     bool shadows = true;
+    std::string environment = "default";
+    std::optional<std::string> switch_environment;
+    std::uint64_t switch_frame = 120;
     bool show_help = false;
 };
 

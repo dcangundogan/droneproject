@@ -1,0 +1,70 @@
+{
+  "name": "Dusk District",
+  "version": 1,
+  "terrain": {
+    "worldSize": 400,
+    "maxHeight": 2,
+    "segments": 128,
+    "heightmap": "../default/terrain/heightmap.png",
+    "albedo": "../default/terrain/grass.jpg",
+    "albedoRepeat": 110
+  },
+  "sky": {
+    "hdr": "../default/sky/sky.hdr",
+    "exposure": 0.55,
+    "sunAzimuth": 248,
+    "sunElevation": 12
+  },
+  "lighting": {
+    "sunColor": [1.0, 0.49, 0.28],
+    "sunIntensity": 0.65,
+    "ambientColor": [0.22, 0.30, 0.56],
+    "ambientIntensity": 0.08,
+    "fogDensity": 0.004,
+    "fogColor": [0.12, 0.10, 0.18]
+  },
+  "obstacles": {
+    "subtypes": {
+      "tree": {
+        "folder": "../default/obstacles/tree",
+        "scale": 1.0,
+        "variants": 3,
+        "sizing": "intrinsic",
+        "variantOverrides": [
+          { "scale": 1.08, "offset": [0, -4, 0], "yawDeg": 0 },
+          { "scale": 1.95, "offset": [0, -5.9, 0], "yawDeg": 0 },
+          { "scale": 1.52, "offset": [0, -6.95, 0], "yawDeg": 0 }
+        ]
+      },
+      "house": {
+        "folder": "../default/obstacles/house",
+        "scale": 1.0,
+        "variants": 2,
+        "sizing": "intrinsic",
+        "variantOverrides": [
+          { "scale": 0.96, "offset": [0, 0, 0], "yawDeg": 0 },
+          { "scale": 1.78, "offset": [-1.3, 0.35, -0.25], "yawDeg": 0 }
+        ]
+      }
+    }
+  },
+  "spawn": {
+    "min": [-25, -25],
+    "max": [25, 25],
+    "defaultAltitude": 10
+  },
+  "obstacle_placements": [
+    { "id": "dusk-house-1", "subtype": "house", "variant": 1, "type": "box", "pos": [-60, -40, 10.4], "half_extents": [4.8, 5.0, 10.4] },
+    { "id": "dusk-house-2", "subtype": "house", "variant": 0, "type": "box", "pos": [-30, -40, 8.1], "half_extents": [5.2, 3.5, 8.1] },
+    { "id": "dusk-house-3", "subtype": "house", "variant": 1, "type": "box", "pos": [30, -40, 10.4], "half_extents": [4.8, 5.0, 10.4] },
+    { "id": "dusk-house-4", "subtype": "house", "variant": 0, "type": "box", "pos": [60, -40, 8.1], "half_extents": [5.2, 3.5, 8.1] },
+    { "id": "dusk-house-5", "subtype": "house", "variant": 1, "type": "box", "pos": [-60, 40, 10.4], "half_extents": [4.8, 5.0, 10.4] },
+    { "id": "dusk-house-6", "subtype": "house", "variant": 0, "type": "box", "pos": [-30, 40, 8.1], "half_extents": [5.2, 3.5, 8.1] },
+    { "id": "dusk-house-7", "subtype": "house", "variant": 1, "type": "box", "pos": [30, 40, 10.4], "half_extents": [4.8, 5.0, 10.4] },
+    { "id": "dusk-house-8", "subtype": "house", "variant": 0, "type": "box", "pos": [60, 40, 8.1], "half_extents": [5.2, 3.5, 8.1] },
+    { "id": "dusk-tree-1", "subtype": "tree", "variant": 0, "type": "cylinder", "pos": [-80, 0, 4.5], "radius": 4.2, "height": 9.0 },
+    { "id": "dusk-tree-2", "subtype": "tree", "variant": 1, "type": "cylinder", "pos": [80, 0, 4.75], "radius": 3.1, "height": 9.5 },
+    { "id": "dusk-tree-3", "subtype": "tree", "variant": 2, "type": "cylinder", "pos": [0, 70, 4.25], "radius": 3.3, "height": 8.5 },
+    { "id": "dusk-tree-4", "subtype": "tree", "variant": 0, "type": "cylinder", "pos": [0, -70, 4.5], "radius": 4.2, "height": 9.0 }
+  ]
+}

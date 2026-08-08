@@ -1,4 +1,5 @@
 #include "render/assets/manifests.hpp"
+#include "render/environment/pack.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -15,13 +16,12 @@ std::filesystem::path asset(const char* relative) {
 }  // namespace
 
 TEST_CASE("the real obstacle manifest parses with all overrides", "[r1][manifests]") {
-    const auto manifest = drone::render::parse_obstacle_manifest(
-        drone::render::read_text_file(asset("obstacles/manifest.json"))
-    );
+    const auto manifest = drone::render::load_environment_pack(
+        asset("environments/default")).obstacles;
     REQUIRE(manifest.subtypes.size() == 2);
 
     const auto& tree = manifest.subtypes.at("tree");
-    REQUIRE(tree.folder == "tree");
+    REQUIRE(tree.folder == "obstacles/tree");
     REQUIRE(tree.scale == Approx(1.0F));
     REQUIRE(tree.variants == 3);
     REQUIRE(tree.sizing == drone::render::ObstacleSizing::intrinsic);
@@ -46,14 +46,13 @@ TEST_CASE("the real obstacle manifest parses with all overrides", "[r1][manifest
 }
 
 TEST_CASE("the real terrain manifest parses", "[r1][manifests]") {
-    const auto manifest = drone::render::parse_terrain_manifest(
-        drone::render::read_text_file(asset("terrain/manifest.json"))
-    );
+    const auto manifest = drone::render::load_environment_pack(
+        asset("environments/default")).terrain;
     REQUIRE(manifest.world_size == Approx(400.0F));
     REQUIRE(manifest.max_height == Approx(2.0F));
     REQUIRE(manifest.segments == 128);
-    REQUIRE(manifest.heightmap == "heightmap.png");
-    REQUIRE(manifest.albedo == "grass.jpg");
+    REQUIRE(manifest.heightmap == "terrain/heightmap.png");
+    REQUIRE(manifest.albedo == "terrain/grass.jpg");
     REQUIRE(manifest.albedo_repeat == Approx(90.0F));
 }
 

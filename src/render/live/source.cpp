@@ -1,7 +1,7 @@
 #include "render/live/source.hpp"
 
 #include "core/config.hpp"
-#include "sim/simulation.hpp"
+#include "sim/obstacles.hpp"
 
 #include <algorithm>
 
@@ -17,11 +17,6 @@ LiveSource::LiveSource(std::size_t count, BackendKind backend)
     config.num_drones = count;
     backend_ = make_backend(backend, config, NeighborSearch::spatial_grid);
 
-    // R4 migrates these into environment packs. Until then, reuse the one
-    // existing default-obstacle path rather than cloning its declarations.
-    Simulation obstacle_source(1);
-    obstacle_source.use_default_obstacles();
-    obstacles_ = obstacle_source.obstacles();
 }
 
 void LiveSource::advance(double wall_delta_seconds) {
@@ -62,6 +57,12 @@ std::optional<DroneTelemetry> LiveSource::drone(std::size_t index) const noexcep
 
 const std::vector<Obstacle>& LiveSource::obstacles() const noexcept {
     return obstacles_;
+}
+
+void LiveSource::set_obstacles(std::vector<Obstacle> obstacles) {
+    normalize_obstacles(obstacles);
+    obstacles_ = std::move(obstacles);
+    ++obstacle_generation_;
 }
 
 std::string_view LiveSource::backend_label() const noexcept {

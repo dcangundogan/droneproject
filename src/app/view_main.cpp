@@ -64,7 +64,7 @@ int main(int argc, char** argv) {
         drone::render::Profiler profiler(profile_window);
         drone::render::Renderer renderer(
             window, profiler, std::filesystem::path(DRONE_ASSET_DIR),
-            options.realistic, options.shadows);
+            options.realistic, options.shadows, options.environment);
         renderer.set_source(source.get());
         if (live_source != nullptr) renderer.set_live_source(live_source.get());
         drone::render::Hud hud(window, profiler);
@@ -82,6 +82,13 @@ int main(int argc, char** argv) {
             {
                 drone::render::ScopedCpuTimer timer(profiler, drone::render::Stage::frame);
                 window.poll();
+                if (options.switch_environment.has_value() &&
+                    frame == options.switch_frame &&
+                    !renderer.request_environment(*options.switch_environment)) {
+                    throw std::runtime_error(
+                        "could not request environment pack: " +
+                        *options.switch_environment);
+                }
                 if (source != nullptr) source->advance(delta.count());
                 if (live_source != nullptr) {
                     drone::render::ScopedCpuTimer sim_timer(
@@ -118,6 +125,17 @@ int main(int argc, char** argv) {
                 }
             }
             profiler.write_csv(*options.profile);
+        }
+        if (options.switch_environment.has_value()) {
+            std::cout << "environment_swap id="
+                      << renderer.environment_id(renderer.active_environment_index())
+                      << " cpu_ms=" << renderer.last_environment_swap_ms()
+                      << " frame=" << renderer.last_environment_swap_frame()
+                      << " obstacle_generation=" << renderer.obstacle_generation() << '\n';
+            if (renderer.environment_id(renderer.active_environment_index()) !=
+                *options.switch_environment) {
+                throw std::runtime_error("scripted environment switch did not complete");
+            }
         }
         return 0;
     } catch (const std::exception& error) {

@@ -17,7 +17,7 @@ std::filesystem::path asset(const char* relative) {
 
 TEST_CASE("a real obstacle GLB merges into per-material groups", "[r1][gltf]") {
     const auto model = drone::render::load_model(
-        asset("obstacles/tree/variant-0.glb"), {}, {});
+        asset("environments/default/obstacles/tree/variant-0.glb"), {}, {});
     REQUIRE_FALSE(model.body.empty());
     for (const auto& group : model.body) {
         REQUIRE_FALSE(group.vertices.empty());
@@ -31,7 +31,7 @@ TEST_CASE("a real obstacle GLB merges into per-material groups", "[r1][gltf]") {
 }
 
 TEST_CASE("the mixed-extension tree variant loads as .gltf", "[r1][gltf]") {
-    const auto folder = asset("obstacles/tree");
+    const auto folder = asset("environments/default/obstacles/tree");
     const auto resolved =
         drone::render::resolve_variant_path(folder, 1, 3, "glb");
     REQUIRE(resolved.has_value());
@@ -59,9 +59,9 @@ TEST_CASE("the house blocklist drops the fire-escape stairs", "[r1][gltf]") {
     REQUIRE(drone::render::blocked_materials_for("tree").empty());
 
     const auto unfiltered = drone::render::load_model(
-        asset("obstacles/house/variant-0.glb"), {}, {});
+        asset("environments/default/obstacles/house/variant-0.glb"), {}, {});
     const auto filtered = drone::render::load_model(
-        asset("obstacles/house/variant-0.glb"), {}, blocked);
+        asset("environments/default/obstacles/house/variant-0.glb"), {}, blocked);
 
     std::size_t unfiltered_verts = 0;
     for (const auto& group : unfiltered.body) {

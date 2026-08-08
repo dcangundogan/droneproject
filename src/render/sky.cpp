@@ -146,6 +146,7 @@ struct Sky::Impl {
     GLuint texture = 0;
     std::array<glm::vec3, 9> sh{};
     float elapsed = 0.0F;
+    float exposure = 1.0F;
     bool fallback = true;
 
     explicit Impl(const std::filesystem::path& hdr_path) {
@@ -180,8 +181,10 @@ struct Sky::Impl {
     }
 };
 
-Sky::Sky(const std::filesystem::path& hdr_path)
-    : impl_(std::make_unique<Impl>(hdr_path)) {}
+Sky::Sky(const std::filesystem::path& hdr_path, float exposure)
+    : impl_(std::make_unique<Impl>(hdr_path)) {
+    set_exposure(exposure);
+}
 
 Sky::~Sky() = default;
 
@@ -220,7 +223,12 @@ float Sky::intensity() const noexcept {
     if (impl_->fallback) {
         return 0.0F;
     }
-    return kTargetIntensity * std::clamp(impl_->elapsed / kFadeSeconds, 0.0F, 1.0F);
+    return kTargetIntensity * impl_->exposure *
+        std::clamp(impl_->elapsed / kFadeSeconds, 0.0F, 1.0F);
+}
+
+void Sky::set_exposure(float exposure) noexcept {
+    impl_->exposure = std::max(exposure, 0.0F);
 }
 
 void Sky::advance(float delta_seconds) noexcept {

@@ -123,6 +123,11 @@ uniform vec3 uIrradiance[9];
 uniform float uEnvironmentIntensity;
 uniform sampler2DShadow uShadowMap;
 uniform bool uShadowsEnabled;
+uniform vec3 uSunDirection;
+uniform vec3 uSunColor;
+uniform float uSunIntensity;
+uniform vec3 uAmbientColor;
+uniform float uAmbientIntensity;
 
 vec3 neutralToneMap(vec3 color) {
     const float startCompression = 0.76;
@@ -163,7 +168,7 @@ float shadowVisibility(vec3 normal, vec3 sun) {
 
 void main() {
     vec3 normal = normalize(vNormal);
-    vec3 sun = normalize(vec3(120.0, 80.0, 200.0));
+    vec3 sun = normalize(uSunDirection);
     vec3 viewDirection = normalize(uCameraPosition - vWorldPosition);
     vec3 halfDirection = normalize(sun + viewDirection);
     float roughness = clamp(vMaterial.y, 0.04, 1.0);
@@ -173,8 +178,10 @@ void main() {
                          mix(128.0, 4.0, roughness));
     vec3 albedo = vBaseColor.rgb * vTint.rgb;
     vec3 environment = shIrradiance(normal) * uEnvironmentIntensity;
-    vec3 light = albedo * (vec3(0.10 + direct) + environment) +
-                 mix(vec3(0.04), albedo, metallic) * specular;
+    vec3 directLight = uSunColor * uSunIntensity * direct;
+    vec3 light = albedo *
+        (uAmbientColor * uAmbientIntensity + directLight + environment) +
+        mix(vec3(0.04), albedo, metallic) * specular * directLight;
     vec3 mapped = neutralToneMap(light);
     outColor = vec4(pow(max(mapped, vec3(0.0)), vec3(1.0 / 2.2)),
                     vBaseColor.a);
@@ -555,10 +562,24 @@ struct DroneRenderer::Impl {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }
 
+    void set_sun_direction(const SkyManifest& sky) {
+        const auto direction_values = environment_sun_direction(sky);
+        const glm::vec3 direction{
+            direction_values[0], direction_values[1], direction_values[2]};
+        const glm::vec3 up = std::abs(direction.z) > 0.98F
+            ? glm::vec3{0.0F, 1.0F, 0.0F}
+            : glm::vec3{0.0F, 0.0F, 1.0F};
+        const glm::mat4 light_view = glm::lookAt(
+            direction * 250.0F, glm::vec3{0.0F}, up);
+        light_view_projection = glm::ortho(
+            -120.0F, 120.0F, -120.0F, 120.0F, 1.0F, 500.0F) * light_view;
+    }
+
     void set_surface_uniforms(
         ShaderProgram& program, const glm::mat4& view,
         const glm::mat4& projection, const Sky& sky,
-        bool shadows_enabled) const {
+        bool shadows_enabled, const SkyManifest& sky_manifest,
+        const LightingManifest& lighting) const {
         glUniformMatrix4fv(program.uniform("uView"), 1, GL_FALSE,
                            glm::value_ptr(view));
         glUniformMatrix4fv(program.uniform("uProjection"), 1, GL_FALSE,
@@ -574,14 +595,24 @@ struct DroneRenderer::Impl {
         glUniform1f(program.uniform("uEnvironmentIntensity"), sky.intensity());
         glUniform1i(program.uniform("uShadowMap"), 7);
         glUniform1i(program.uniform("uShadowsEnabled"), shadows_enabled ? 1 : 0);
+        const auto sun_direction = environment_sun_direction(sky_manifest);
+        glUniform3fv(program.uniform("uSunDirection"), 1, sun_direction.data());
+        glUniform3fv(program.uniform("uSunColor"), 1, lighting.sun_color.data());
+        glUniform1f(program.uniform("uSunIntensity"), lighting.sun_intensity);
+        glUniform3fv(program.uniform("uAmbientColor"), 1,
+                     lighting.ambient_color.data());
+        glUniform1f(program.uniform("uAmbientIntensity"),
+                    lighting.ambient_intensity);
         glBindTextureUnit(7, shadow_texture);
     }
 
     void opaque(
         const glm::mat4& view, const glm::mat4& projection,
-        const Sky& sky, float time_seconds, bool shadows_enabled) {
+        const Sky& sky, float time_seconds, bool shadows_enabled,
+        const SkyManifest& sky_manifest, const LightingManifest& lighting) {
         body_program.use();
-        set_surface_uniforms(body_program, view, projection, sky, shadows_enabled);
+        set_surface_uniforms(body_program, view, projection, sky, shadows_enabled,
+                             sky_manifest, lighting);
 #ifdef DRONE_HAS_CUDA
         if (device_packed) {
             draw_mesh_indirect(l0_mesh, l0_instances, cuda_count_buffer,
@@ -597,7 +628,8 @@ struct DroneRenderer::Impl {
 
         if (device_packed || l0_instances.count() != 0) {
             rotor_program.use();
-            set_surface_uniforms(rotor_program, view, projection, sky, shadows_enabled);
+            set_surface_uniforms(rotor_program, view, projection, sky, shadows_enabled,
+                                 sky_manifest, lighting);
             glUniform1f(rotor_program.uniform("uTimeSeconds"), time_seconds);
 #ifdef DRONE_HAS_CUDA
             if (device_packed) {
@@ -657,10 +689,15 @@ PackedDroneCounts DroneRenderer::pack_device(
 }
 #endif
 void DroneRenderer::draw_shadow(bool enabled) { impl_->shadow(enabled); }
+void DroneRenderer::set_sun_direction(const SkyManifest& sky) {
+    impl_->set_sun_direction(sky);
+}
 void DroneRenderer::draw_opaque(
     const glm::mat4& view, const glm::mat4& projection,
-    const Sky& sky, float time_seconds, bool shadows_enabled) {
-    impl_->opaque(view, projection, sky, time_seconds, shadows_enabled);
+    const Sky& sky, float time_seconds, bool shadows_enabled,
+    const SkyManifest& sky_manifest, const LightingManifest& lighting) {
+    impl_->opaque(view, projection, sky, time_seconds, shadows_enabled,
+                  sky_manifest, lighting);
 }
 const PackedDroneCounts& DroneRenderer::counts() const noexcept {
     return impl_->packed;

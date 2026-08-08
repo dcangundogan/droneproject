@@ -4,11 +4,13 @@
 #include "core/config.hpp"
 #include "net/frame_recorder.hpp"
 #include "net/unified_websocket_server.hpp"
+#include "render/environment/pack.hpp"
 #include "sim/simulation.hpp"
 
 #include <atomic>
 #include <chrono>
 #include <csignal>
+#include <filesystem>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -45,8 +47,8 @@ int main(int argc, const char* const* argv) {
             );
         }
 
-        drone::Simulation obstacle_source(1);
-        obstacle_source.use_default_obstacles();
+        const auto environment = drone::render::load_environment_pack(
+            std::filesystem::path(DRONE_ASSET_DIR) / "environments/default");
         drone::net::UnifiedWebSocketServer publisher(
             "0.0.0.0", options.websocket_port, 0.02, options.drones
         );
@@ -59,7 +61,7 @@ int main(int argc, const char* const* argv) {
         }
         const double epoch = std::chrono::duration<double>(
             std::chrono::system_clock::now().time_since_epoch()).count();
-        publisher.set_obstacles(obstacle_source.obstacles(), 1, epoch);
+        publisher.set_obstacles(environment.obstacle_placements, 1, epoch);
         if (options.websocket) publisher.start();
 
         std::cout << "paralleldrone native | backend=" << drone::backend_name(backend_kind)
@@ -73,10 +75,10 @@ int main(int argc, const char* const* argv) {
 
         if (scripted || backend_kind == drone::BackendKind::cpu_parallel) {
             drone::Simulation simulation(options.drones, options.neighbor_search);
-            simulation.use_default_obstacles();
+            simulation.set_obstacles(environment.obstacle_placements);
             simulation.reset();
             drone::ScenarioRunner scenario(simulation, options.scenario, options.scenario_loop);
-            if (!scripted) simulation.takeoff(8.0F);
+            if (!scripted) simulation.takeoff(environment.spawn.default_altitude);
             while (!stop_requested.load()) {
                 scenario.tick();
                 simulation.step();

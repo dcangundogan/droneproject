@@ -1,4 +1,5 @@
 #include "sim/simulation.hpp"
+#include "render/environment/pack.hpp"
 #include "support/golden_trace.hpp"
 
 #include <algorithm>
@@ -28,7 +29,9 @@ void check_formation_trace(const std::string& scenario) {
         (scenario + "_n25_seed42.json")
     );
     drone::Simulation simulation(25);
-    simulation.use_default_obstacles();
+    simulation.set_obstacles(drone::render::load_environment_pack(
+        std::filesystem::path(DRONE_ASSET_DIR) / "environments/default"
+    ).obstacle_placements);
     simulation.reset();
     simulation.takeoff(8.0F);
     double squared_position_error = 0.0;

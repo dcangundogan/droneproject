@@ -1,6 +1,7 @@
 #include "render/assets/obstacle_transform.hpp"
 
 #include "render/assets/manifests.hpp"
+#include "render/environment/pack.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -136,11 +137,9 @@ TEST_CASE(
 ) {
     // R1's acceptance criterion in executable form. Values derived by applying
     // Obstacles.tsx's composition to the real manifest overrides.
-    const auto manifest = drone::render::parse_obstacle_manifest(
-        drone::render::read_text_file(
-            std::filesystem::path(DRONE_ASSET_DIR) / "obstacles/manifest.json"
-        )
-    );
+    const auto manifest = drone::render::load_environment_pack(
+        std::filesystem::path(DRONE_ASSET_DIR) / "environments/default"
+    ).obstacles;
 
     const auto& tree = manifest.subtypes.at("tree");
     auto trunk = drone::Obstacle::cylinder({12.0F, -8.0F, 0.0F}, 1.5F, 14.0F);

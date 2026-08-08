@@ -1,0 +1,66 @@
+{
+  "name": "Open Meadow",
+  "version": 1,
+  "terrain": {
+    "worldSize": 400,
+    "maxHeight": 2,
+    "segments": 128,
+    "heightmap": "../default/terrain/heightmap.png",
+    "albedo": "../default/terrain/grass.jpg",
+    "albedoRepeat": 60
+  },
+  "sky": {
+    "hdr": "../default/sky/sky.hdr",
+    "exposure": 1.2,
+    "sunAzimuth": 18,
+    "sunElevation": 62
+  },
+  "lighting": {
+    "sunColor": [1.0, 0.98, 0.91],
+    "sunIntensity": 1.15,
+    "ambientColor": [0.78, 0.88, 1.0],
+    "ambientIntensity": 0.14,
+    "fogDensity": 0.0015,
+    "fogColor": [0.72, 0.82, 0.86]
+  },
+  "obstacles": {
+    "subtypes": {
+      "tree": {
+        "folder": "../default/obstacles/tree",
+        "scale": 1.0,
+        "variants": 3,
+        "sizing": "intrinsic",
+        "variantOverrides": [
+          { "scale": 1.08, "offset": [0, -4, 0], "yawDeg": 0 },
+          { "scale": 1.95, "offset": [0, -5.9, 0], "yawDeg": 0 },
+          { "scale": 1.52, "offset": [0, -6.95, 0], "yawDeg": 0 }
+        ]
+      },
+      "house": {
+        "folder": "../default/obstacles/house",
+        "scale": 1.0,
+        "variants": 2,
+        "sizing": "intrinsic",
+        "variantOverrides": [
+          { "scale": 0.96, "offset": [0, 0, 0], "yawDeg": 0 },
+          { "scale": 1.78, "offset": [-1.3, 0.35, -0.25], "yawDeg": 0 }
+        ]
+      }
+    }
+  },
+  "spawn": {
+    "min": [-45, -45],
+    "max": [45, 45],
+    "defaultAltitude": 12
+  },
+  "obstacle_placements": [
+    { "id": "meadow-tree-1", "subtype": "tree", "variant": 0, "type": "cylinder", "pos": [-70, -50, 4.5], "radius": 4.2, "height": 9.0 },
+    { "id": "meadow-tree-2", "subtype": "tree", "variant": 1, "type": "cylinder", "pos": [-70, 50, 4.75], "radius": 3.1, "height": 9.5 },
+    { "id": "meadow-tree-3", "subtype": "tree", "variant": 2, "type": "cylinder", "pos": [70, -50, 4.25], "radius": 3.3, "height": 8.5 },
+    { "id": "meadow-tree-4", "subtype": "tree", "variant": 0, "type": "cylinder", "pos": [70, 50, 4.5], "radius": 4.2, "height": 9.0 },
+    { "id": "meadow-tree-5", "subtype": "tree", "variant": 2, "type": "cylinder", "pos": [-90, 0, 4.25], "radius": 3.3, "height": 8.5 },
+    { "id": "meadow-tree-6", "subtype": "tree", "variant": 1, "type": "cylinder", "pos": [90, 0, 4.75], "radius": 3.1, "height": 9.5 },
+    { "id": "meadow-tree-7", "subtype": "tree", "variant": 0, "type": "cylinder", "pos": [0, 80, 4.5], "radius": 4.2, "height": 9.0 },
+    { "id": "meadow-tree-8", "subtype": "tree", "variant": 2, "type": "cylinder", "pos": [0, -80, 4.25], "radius": 3.3, "height": 8.5 }
+  ]
+}

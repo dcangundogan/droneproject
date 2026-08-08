@@ -115,7 +115,7 @@ SdfSample sample_sdf(const Obstacle& obstacle, Vec3 point) noexcept {
     return {distance, {0.0F, 0.0F, sign_nonzero(dz)}};
 }
 
-void Simulation::set_obstacles(std::vector<Obstacle> obstacles) {
+void normalize_obstacles(std::vector<Obstacle>& obstacles) noexcept {
     for (auto& obstacle : obstacles) {
         if (obstacle.type == ObstacleType::cylinder) {
             obstacle.center.x = grid_snap(obstacle.center.x);
@@ -127,57 +127,13 @@ void Simulation::set_obstacles(std::vector<Obstacle> obstacles) {
             obstacle.center.z = obstacle.extents.z;
         }
     }
-    obstacles_ = std::move(obstacles);
-    controller_.set_obstacles(obstacles_);
 }
 
-void Simulation::use_default_obstacles() {
-    std::vector<Obstacle> obstacles;
-    obstacles.reserve(36);
-    const auto house = [&obstacles](float x, float y, int variant) {
-        const Vec3 dimensions = variant == 0
-            ? Vec3{5.2F, 3.5F, 8.1F}
-            : Vec3{4.8F, 5.0F, 10.4F};
-        obstacles.push_back(Obstacle::box(
-            {x, y, dimensions.z}, dimensions
-        ));
-        auto& obstacle = obstacles.back();
-        obstacle.stable_id = "obs-" + std::to_string(obstacles.size());
-        obstacle.subtype = "house";
-        obstacle.variant = variant;
-    };
-    const auto tree = [&obstacles](float x, float y, int variant) {
-        const float radii[] = {4.2F, 3.1F, 3.3F};
-        const float heights[] = {9.0F, 9.5F, 8.5F};
-        obstacles.push_back(Obstacle::cylinder(
-            {x, y, heights[variant] * 0.5F}, radii[variant], heights[variant]
-        ));
-        auto& obstacle = obstacles.back();
-        obstacle.stable_id = "obs-" + std::to_string(obstacles.size());
-        obstacle.subtype = "tree";
-        obstacle.variant = variant;
-    };
-
-    house(-42.0F, -14.0F, 1); house(-31.0F, -25.0F, 0);
-    house(-35.0F, 7.0F, 1); house(-45.0F, 21.0F, 0);
-    house(-31.0F, 35.0F, 1); house(17.0F, -28.0F, 0);
-    house(35.0F, -11.0F, 1); house(39.0F, 20.0F, 0);
-    house(28.0F, 31.0F, 1); house(-17.0F, 53.0F, 0);
-    house(11.0F, 59.0F, 1); house(39.0F, 56.0F, 0);
-    house(-21.0F, -53.0F, 1); house(14.0F, -59.0F, 0);
-    house(45.0F, -53.0F, 1); house(-42.0F, -53.0F, 0);
-
-    tree(-10.0F, 0.0F, 0); tree(0.0F, 10.0F, 1);
-    tree(10.0F, 0.0F, 2); tree(5.0F, -10.0F, 0);
-    tree(-5.0F, -25.0F, 2); tree(45.0F, -20.0F, 1);
-    tree(42.0F, 0.0F, 2); tree(48.0F, 8.0F, 0);
-    tree(-55.0F, 0.0F, 2); tree(-52.0F, 12.0F, 1);
-    tree(-25.0F, 18.0F, 0); tree(-25.0F, -8.0F, 1);
-    tree(-5.0F, 30.0F, 2); tree(15.0F, 28.0F, 0);
-    tree(-15.0F, 30.0F, 1); tree(-12.0F, -32.0F, 2);
-    tree(25.0F, 5.0F, 0); tree(0.0F, -45.0F, 1);
-    tree(-20.0F, -18.0F, 2); tree(40.0F, 45.0F, 0);
-    set_obstacles(std::move(obstacles));
+void Simulation::set_obstacles(std::vector<Obstacle> obstacles) {
+    normalize_obstacles(obstacles);
+    obstacles_ = std::move(obstacles);
+    controller_.set_obstacles(obstacles_);
+    ++obstacle_generation_;
 }
 
 bool Simulation::spawn_blocked(float x, float y) const noexcept {

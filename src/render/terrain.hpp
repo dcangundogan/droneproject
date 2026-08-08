@@ -1,6 +1,7 @@
 #pragma once
 
 #include "render/assets/manifests.hpp"
+#include "render/environment/pack.hpp"
 
 #include <filesystem>
 #include <memory>
@@ -21,8 +22,10 @@ public:
     void draw(const glm::mat4& view, const glm::mat4& projection,
               bool realistic, unsigned int shadow_texture,
               const glm::mat4& light_view_projection,
-              bool shadows_enabled) const;
+              bool shadows_enabled, const SkyManifest& sky,
+              const LightingManifest& lighting) const;
     [[nodiscard]] bool using_fallback() const noexcept;
+    void set_albedo_repeat(float repeat) noexcept;
 
 private:
     struct Impl;

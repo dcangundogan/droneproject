@@ -1,0 +1,5 @@
+{
+  "default": "default/pack.json",
+  "dusk": "dusk/pack.json",
+  "meadow": "meadow/pack.json"
+}

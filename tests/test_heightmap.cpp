@@ -57,7 +57,8 @@ TEST_CASE("border sampling clamps rather than wrapping", "[r1][heightmap]") {
 
 TEST_CASE("the real heightmap decodes", "[r1][heightmap]") {
     const auto map = drone::render::load_heightmap(
-        std::filesystem::path(DRONE_ASSET_DIR) / "terrain/heightmap.png");
+        std::filesystem::path(DRONE_ASSET_DIR) /
+            "environments/default/terrain/heightmap.png");
     REQUIRE(map.width > 0);
     REQUIRE(map.height > 0);
     REQUIRE(map.red.size() ==

@@ -61,6 +61,19 @@ ViewOptions parse_view_options(int argc, const char* const* argv) {
             options.realistic = false;
         } else if (arg == "--shadows") {
             options.shadows = parse_on_off(require_value(i, argc, argv), arg);
+        } else if (arg == "--environment") {
+            options.environment = std::string(require_value(i, argc, argv));
+            if (options.environment.empty()) {
+                throw std::invalid_argument("--environment must not be empty");
+            }
+        } else if (arg == "--switch-environment") {
+            options.switch_environment = std::string(require_value(i, argc, argv));
+            if (options.switch_environment->empty()) {
+                throw std::invalid_argument("--switch-environment must not be empty");
+            }
+        } else if (arg == "--switch-frame") {
+            options.switch_frame = parse_integer<std::uint64_t>(
+                require_value(i, argc, argv), arg);
         } else if (arg == "--replay") {
             options.replay = std::filesystem::path(require_value(i, argc, argv));
         } else if (arg == "--live") {
@@ -111,7 +124,10 @@ std::string view_usage() {
         "  --width N --height N      Window dimensions (default 1600x900)\n"
         "  --vsync on|off            Enable or disable VSync (default on)\n"
         "  --realistic | --debug     Select initial visual mode\n"
-        "  --shadows on|off          Enable R2 near-cascade shadows (default on)\n";
+        "  --shadows on|off          Enable R2 near-cascade shadows (default on)\n"
+        "  --environment ID          Initial environment pack (default default)\n"
+        "  --switch-environment ID   Script a hot swap for acceptance runs\n"
+        "  --switch-frame N          Frame that requests the scripted swap (default 120)\n";
 }
 
 }  // namespace drone

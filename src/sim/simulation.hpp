@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <vector>
 
@@ -34,7 +35,6 @@ public:
     void land();
     void set_waypoint(float x, float y, float z);
     void set_obstacles(std::vector<Obstacle> obstacles);
-    void use_default_obstacles();
     void formation_grid(float spacing = 0.0F);
     void formation_circle(float radius = 10.0F);
     void formation_v(float spacing = 0.0F);
@@ -54,6 +54,9 @@ public:
     [[nodiscard]] const std::vector<Obstacle>& obstacles() const noexcept {
         return obstacles_;
     }
+    [[nodiscard]] std::uint64_t obstacle_generation() const noexcept {
+        return obstacle_generation_;
+    }
 
 private:
     void install_transition(std::span<const Vec3> slots);
@@ -67,6 +70,7 @@ private:
     NeighborSearch neighbor_search_;
     SpatialGridCpu crash_grid_;
     std::vector<Obstacle> obstacles_;
+    std::uint64_t obstacle_generation_ = 0;
     StateBuffer<float> offset_x_;
     StateBuffer<float> offset_y_;
     StateBuffer<float> offset_z_;

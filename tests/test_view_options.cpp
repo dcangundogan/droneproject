@@ -86,3 +86,14 @@ TEST_CASE("live and replay sources are mutually exclusive", "[r3][cli]") {
     const char* argv[] = {"drone-view", "--live", "--replay", "state.jsonl"};
     REQUIRE_THROWS_AS(drone::parse_view_options(4, argv), std::invalid_argument);
 }
+
+TEST_CASE("R4 environment packs are selectable and scriptable", "[r4][cli]") {
+    const char* argv[] = {
+        "drone-view", "--environment", "meadow", "--switch-environment", "dusk",
+        "--switch-frame", "45"};
+    const auto options = drone::parse_view_options(
+        static_cast<int>(std::size(argv)), argv);
+    REQUIRE(options.environment == "meadow");
+    REQUIRE(options.switch_environment == "dusk");
+    REQUIRE(options.switch_frame == 45);
+}

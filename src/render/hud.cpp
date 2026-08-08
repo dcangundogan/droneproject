@@ -124,6 +124,34 @@ void draw_render_settings(Renderer& renderer) {
         if (ImGui::Checkbox("Near-cascade shadows", &shadows)) {
             renderer.set_shadows_enabled(shadows);
         }
+        ImGui::SeparatorText("Environment");
+        const std::size_t active = renderer.active_environment_index();
+        const auto active_name = renderer.environment_name(active);
+        if (ImGui::BeginCombo(
+                "Pack", active_name.empty() ? "none" : active_name.data())) {
+            for (std::size_t index = 0; index < renderer.environment_count(); ++index) {
+                const auto name = renderer.environment_name(index);
+                const bool selected = index == active;
+                if (ImGui::Selectable(name.data(), selected)) {
+                    static_cast<void>(renderer.request_environment(index));
+                }
+                if (selected) ImGui::SetItemDefaultFocus();
+            }
+            ImGui::EndCombo();
+        }
+        if (renderer.environment_loading()) {
+            ImGui::TextDisabled("Loading on worker...");
+        }
+        if (!renderer.environment_error().empty()) {
+            ImGui::TextColored(
+                ImVec4(1.0F, 0.35F, 0.35F, 1.0F), "%s",
+                renderer.environment_error().c_str());
+        }
+        ImGui::Text("Obstacle generation %llu",
+                    static_cast<unsigned long long>(renderer.obstacle_generation()));
+        if (renderer.last_environment_swap_ms() > 0.0) {
+            ImGui::Text("Last swap %.3f ms", renderer.last_environment_swap_ms());
+        }
     }
     ImGui::End();
 }

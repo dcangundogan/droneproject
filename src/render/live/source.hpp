@@ -23,6 +23,10 @@ public:
     [[nodiscard]] std::optional<DeviceSwarmView> device_state() const noexcept;
     [[nodiscard]] std::optional<DroneTelemetry> drone(std::size_t index) const noexcept;
     [[nodiscard]] const std::vector<Obstacle>& obstacles() const noexcept;
+    void set_obstacles(std::vector<Obstacle> obstacles);
+    [[nodiscard]] std::uint64_t obstacle_generation() const noexcept {
+        return obstacle_generation_;
+    }
     [[nodiscard]] std::size_t count() const noexcept { return count_; }
     [[nodiscard]] double time() const noexcept { return sim_time_; }
     [[nodiscard]] BackendKind backend() const noexcept { return backend_kind_; }
@@ -32,6 +36,7 @@ public:
 private:
     std::unique_ptr<ISwarmBackend> backend_;
     std::vector<Obstacle> obstacles_;
+    std::uint64_t obstacle_generation_ = 0;
     std::size_t count_ = 0;
     BackendKind backend_kind_ = BackendKind::cpu_parallel;
     double accumulator_ = 0.0;

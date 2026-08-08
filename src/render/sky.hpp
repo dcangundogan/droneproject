@@ -12,7 +12,7 @@ namespace drone::render {
 class Sky {
 public:
     // Missing or unreadable HDR data selects the debug background.
-    explicit Sky(const std::filesystem::path& hdr_path);
+    explicit Sky(const std::filesystem::path& hdr_path, float exposure = 1.0F);
     ~Sky();
     Sky(const Sky&) = delete;
     Sky& operator=(const Sky&) = delete;
@@ -21,6 +21,7 @@ public:
                          const glm::mat4& projection) const;
     [[nodiscard]] const std::array<glm::vec3, 9>& irradiance() const noexcept;
     [[nodiscard]] float intensity() const noexcept;
+    void set_exposure(float exposure) noexcept;
     void advance(float delta_seconds) noexcept;
     [[nodiscard]] bool using_fallback() const noexcept;
 

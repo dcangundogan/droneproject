@@ -1,6 +1,7 @@
 #pragma once
 
 #include "render/drone_lod.hpp"
+#include "render/environment/pack.hpp"
 #include "core/backend.hpp"
 
 #include <cstddef>
@@ -32,8 +33,11 @@ public:
 #endif
 
     void draw_shadow(bool enabled);
+    void set_sun_direction(const SkyManifest& sky);
     void draw_opaque(const glm::mat4& view, const glm::mat4& projection,
-                     const Sky& sky, float time_seconds, bool shadows_enabled);
+                     const Sky& sky, float time_seconds, bool shadows_enabled,
+                     const SkyManifest& sky_manifest,
+                     const LightingManifest& lighting);
 
     [[nodiscard]] const PackedDroneCounts& counts() const noexcept;
     [[nodiscard]] unsigned int shadow_texture() const noexcept;
