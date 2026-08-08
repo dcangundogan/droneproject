@@ -2,6 +2,7 @@
 
 #include "render/assets/heightmap.hpp"
 #include "render/gl/shader.hpp"
+#include "render/visual_quality.hpp"
 
 #include <glad/gl.h>
 #include <stb_image.h>
@@ -78,7 +79,15 @@ vec3 neutralToneMap(vec3 color) {
 }
 
 void main() {
-    vec3 albedo = texture(uAlbedo, vUv * uAlbedoRepeat).rgb;
+    vec2 detailUv = vUv * uAlbedoRepeat;
+    mat2 rotation = mat2(0.819152, 0.573576, -0.573576, 0.819152);
+    vec3 detailA = texture(uAlbedo, detailUv).rgb;
+    vec3 detailB = texture(uAlbedo, rotation * detailUv * 0.731 + vec2(19.7, 7.3)).rgb;
+    float macro = 0.5 + 0.25 * sin(vUv.x * 31.0) +
+                  0.25 * sin(vUv.y * 23.0 + vUv.x * 11.0);
+    vec3 macroTint = mix(vec3(0.88, 0.93, 0.82), vec3(1.08, 1.02, 0.91),
+                         clamp(macro, 0.0, 1.0));
+    vec3 albedo = mix(detailA, detailB, 0.22) * macroTint;
     vec3 normal = normalize(texture(uNormalMap, vUv).xyz * 2.0 - 1.0);
     vec3 sun = normalize(uSunDirection);
     float visibility = 1.0;
@@ -87,8 +96,17 @@ void main() {
         projected = projected * 0.5 + 0.5;
         if (projected.z > 0.0 && projected.z < 1.0) {
             float bias = max(0.0005 * (1.0 - dot(normal, sun)), 0.0001);
-            visibility = texture(
-                uShadowMap, vec3(projected.xy, projected.z - bias));
+            vec2 texel = 1.0 / vec2(textureSize(uShadowMap, 0));
+            visibility = 0.0;
+            for (int y = -1; y <= 1; ++y) {
+                for (int x = -1; x <= 1; ++x) {
+                    visibility += texture(
+                        uShadowMap,
+                        vec3(projected.xy + vec2(x, y) * texel,
+                             projected.z - bias));
+                }
+            }
+            visibility /= 9.0;
         }
     }
     vec3 light = uAmbientColor * uAmbientIntensity +
@@ -295,19 +313,31 @@ void create_fallback_grid(Mesh& mesh, float world_size) {
 
 [[nodiscard]] GLuint create_texture(
     GLenum internal_format, int width, int height,
-    GLenum format, GLenum type, const void* pixels, bool repeat
+    GLenum format, GLenum type, const void* pixels, bool repeat,
+    bool mipmapped
 ) {
     GLuint texture = 0;
     glCreateTextures(GL_TEXTURE_2D, 1, &texture);
-    glTextureStorage2D(texture, 1, internal_format, width, height);
+    const int levels = mipmapped ? mip_level_count(width, height) : 1;
+    glTextureStorage2D(texture, levels, internal_format, width, height);
     glTextureSubImage2D(texture, 0, 0, 0, width, height,
                         format, type, pixels);
-    glTextureParameteri(texture, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    if (mipmapped) glGenerateTextureMipmap(texture);
+    glTextureParameteri(texture, GL_TEXTURE_MIN_FILTER,
+                        mipmapped ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
     glTextureParameteri(texture, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTextureParameteri(texture, GL_TEXTURE_WRAP_S,
                         repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE);
     glTextureParameteri(texture, GL_TEXTURE_WRAP_T,
                         repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+    if (mipmapped && (GLAD_GL_EXT_texture_filter_anisotropic ||
+                      GLAD_GL_ARB_texture_filter_anisotropic)) {
+        float maximum = 1.0F;
+        glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &maximum);
+        glTextureParameterf(
+            texture, GL_TEXTURE_MAX_ANISOTROPY_EXT,
+            std::min(maximum, 8.0F));
+    }
     return texture;
 }
 
@@ -356,10 +386,10 @@ struct Terrain::Impl {
             }
             height_texture = create_texture(
                 GL_R8, heightmap.width, heightmap.height, GL_RED,
-                GL_UNSIGNED_BYTE, heightmap.red.data(), false);
+                GL_UNSIGNED_BYTE, heightmap.red.data(), false, false);
             normal_texture = create_texture(
                 GL_RGBA8, heightmap.width, heightmap.height, GL_RGBA,
-                GL_UNSIGNED_BYTE, normals.data(), false);
+                GL_UNSIGNED_BYTE, normals.data(), false, true);
 
             int width = 0;
             int height = 0;
@@ -374,7 +404,7 @@ struct Terrain::Impl {
             }
             albedo_texture = create_texture(
                 GL_SRGB8_ALPHA8, width, height, GL_RGBA,
-                GL_UNSIGNED_BYTE, albedo.get(), true);
+                GL_UNSIGNED_BYTE, albedo.get(), true, true);
             fallback = false;
         } catch (const std::runtime_error&) {
             fallback = true;

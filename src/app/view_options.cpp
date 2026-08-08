@@ -38,6 +38,15 @@ bool parse_on_off(std::string_view value, std::string_view option) {
     throw std::invalid_argument(std::string(option) + " must be on or off");
 }
 
+int parse_msaa(std::string_view value) {
+    if (value == "off" || value == "0") return 0;
+    const int samples = parse_integer<int>(value, "--msaa");
+    if (samples != 2 && samples != 4 && samples != 8) {
+        throw std::invalid_argument("--msaa must be off, 0, 2, 4, or 8");
+    }
+    return samples;
+}
+
 ViewBackend parse_backend(std::string_view value) {
     if (value == "auto") return ViewBackend::automatic;
     if (value == "cpu") return ViewBackend::cpu;
@@ -61,6 +70,11 @@ ViewOptions parse_view_options(int argc, const char* const* argv) {
             options.realistic = false;
         } else if (arg == "--shadows") {
             options.shadows = parse_on_off(require_value(i, argc, argv), arg);
+        } else if (arg == "--msaa") {
+            options.msaa = parse_msaa(require_value(i, argc, argv));
+        } else if (arg == "--select-drone") {
+            options.selected_drone = parse_integer<std::size_t>(
+                require_value(i, argc, argv), arg);
         } else if (arg == "--environment") {
             options.environment = std::string(require_value(i, argc, argv));
             if (options.environment.empty()) {
@@ -109,6 +123,11 @@ ViewOptions parse_view_options(int argc, const char* const* argv) {
     return options;
 }
 
+int effective_msaa_samples(const ViewOptions& options) noexcept {
+    if (options.msaa.has_value()) return *options.msaa;
+    return options.frames == 0 ? 2 : 0;
+}
+
 std::string view_usage() {
     return
         "Usage: drone-view [options]\n"
@@ -125,6 +144,8 @@ std::string view_usage() {
         "  --vsync on|off            Enable or disable VSync (default on)\n"
         "  --realistic | --debug     Select initial visual mode\n"
         "  --shadows on|off          Enable R2 near-cascade shadows (default on)\n"
+        "  --msaa off|0|2|4|8        Multisample AA (default 2 interactive, off scripted)\n"
+        "  --select-drone N          Select drone N for scripted visual checks\n"
         "  --environment ID          Initial environment pack (default default)\n"
         "  --switch-environment ID   Script a hot swap for acceptance runs\n"
         "  --switch-frame N          Frame that requests the scripted swap (default 120)\n";

@@ -43,7 +43,11 @@ void set_default_window_rect(const HudRect& rect, const ImVec2& origin) {
         ImVec2(rect.width, rect.height), ImGuiCond_FirstUseEver);
 }
 
-void draw_timing_table(const Profiler& profiler) {
+void draw_timing_table(
+    const std::array<double, static_cast<std::size_t>(Stage::count_)>& cpu_mean,
+    const std::array<double, static_cast<std::size_t>(Stage::count_)>& cpu_p99,
+    const std::array<double, static_cast<std::size_t>(Stage::count_)>& gpu_mean,
+    const std::array<double, static_cast<std::size_t>(Stage::count_)>& gpu_p99) {
     constexpr ImGuiTableFlags flags =
         ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg |
         ImGuiTableFlags_SizingFixedFit;
@@ -60,13 +64,13 @@ void draw_timing_table(const Profiler& profiler) {
         ImGui::TableSetColumnIndex(0);
         ImGui::TextUnformatted(Profiler::stage_name(stage));
         ImGui::TableSetColumnIndex(1);
-        ImGui::Text("%.3f", profiler.mean_cpu(stage));
+        ImGui::Text("%.3f", cpu_mean[static_cast<std::size_t>(i)]);
         ImGui::TableSetColumnIndex(2);
-        ImGui::Text("%.3f", profiler.p99_cpu(stage));
+        ImGui::Text("%.3f", cpu_p99[static_cast<std::size_t>(i)]);
         ImGui::TableSetColumnIndex(3);
-        ImGui::Text("%.3f", profiler.mean_gpu(stage));
+        ImGui::Text("%.3f", gpu_mean[static_cast<std::size_t>(i)]);
         ImGui::TableSetColumnIndex(4);
-        ImGui::Text("%.3f", profiler.p99_gpu(stage));
+        ImGui::Text("%.3f", gpu_p99[static_cast<std::size_t>(i)]);
     }
     ImGui::EndTable();
 }
@@ -133,6 +137,20 @@ void draw_render_settings(Renderer& renderer, const HudLayout& layout,
         bool shadows = renderer.shadows_enabled();
         if (ImGui::Checkbox("Near-cascade shadows", &shadows)) {
             renderer.set_shadows_enabled(shadows);
+        }
+        constexpr int msaa_values[] = {0, 2, 4, 8};
+        constexpr const char* msaa_labels[] = {"Off", "2x", "4x", "8x"};
+        int msaa_index = 0;
+        for (int index = 0; index < 4; ++index) {
+            if (renderer.msaa_samples() == msaa_values[index]) msaa_index = index;
+        }
+        if (ImGui::Combo("MSAA", &msaa_index, msaa_labels, 4)) {
+            try {
+                renderer.set_msaa_samples(msaa_values[msaa_index]);
+            } catch (const std::exception&) {
+                // Unsupported levels remain visible but do not disturb the
+                // current framebuffer; GL_MAX_SAMPLES is driver-dependent.
+            }
         }
         ImGui::SeparatorText("Environment");
         const std::size_t active = renderer.active_environment_index();
@@ -647,7 +665,20 @@ void Hud::draw(const Profiler& profiler, ReplaySource* source,
                 ImGui::TextUnformatted("Scenario none");
             }
             ImGui::SeparatorText("Timings (ms)");
-            draw_timing_table(profiler);
+            const double now_seconds = ImGui::GetTime();
+            if (now_seconds >= next_timing_refresh_seconds_) {
+                for (std::size_t index = 0; index < stage_count_; ++index) {
+                    const auto stage = static_cast<Stage>(index);
+                    timing_cpu_mean_[index] = profiler.mean_cpu(stage);
+                    timing_cpu_p99_[index] = profiler.p99_cpu(stage);
+                    timing_gpu_mean_[index] = profiler.mean_gpu(stage);
+                    timing_gpu_p99_[index] = profiler.p99_gpu(stage);
+                }
+                next_timing_refresh_seconds_ = now_seconds + 0.25;
+            }
+            draw_timing_table(
+                timing_cpu_mean_, timing_cpu_p99_, timing_gpu_mean_,
+                timing_gpu_p99_);
         }
         ImGui::End();
     }

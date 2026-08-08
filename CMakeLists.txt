@@ -167,6 +167,8 @@ add_library(
     src/render/live/source.cpp
     src/render/replay/source.cpp
     src/render/profiler.cpp
+    src/render/selection_marker.cpp
+    src/render/visual_quality.cpp
 )
 target_link_libraries(render_core PUBLIC swarm_core glm::glm)
 target_include_directories(
@@ -189,6 +191,7 @@ add_library(render_gl
     src/render/gl/shader.cpp
     src/render/hud.cpp
     src/render/instances.cpp
+    src/render/multisample_target.cpp
     src/render/obstacle_renderer.cpp
     src/render/renderer.cpp
     src/render/sky.cpp
@@ -227,7 +230,11 @@ if(DRONE_ENABLE_CUDA)
         CUDA_STANDARD_REQUIRED ON
     )
 
-    target_sources(render_gl PRIVATE src/render/cuda/instance_packer.cu)
+    target_sources(
+        render_gl PRIVATE
+        src/render/cuda/instance_packer.cu
+        src/render/cuda/selection_packer.cu
+    )
     set_target_properties(
         render_gl PROPERTIES
         CUDA_ARCHITECTURES "${DRONE_CUDA_ARCHITECTURES}"
@@ -287,11 +294,13 @@ if(DRONE_BUILD_TESTS)
         tests/test_camera.cpp
         tests/test_camera_input.cpp
         tests/test_selection_state.cpp
+        tests/test_selection_marker.cpp
         tests/test_hud_layout.cpp
         tests/test_profiler.cpp
         tests/test_manifests.cpp
         tests/test_obstacle_transform.cpp
         tests/test_view_options.cpp
+        tests/test_visual_quality.cpp
         tests/test_instances.cpp
         tests/test_live_source.cpp
     )

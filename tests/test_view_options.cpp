@@ -97,3 +97,30 @@ TEST_CASE("R4 environment packs are selectable and scriptable", "[r4][cli]") {
     REQUIRE(options.switch_environment == "dusk");
     REQUIRE(options.switch_frame == 45);
 }
+
+TEST_CASE("R7 MSAA levels parse and scripted defaults stay comparable", "[r7][cli]") {
+    const char* explicit_argv[] = {"drone-view", "--msaa", "8"};
+    const auto explicit_options = drone::parse_view_options(3, explicit_argv);
+    REQUIRE(drone::effective_msaa_samples(explicit_options) == 8);
+
+    const char* off_argv[] = {"drone-view", "--msaa", "off"};
+    REQUIRE(drone::effective_msaa_samples(
+        drone::parse_view_options(3, off_argv)) == 0);
+
+    const char* scripted_argv[] = {"drone-view", "--frames", "10"};
+    REQUIRE(drone::effective_msaa_samples(
+        drone::parse_view_options(3, scripted_argv)) == 0);
+    const char* interactive_argv[] = {"drone-view"};
+    REQUIRE(drone::effective_msaa_samples(
+        drone::parse_view_options(1, interactive_argv)) == 2);
+
+    const char* bad_argv[] = {"drone-view", "--msaa", "3"};
+    REQUIRE_THROWS_AS(
+        drone::parse_view_options(3, bad_argv), std::invalid_argument);
+}
+
+TEST_CASE("R7 scripted drone selection parses", "[r7][cli]") {
+    const char* argv[] = {"drone-view", "--select-drone", "17"};
+    const auto options = drone::parse_view_options(3, argv);
+    REQUIRE(options.selected_drone == 17);
+}

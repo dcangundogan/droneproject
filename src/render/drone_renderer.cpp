@@ -5,8 +5,11 @@
 #include "render/gl/shader.hpp"
 #include "render/instances.hpp"
 #include "render/sky.hpp"
+#include "render/selection_marker.hpp"
+#include "render/selection_state.hpp"
 #ifdef DRONE_HAS_CUDA
 #include "render/cuda/instance_packer.hpp"
+#include "render/cuda/selection_packer.hpp"
 #endif
 
 #include <glad/gl.h>
@@ -163,7 +166,17 @@ float shadowVisibility(vec3 normal, vec3 sun) {
     projected = projected * 0.5 + 0.5;
     if (projected.z <= 0.0 || projected.z >= 1.0) return 1.0;
     float bias = max(0.0005 * (1.0 - dot(normal, sun)), 0.0001);
-    return texture(uShadowMap, vec3(projected.xy, projected.z - bias));
+    vec2 texel = 1.0 / vec2(textureSize(uShadowMap, 0));
+    float visibility = 0.0;
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            visibility += texture(
+                uShadowMap,
+                vec3(projected.xy + vec2(x, y) * texel,
+                     projected.z - bias));
+        }
+    }
+    return visibility / 9.0;
 }
 
 void main() {
@@ -214,7 +227,7 @@ out vec4 vTint;
 void main() {
     vec4 viewPosition = uView * vec4(iPosition, 1.0);
     gl_Position = uProjection * viewPosition;
-    gl_PointSize = clamp(220.0 / max(-viewPosition.z, 1.0), 2.0, 8.0);
+    gl_PointSize = clamp(260.0 / max(-viewPosition.z, 1.0), 3.0, 9.0);
     vTint = iTint;
 }
 )glsl";
@@ -224,8 +237,35 @@ in vec4 vTint;
 layout(location = 0) out vec4 outColor;
 void main() {
     vec2 delta = gl_PointCoord * 2.0 - 1.0;
-    if (dot(delta, delta) > 1.0) discard;
-    outColor = vec4(vTint.rgb * vec3(0.35, 0.42, 0.48), 1.0);
+    float radius = length(delta);
+    if (radius > 1.0) discard;
+    float coverage = 1.0 - smoothstep(0.82, 1.0, radius);
+    outColor = vec4(vTint.rgb * vec3(0.35, 0.42, 0.48), coverage);
+}
+)glsl";
+
+constexpr std::string_view selection_vertex_shader = R"glsl(#version 450 core
+layout(location = 0) in vec3 aPosition;
+layout(location = 3) in vec3 iPosition;
+layout(location = 5) in vec4 iTint;
+uniform mat4 uView;
+uniform mat4 uProjection;
+uniform vec2 uViewport;
+out vec4 vTint;
+void main() {
+    vec4 center = uProjection * uView * vec4(iPosition, 1.0);
+    vec2 pixelOffset = aPosition.xy * 12.0;
+    center.xy += pixelOffset * (2.0 / uViewport) * center.w;
+    gl_Position = center;
+    vTint = iTint;
+}
+)glsl";
+
+constexpr std::string_view selection_fragment_shader = R"glsl(#version 450 core
+in vec4 vTint;
+layout(location = 0) out vec4 outColor;
+void main() {
+    outColor = vec4(vTint.rgb, 0.92);
 }
 )glsl";
 
@@ -355,6 +395,44 @@ struct GpuRotorMesh : GpuMesh {
     }
 };
 
+struct SelectionRingMesh {
+    GLuint vao = 0;
+    GLuint vertex_buffer = 0;
+    GLsizei vertex_count = 0;
+
+    SelectionRingMesh() {
+        constexpr int segments = 64;
+        constexpr float outer_radius = 1.8F;
+        constexpr float inner_radius = 1.35F;
+        std::array<glm::vec3, (segments + 1) * 2> vertices{};
+        for (int segment = 0; segment <= segments; ++segment) {
+            const float angle = glm::two_pi<float>() *
+                static_cast<float>(segment) / static_cast<float>(segments);
+            const glm::vec3 direction{std::cos(angle), std::sin(angle), 0.0F};
+            vertices[static_cast<std::size_t>(segment) * 2] =
+                direction * outer_radius;
+            vertices[static_cast<std::size_t>(segment) * 2 + 1] =
+                direction * inner_radius;
+        }
+        vertex_count = static_cast<GLsizei>(vertices.size());
+        glCreateVertexArrays(1, &vao);
+        glCreateBuffers(1, &vertex_buffer);
+        glNamedBufferStorage(
+            vertex_buffer, static_cast<GLsizeiptr>(sizeof(vertices)),
+            vertices.data(), 0);
+        glVertexArrayVertexBuffer(vao, 0, vertex_buffer, 0, sizeof(glm::vec3));
+        glEnableVertexArrayAttrib(vao, 0);
+        glVertexArrayAttribFormat(vao, 0, 3, GL_FLOAT, GL_FALSE, 0);
+        glVertexArrayAttribBinding(vao, 0, 0);
+        configure_instances(vao);
+    }
+
+    ~SelectionRingMesh() {
+        if (vertex_buffer != 0) glDeleteBuffers(1, &vertex_buffer);
+        if (vao != 0) glDeleteVertexArrays(1, &vao);
+    }
+};
+
 void bind_instances(GLuint vao, const InstanceBuffer& instances) {
     glVertexArrayVertexBuffer(
         vao, 1, instances.buffer(),
@@ -391,6 +469,7 @@ struct DroneRenderer::Impl {
     InstanceBuffer l0_instances;
     InstanceBuffer l1_instances;
     InstanceBuffer l2_instances;
+    InstanceBuffer selection_instances;
     PackedDroneCounts packed;
     GpuMesh l0_mesh;
     GpuMesh l1_mesh;
@@ -399,6 +478,8 @@ struct DroneRenderer::Impl {
     ShaderProgram rotor_program{rotor_vertex_shader, surface_fragment_shader};
     ShaderProgram shadow_program{shadow_vertex_shader, shadow_fragment_shader};
     ShaderProgram billboard_program{billboard_vertex_shader, billboard_fragment_shader};
+    ShaderProgram selection_program{selection_vertex_shader, selection_fragment_shader};
+    SelectionRingMesh selection_ring;
     GLuint billboard_vao = 0;
     GLuint shadow_texture = 0;
     GLuint shadow_framebuffer = 0;
@@ -406,7 +487,9 @@ struct DroneRenderer::Impl {
     bool device_packed = false;
 #ifdef DRONE_HAS_CUDA
     std::unique_ptr<CudaInstancePacker> cuda_packer;
+    std::unique_ptr<CudaSelectionPacker> cuda_selection_packer;
     std::size_t cuda_capacity = 0;
+    std::size_t cuda_selection_capacity = 0;
 #endif
     glm::mat4 light_view_projection{1.0F};
 
@@ -446,8 +529,8 @@ struct DroneRenderer::Impl {
         glCreateTextures(GL_TEXTURE_2D, 1, &shadow_texture);
         glTextureStorage2D(shadow_texture, 1, GL_DEPTH_COMPONENT24,
                            shadow_size, shadow_size);
-        glTextureParameteri(shadow_texture, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTextureParameteri(shadow_texture, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTextureParameteri(shadow_texture, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTextureParameteri(shadow_texture, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTextureParameteri(shadow_texture, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
         glTextureParameteri(shadow_texture, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
         glTextureParameteri(shadow_texture, GL_TEXTURE_COMPARE_MODE,
@@ -476,6 +559,7 @@ struct DroneRenderer::Impl {
 
     ~Impl() {
 #ifdef DRONE_HAS_CUDA
+        cuda_selection_packer.reset();
         cuda_packer.reset();
 #endif
         if (cuda_count_buffer != 0) glDeleteBuffers(1, &cuda_count_buffer);
@@ -507,6 +591,24 @@ struct DroneRenderer::Impl {
         return packed;
     }
 
+    void pack_selection_frame(
+        const FrameView& frame, const SelectionState& selection) {
+#ifdef DRONE_HAS_CUDA
+        if (cuda_selection_packer != nullptr) {
+            cuda_selection_packer->release();
+            cuda_selection_capacity = 0;
+        }
+#endif
+        if (selection.empty()) {
+            selection_instances.publish_device_count(0);
+            return;
+        }
+        selection_instances.reset(selection.indices().size());
+        auto output = selection_instances.begin_write();
+        const std::size_t count = pack_selection_markers(selection, frame, output);
+        selection_instances.end_write(count);
+    }
+
 #ifdef DRONE_HAS_CUDA
     PackedDroneCounts pack_device(
         DeviceSwarmView state, const glm::mat4& view_projection,
@@ -533,6 +635,27 @@ struct DroneRenderer::Impl {
         device_packed = true;
         return packed;
     }
+
+    void pack_selection_device_frame(
+        DeviceSwarmView state, const SelectionState& selection) {
+        if (selection.empty()) {
+            selection_instances.publish_device_count(0);
+            return;
+        }
+        if (cuda_selection_packer == nullptr) {
+            cuda_selection_packer = std::make_unique<CudaSelectionPacker>();
+        }
+        if (selection.indices().size() > cuda_selection_capacity) {
+            cuda_selection_packer->release();
+            selection_instances.reset_device(selection.indices().size());
+            cuda_selection_packer->reset(
+                selection_instances.buffer(), selection.indices().size());
+            cuda_selection_capacity = selection.indices().size();
+        }
+        cuda_selection_packer->pack(
+            state, selection.indices(), selection.revision());
+        selection_instances.publish_device_count(selection.indices().size());
+    }
 #endif
 
     void shadow(bool enabled) {
@@ -541,7 +664,7 @@ struct DroneRenderer::Impl {
         glViewport(0, 0, shadow_size, shadow_size);
         glClear(GL_DEPTH_BUFFER_BIT);
         glEnable(GL_POLYGON_OFFSET_FILL);
-        glPolygonOffset(2.0F, 4.0F);
+        glPolygonOffset(1.5F, 2.0F);
         shadow_program.use();
         glUniformMatrix4fv(shadow_program.uniform("uLightViewProjection"),
                            1, GL_FALSE, glm::value_ptr(light_view_projection));
@@ -651,6 +774,7 @@ struct DroneRenderer::Impl {
             bind_instances(billboard_vao, l2_instances);
             glBindVertexArray(billboard_vao);
             glEnable(GL_PROGRAM_POINT_SIZE);
+            glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
 #ifdef DRONE_HAS_CUDA
             if (device_packed) {
                 glBindBuffer(GL_DRAW_INDIRECT_BUFFER, cuda_count_buffer);
@@ -664,11 +788,36 @@ struct DroneRenderer::Impl {
                     GL_POINTS, 0, 1,
                     checked_count(l2_instances.count(), "billboard instance count"));
             }
+            glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
         }
 
         l0_instances.mark_draw_complete();
         l1_instances.mark_draw_complete();
         l2_instances.mark_draw_complete();
+    }
+
+    void selection(const glm::mat4& view, const glm::mat4& projection,
+                   int viewport_width, int viewport_height) {
+        if (selection_instances.count() == 0) return;
+        selection_program.use();
+        glUniformMatrix4fv(selection_program.uniform("uView"), 1, GL_FALSE,
+                           glm::value_ptr(view));
+        glUniformMatrix4fv(selection_program.uniform("uProjection"), 1, GL_FALSE,
+                           glm::value_ptr(projection));
+        glUniform2f(selection_program.uniform("uViewport"),
+                    static_cast<float>(viewport_width),
+                    static_cast<float>(viewport_height));
+        bind_instances(selection_ring.vao, selection_instances);
+        glBindVertexArray(selection_ring.vao);
+        glDisable(GL_DEPTH_TEST);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDrawArraysInstanced(
+            GL_TRIANGLE_STRIP, 0, selection_ring.vertex_count,
+            checked_count(selection_instances.count(), "selection marker count"));
+        glDisable(GL_BLEND);
+        glEnable(GL_DEPTH_TEST);
+        selection_instances.mark_draw_complete();
     }
 };
 
@@ -681,11 +830,21 @@ PackedDroneCounts DroneRenderer::pack(
     glm::vec3 camera_position, bool realistic) {
     return impl_->pack_frame(frame, view_projection, camera_position, realistic);
 }
+
+void DroneRenderer::pack_selection(
+    const FrameView& frame, const SelectionState& selection) {
+    impl_->pack_selection_frame(frame, selection);
+}
 #ifdef DRONE_HAS_CUDA
 PackedDroneCounts DroneRenderer::pack_device(
     DeviceSwarmView state, const glm::mat4& view_projection,
     glm::vec3 camera_position, bool realistic) {
     return impl_->pack_device(state, view_projection, camera_position, realistic);
+}
+
+void DroneRenderer::pack_selection_device(
+    DeviceSwarmView state, const SelectionState& selection) {
+    impl_->pack_selection_device_frame(state, selection);
 }
 #endif
 void DroneRenderer::draw_shadow(bool enabled) { impl_->shadow(enabled); }
@@ -698,6 +857,12 @@ void DroneRenderer::draw_opaque(
     const SkyManifest& sky_manifest, const LightingManifest& lighting) {
     impl_->opaque(view, projection, sky, time_seconds, shadows_enabled,
                   sky_manifest, lighting);
+}
+
+void DroneRenderer::draw_selection(
+    const glm::mat4& view, const glm::mat4& projection,
+    int viewport_width, int viewport_height) {
+    impl_->selection(view, projection, viewport_width, viewport_height);
 }
 const PackedDroneCounts& DroneRenderer::counts() const noexcept {
     return impl_->packed;

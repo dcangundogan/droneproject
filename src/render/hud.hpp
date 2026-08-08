@@ -3,6 +3,7 @@
 #include "render/gl/gpu_timer.hpp"
 
 #include <cstdint>
+#include <cstddef>
 #include <array>
 #include <optional>
 #include <string_view>
@@ -49,6 +50,13 @@ private:
     int palette_type_ = 1;
     int gizmo_operation_ = 0;
     bool placement_armed_ = false;
+    static constexpr std::size_t stage_count_ =
+        static_cast<std::size_t>(Stage::count_);
+    std::array<double, stage_count_> timing_cpu_mean_{};
+    std::array<double, stage_count_> timing_cpu_p99_{};
+    std::array<double, stage_count_> timing_gpu_mean_{};
+    std::array<double, stage_count_> timing_gpu_p99_{};
+    double next_timing_refresh_seconds_ = 0.0;
 };
 
 }  // namespace drone::render

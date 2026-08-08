@@ -63,12 +63,16 @@ int main(int argc, char** argv) {
         const std::size_t profile_window = std::max<std::size_t>(
             1024, static_cast<std::size_t>(options.frames));
         drone::render::Profiler profiler(profile_window);
+        drone::render::SelectionState selection;
+        if (options.selected_drone.has_value()) {
+            selection.select_only(*options.selected_drone);
+        }
         drone::render::Renderer renderer(
-            window, profiler, std::filesystem::path(DRONE_ASSET_DIR),
-            options.realistic, options.shadows, options.environment);
+            window, profiler, selection, std::filesystem::path(DRONE_ASSET_DIR),
+            options.realistic, options.shadows, options.environment,
+            drone::effective_msaa_samples(options));
         renderer.set_source(source.get());
         if (live_source != nullptr) renderer.set_live_source(live_source.get());
-        drone::render::SelectionState selection;
         drone::render::Hud hud(window, profiler, selection);
         drone::render::Camera camera;
         camera.set_mode(options.camera);

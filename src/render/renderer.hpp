@@ -25,13 +25,16 @@ class LiveSource;
 class Sky;
 class Terrain;
 class Window;
+class MultisampleTarget;
+class SelectionState;
 
 class Renderer {
 public:
-    Renderer(Window& window, Profiler& profiler,
+    Renderer(Window& window, Profiler& profiler, SelectionState& selection,
              const std::filesystem::path& asset_dir, bool realistic,
              bool shadows_enabled = true,
-             std::string_view initial_environment = "default");
+             std::string_view initial_environment = "default",
+             int msaa_samples = 0);
     ~Renderer();
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
@@ -45,6 +48,9 @@ public:
     void set_realistic(bool value) noexcept { realistic_ = value; }
     [[nodiscard]] bool shadows_enabled() const noexcept { return shadows_enabled_; }
     void set_shadows_enabled(bool value) noexcept { shadows_enabled_ = value; }
+    [[nodiscard]] int msaa_samples() const noexcept;
+    [[nodiscard]] int maximum_msaa_samples() const noexcept;
+    void set_msaa_samples(int samples);
     [[nodiscard]] std::size_t environment_count() const noexcept;
     [[nodiscard]] std::string_view environment_name(std::size_t index) const noexcept;
     [[nodiscard]] std::string_view environment_id(std::size_t index) const noexcept;
@@ -96,6 +102,7 @@ private:
 
     Window& window_;
     Profiler& profiler_;
+    SelectionState& selection_;
     GpuTimer shadow_gpu_timer_;
     GpuTimer opaque_gpu_timer_;
     ReplaySource* source_ = nullptr;
@@ -114,6 +121,7 @@ private:
     std::unique_ptr<Terrain> terrain_;
     std::unique_ptr<ObstacleRenderer> obstacles_;
     std::unique_ptr<DroneRenderer> drones_;
+    std::unique_ptr<MultisampleTarget> multisample_target_;
     bool realistic_ = true;
     bool shadows_enabled_ = true;
     bool hitboxes_visible_ = false;

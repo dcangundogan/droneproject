@@ -26,6 +26,8 @@ struct ViewOptions {
     bool vsync = true;
     bool realistic = true;
     bool shadows = true;
+    std::optional<int> msaa;
+    std::optional<std::size_t> selected_drone;
     std::string environment = "default";
     std::optional<std::string> switch_environment;
     std::uint64_t switch_frame = 120;
@@ -34,5 +36,6 @@ struct ViewOptions {
 
 [[nodiscard]] ViewOptions parse_view_options(int argc, const char* const* argv);
 [[nodiscard]] std::string view_usage();
+[[nodiscard]] int effective_msaa_samples(const ViewOptions& options) noexcept;
 
 }  // namespace drone

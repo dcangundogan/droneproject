@@ -10,6 +10,8 @@
 #include "render/live/source.hpp"
 #include "render/sky.hpp"
 #include "render/terrain.hpp"
+#include "render/multisample_target.hpp"
+#include "render/selection_state.hpp"
 #include "render/window.hpp"
 #include "render/assets/manifests.hpp"
 
@@ -69,14 +71,16 @@ bool same_sky_asset(const EnvironmentPack& a, const EnvironmentPack& b) {
 
 }  // namespace
 
-Renderer::Renderer(Window& window, Profiler& profiler,
+Renderer::Renderer(Window& window, Profiler& profiler, SelectionState& selection,
                    const std::filesystem::path& asset_dir, bool realistic,
-                   bool shadows_enabled, std::string_view initial_environment)
-    : window_(window), profiler_(profiler),
+                   bool shadows_enabled, std::string_view initial_environment,
+                   int msaa_samples)
+    : window_(window), profiler_(profiler), selection_(selection),
       shadow_gpu_timer_(profiler, Stage::shadow),
       opaque_gpu_timer_(profiler, Stage::opaque),
       environment_loader_(std::make_unique<EnvironmentLoader>()),
       drones_(std::make_unique<DroneRenderer>(asset_dir)),
+      multisample_target_(std::make_unique<MultisampleTarget>(msaa_samples)),
       realistic_(realistic), shadows_enabled_(shadows_enabled) {
     const auto directories = discover_environment_packs(asset_dir / "environments");
     if (directories.empty()) {
@@ -113,6 +117,18 @@ Renderer::Renderer(Window& window, Profiler& profiler,
 }
 
 Renderer::~Renderer() = default;
+
+int Renderer::msaa_samples() const noexcept {
+    return multisample_target_->samples();
+}
+
+int Renderer::maximum_msaa_samples() const noexcept {
+    return multisample_target_->maximum_samples();
+}
+
+void Renderer::set_msaa_samples(int samples) {
+    multisample_target_->set_samples(samples);
+}
 
 void Renderer::set_source(ReplaySource* source) {
     source_ = source;
@@ -303,6 +319,7 @@ void Renderer::draw(Camera& camera, std::uint64_t frame_index,
         if (source_ != nullptr) frame = source_->current();
         else if (live_source_ != nullptr) frame = live_source_->current();
     }
+    selection_.trim(frame.count);
 
     const int width = window_.width();
     const int height = window_.height();
@@ -320,11 +337,13 @@ void Renderer::draw(Camera& camera, std::uint64_t frame_index,
         if (device.has_value()) {
             static_cast<void>(drones_->pack_device(
                 *device, projection * view, camera.position(), realistic_));
+            drones_->pack_selection_device(*device, selection_);
         } else
 #endif
         {
             static_cast<void>(drones_->pack(
                 frame, projection * view, camera.position(), realistic_));
+            drones_->pack_selection(frame, selection_);
         }
     }
 
@@ -337,6 +356,7 @@ void Renderer::draw(Camera& camera, std::uint64_t frame_index,
     {
         ScopedCpuTimer timer(profiler_, Stage::opaque);
         ScopedGpuTimer gpu_timer(opaque_gpu_timer_);
+        multisample_target_->begin(width, height);
         glViewport(0, 0, width, height);
         glClearColor(environment_.lighting.fog_color[0],
                      environment_.lighting.fog_color[1],
@@ -356,9 +376,11 @@ void Renderer::draw(Camera& camera, std::uint64_t frame_index,
             obstacles_->draw_hitboxes(view, projection);
         }
         drones_->draw_opaque(view, projection, *sky_, animation_time_seconds_,
-                             shadows_enabled_, environment_.sky,
-                             environment_.lighting);
+                              shadows_enabled_, environment_.sky,
+                              environment_.lighting);
+        drones_->draw_selection(view, projection, width, height);
     }
+    multisample_target_->resolve(width, height);
 }
 
 }  // namespace drone::render

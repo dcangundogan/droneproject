@@ -14,6 +14,7 @@
 namespace drone::render {
 
 class Sky;
+class SelectionState;
 
 class DroneRenderer {
 public:
@@ -26,10 +27,13 @@ public:
     [[nodiscard]] PackedDroneCounts pack(
         const FrameView& frame, const glm::mat4& view_projection,
         glm::vec3 camera_position, bool realistic);
+    void pack_selection(const FrameView& frame, const SelectionState& selection);
 #ifdef DRONE_HAS_CUDA
     [[nodiscard]] PackedDroneCounts pack_device(
         DeviceSwarmView state, const glm::mat4& view_projection,
         glm::vec3 camera_position, bool realistic);
+    void pack_selection_device(
+        DeviceSwarmView state, const SelectionState& selection);
 #endif
 
     void draw_shadow(bool enabled);
@@ -38,6 +42,8 @@ public:
                      const Sky& sky, float time_seconds, bool shadows_enabled,
                      const SkyManifest& sky_manifest,
                      const LightingManifest& lighting);
+    void draw_selection(const glm::mat4& view, const glm::mat4& projection,
+                        int viewport_width, int viewport_height);
 
     [[nodiscard]] const PackedDroneCounts& counts() const noexcept;
     [[nodiscard]] unsigned int shadow_texture() const noexcept;
