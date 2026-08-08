@@ -66,6 +66,12 @@ CPMAddPackage(
     GIT_TAG v1.3.0
     DOWNLOAD_ONLY YES
 )
+CPMAddPackage(
+    NAME cgltf
+    GITHUB_REPOSITORY jkuhlmann/cgltf
+    GIT_TAG v1.15
+    DOWNLOAD_ONLY YES
+)
 
 add_subdirectory(third_party/glad)
 add_subdirectory(third_party/imgui_target)
@@ -136,6 +142,7 @@ endif()
 add_library(
     render_core
     src/app/view_options.cpp
+    src/render/assets/gltf.cpp
     src/render/assets/manifests.cpp
     src/render/assets/obstacle_transform.cpp
     src/render/camera.cpp
@@ -147,6 +154,7 @@ target_link_libraries(render_core PUBLIC swarm_core glm::glm)
 target_include_directories(
     render_core
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    PRIVATE "${cgltf_SOURCE_DIR}"
     PRIVATE "${picojson_SOURCE_DIR}"
 )
 target_compile_definitions(
@@ -229,6 +237,7 @@ if(DRONE_BUILD_TESTS)
         tests/test_scenario.cpp
         tests/test_unified_websocket_server.cpp
         tests/test_frame_recorder.cpp
+        tests/test_gltf_merge.cpp
         tests/test_spatial_grid.cpp
         tests/test_simulation_grid.cpp
         tests/test_coords.cpp
