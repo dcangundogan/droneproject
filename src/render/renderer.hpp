@@ -13,6 +13,7 @@ namespace drone::render {
 class Camera;
 class Profiler;
 class ReplaySource;
+class Sky;
 class Terrain;
 class Window;
 
@@ -27,13 +28,14 @@ public:
     // Preallocates instance storage for the source outside the profiled frame
     // loop. A later source with more drones may still grow it in draw().
     void set_source(ReplaySource* source);
-    void draw(Camera& camera, std::uint64_t frame_index);
+    void draw(Camera& camera, std::uint64_t frame_index, float delta_seconds);
 
 private:
     Window& window_;
     Profiler& profiler_;
     GpuTimer opaque_gpu_timer_;
     ReplaySource* source_ = nullptr;
+    std::unique_ptr<Sky> sky_;
     std::unique_ptr<Terrain> terrain_;
     bool realistic_ = true;
     ShaderProgram program_;

@@ -3,6 +3,7 @@
 #include "render/camera.hpp"
 #include "render/profiler.hpp"
 #include "render/replay/source.hpp"
+#include "render/sky.hpp"
 #include "render/terrain.hpp"
 #include "render/window.hpp"
 #include "render/assets/manifests.hpp"
@@ -73,6 +74,7 @@ constexpr std::array<std::uint16_t, 36> cube_indices{
 Renderer::Renderer(Window& window, Profiler& profiler,
                    const std::filesystem::path& asset_dir, bool realistic)
     : window_(window), profiler_(profiler), opaque_gpu_timer_(profiler, Stage::opaque),
+      sky_(std::make_unique<Sky>(asset_dir / "sky/sky.hdr")),
       terrain_([&]() {
           TerrainManifest manifest;
           try {
@@ -129,7 +131,8 @@ void Renderer::set_source(ReplaySource* source) {
     if (source_ != nullptr) instances_.reset(source_->current().count);
 }
 
-void Renderer::draw(Camera& camera, std::uint64_t frame_index) {
+void Renderer::draw(Camera& camera, std::uint64_t frame_index,
+                    float delta_seconds) {
     FrameView frame{};
     {
         ScopedCpuTimer timer(profiler_, Stage::replay);
@@ -163,6 +166,10 @@ void Renderer::draw(Camera& camera, std::uint64_t frame_index) {
         camera.update(frame_index);
         const auto view = camera.view();
         const auto projection = camera.projection();
+        sky_->advance(delta_seconds);
+        if (realistic_) {
+            sky_->draw_background(view, projection);
+        }
         terrain_->draw(view, projection, realistic_);
         if (frame.count != 0 && instances_.count() != 0) {
             program_.use();

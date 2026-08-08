@@ -68,7 +68,7 @@ int main(int argc, char** argv) {
                 drone::render::ScopedCpuTimer timer(profiler, drone::render::Stage::frame);
                 window.poll();
                 if (source != nullptr) source->advance(delta.count());
-                renderer.draw(camera, frame);
+                renderer.draw(camera, frame, static_cast<float>(delta.count()));
                 {
                     drone::render::ScopedCpuTimer ui_timer(
                         profiler, drone::render::Stage::ui);

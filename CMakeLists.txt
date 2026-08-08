@@ -172,6 +172,7 @@ add_library(render_gl
     src/render/hud.cpp
     src/render/instances.cpp
     src/render/renderer.cpp
+    src/render/sky.cpp
     src/render/terrain.cpp
     src/render/window.cpp
 )
