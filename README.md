@@ -29,8 +29,9 @@ the native window.
 
 Dependencies are pinned and fetched through CPM. IXWebSocket is the production
 transport; the native renderer uses GLFW, glad, Dear ImGui, GLM, and stb_image.
-Catch2 and picojson are test-only dependencies. CUDA builds target SM 8.6 and
-8.9 by default.
+Catch2 is test-only. Picojson is private to the renderer's cold-path asset
+manifest parser; the hot protocol decoder remains hand-rolled. CUDA builds
+target SM 8.6 and 8.9 by default.
 
 OpenGL was chosen over Vulkan because the swarm renderer is a small number of
 instanced draws; Vulkan's additional setup and synchronization surface would

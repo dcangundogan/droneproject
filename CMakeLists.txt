@@ -60,6 +60,12 @@ CPMAddPackage(
     GIT_TAG f0569113c93ad095470c54bf34a17b36646bbbb5
     DOWNLOAD_ONLY YES
 )
+CPMAddPackage(
+    NAME picojson
+    GITHUB_REPOSITORY kazuho/picojson
+    GIT_TAG v1.3.0
+    DOWNLOAD_ONLY YES
+)
 
 add_subdirectory(third_party/glad)
 add_subdirectory(third_party/imgui_target)
@@ -127,9 +133,24 @@ endif()
 
 # GL-free half of the renderer. Kept separate so swarm_tests can link it and
 # assert every ported parity value without a window or a GPU.
-add_library(render_core src/app/view_options.cpp src/render/camera.cpp src/render/coords.cpp src/render/replay/source.cpp src/render/profiler.cpp)
+add_library(
+    render_core
+    src/app/view_options.cpp
+    src/render/assets/manifests.cpp
+    src/render/camera.cpp
+    src/render/coords.cpp
+    src/render/replay/source.cpp
+    src/render/profiler.cpp
+)
 target_link_libraries(render_core PUBLIC swarm_core glm::glm)
-target_include_directories(render_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_include_directories(
+    render_core
+    PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    PRIVATE "${picojson_SOURCE_DIR}"
+)
+target_compile_definitions(
+    render_core PRIVATE DRONE_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets"
+)
 drone_enable_warnings(render_core)
 drone_enable_sanitizers(render_core)
 
@@ -189,13 +210,6 @@ if(DRONE_BUILD_TESTS)
         GIT_TAG v3.15.0
         OPTIONS "CATCH_INSTALL_DOCS OFF" "CATCH_INSTALL_EXTRAS OFF"
     )
-    CPMAddPackage(
-        NAME picojson
-        GITHUB_REPOSITORY kazuho/picojson
-        GIT_TAG v1.3.0
-        DOWNLOAD_ONLY YES
-    )
-
     add_executable(
         swarm_tests
         tests/support/golden_trace.cpp
@@ -220,6 +234,7 @@ if(DRONE_BUILD_TESTS)
         tests/test_replay_source.cpp
         tests/test_camera.cpp
         tests/test_profiler.cpp
+        tests/test_manifests.cpp
         tests/test_view_options.cpp
         tests/test_instances.cpp
     )
@@ -234,7 +249,9 @@ if(DRONE_BUILD_TESTS)
     )
     target_compile_definitions(
         swarm_tests
-        PRIVATE DRONE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data"
+        PRIVATE
+            DRONE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data"
+            DRONE_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets"
     )
     target_link_libraries(swarm_tests PRIVATE swarm_core render_core Catch2::Catch2WithMain)
     drone_enable_warnings(swarm_tests)
