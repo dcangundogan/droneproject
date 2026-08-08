@@ -280,6 +280,7 @@ if(DRONE_BUILD_TESTS)
         tests/test_drone_lod.cpp
         tests/test_drone_mesh.cpp
         tests/test_environment_pack.cpp
+        tests/test_environment_editor.cpp
         tests/test_replay_source.cpp
         tests/test_camera.cpp
         tests/test_profiler.cpp
