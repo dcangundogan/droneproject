@@ -136,6 +136,8 @@ drone_enable_sanitizers(render_core)
 add_library(render_gl
     src/render/gl/context.cpp
     src/render/gl/shader.cpp
+    src/render/instances.cpp
+    src/render/renderer.cpp
     src/render/window.cpp
 )
 target_link_libraries(render_gl PUBLIC render_core glad glfw imgui)
@@ -217,6 +219,7 @@ if(DRONE_BUILD_TESTS)
         tests/test_camera.cpp
         tests/test_profiler.cpp
         tests/test_view_options.cpp
+        tests/test_instances.cpp
     )
     if(DRONE_ENABLE_CUDA)
         target_sources(swarm_tests PRIVATE tests/test_cuda_kernels.cpp)

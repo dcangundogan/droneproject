@@ -11,12 +11,12 @@ search is a uniform spatial grid; `--all-pairs` retains the deterministic O(N²)
 reference path. Backend auto-selection uses the measured native crossover of
 1,250 drones on an RTX 4070 Laptop.
 
-A native renderer is now being added as a second application. The first R0
-increment provides the `drone-view` executable, an OpenGL 4.5 window, renderer
-CLI, shader infrastructure, and scripted PNG readback. Replay-driven instanced
-drone drawing and the ImGui HUD are the next R0 increments. The browser viewer
-and its WebSocket server remain supported and can run alongside the native
-window.
+A native renderer is now being added as a second application. Its R0 foundation
+provides the `drone-view` executable, an OpenGL 4.5 window, replay-driven
+instanced drone cubes, z-up camera modes, timing CSV, renderer CLI, shader
+infrastructure, and scripted PNG readback. The ImGui HUD is the next R0
+increment. The browser viewer and its WebSocket server remain supported and can
+run alongside the native window.
 
 ## Requirements
 
@@ -98,8 +98,13 @@ Smoke-test the native renderer foundation and save its final frame:
 ```
 
 Run `drone-view --help` for the replay, camera, profiling, and window flags.
-Replay flags are parsed now and become active when the instanced replay pass
-lands in the next R0 increment.
+For example, render an existing JSONL recording with a deterministic camera and
+write its frame timings:
+
+```powershell
+.\out\build\dev\drone-view.exe --replay state.jsonl `
+  --camera path:orbit --profile out\profile.csv
+```
 
 ## Benchmark and plot
 

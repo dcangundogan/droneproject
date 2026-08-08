@@ -1,0 +1,38 @@
+#pragma once
+
+#include "render/gl/shader.hpp"
+#include "render/instances.hpp"
+
+#include <cstdint>
+
+namespace drone::render {
+
+class Camera;
+class Profiler;
+class ReplaySource;
+class Window;
+
+class Renderer {
+public:
+    Renderer(Window& window, Profiler& profiler);
+    ~Renderer();
+    Renderer(const Renderer&) = delete;
+    Renderer& operator=(const Renderer&) = delete;
+
+    void set_source(ReplaySource* source) noexcept { source_ = source; }
+    void draw(Camera& camera, std::uint64_t frame_index);
+
+private:
+    Window& window_;
+    Profiler& profiler_;
+    ReplaySource* source_ = nullptr;
+    ShaderProgram program_;
+    InstanceBuffer instances_;
+    unsigned int vao_ = 0;
+    unsigned int vertex_buffer_ = 0;
+    unsigned int index_buffer_ = 0;
+    int view_uniform_ = -1;
+    int projection_uniform_ = -1;
+};
+
+}  // namespace drone::render

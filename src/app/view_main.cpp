@@ -1,11 +1,16 @@
 #include "app/view_options.hpp"
+#include "render/camera.hpp"
+#include "render/profiler.hpp"
+#include "render/renderer.hpp"
+#include "render/replay/source.hpp"
 #include "render/window.hpp"
 
-#include <glad/gl.h>
-
+#include <chrono>
 #include <cstdint>
 #include <exception>
+#include <filesystem>
 #include <iostream>
+#include <memory>
 
 int main(int argc, char** argv) {
     try {
@@ -16,19 +21,54 @@ int main(int argc, char** argv) {
         }
 
         drone::render::Window window({options.width, options.height, "Drone Swarm"});
+        std::unique_ptr<drone::render::ReplaySource> source;
+        if (options.replay.has_value()) {
+            source = std::make_unique<drone::render::ReplaySource>(*options.replay);
+            source->set_loop(options.loop);
+        }
+
+        drone::render::Profiler profiler;
+        drone::render::Renderer renderer(window, profiler);
+        renderer.set_source(source.get());
+        drone::render::Camera camera;
+        camera.set_mode(options.camera);
+
         std::uint64_t frame = 0;
+        auto previous = std::chrono::steady_clock::now();
         while (!window.should_close() && (options.frames == 0 || frame < options.frames)) {
-            window.poll();
-            glViewport(0, 0, window.width(), window.height());
-            glClearColor(0.025F, 0.055F, 0.075F, 1.0F);
-            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-            window.swap();
+            const auto now = std::chrono::steady_clock::now();
+            const std::chrono::duration<double> delta = now - previous;
+            previous = now;
+
+            profiler.begin_frame();
+            {
+                drone::render::ScopedCpuTimer timer(profiler, drone::render::Stage::frame);
+                window.poll();
+                if (source != nullptr) source->advance(delta.count());
+                renderer.draw(camera, frame);
+            }
+            {
+                drone::render::ScopedCpuTimer timer(profiler, drone::render::Stage::present);
+                window.swap();
+            }
+            profiler.end_frame();
             ++frame;
         }
 
         if (options.screenshot.has_value() && !window.save_screenshot(*options.screenshot)) {
             throw std::runtime_error("could not write screenshot: " +
                                      options.screenshot->string());
+        }
+        if (options.profile.has_value()) {
+            std::error_code error;
+            if (!options.profile->parent_path().empty()) {
+                std::filesystem::create_directories(options.profile->parent_path(), error);
+                if (error) {
+                    throw std::runtime_error("could not create profile directory: " +
+                                             options.profile->parent_path().string());
+                }
+            }
+            profiler.write_csv(*options.profile);
         }
         return 0;
     } catch (const std::exception& error) {
