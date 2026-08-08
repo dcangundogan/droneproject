@@ -1,0 +1,566 @@
+#include "render/drone_renderer.hpp"
+
+#include "render/assets/manifests.hpp"
+#include "render/drone_mesh.hpp"
+#include "render/gl/shader.hpp"
+#include "render/instances.hpp"
+#include "render/sky.hpp"
+
+#include <glad/gl.h>
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <stdexcept>
+#include <string_view>
+
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
+
+namespace drone::render {
+namespace {
+
+constexpr int shadow_size = 1024;
+
+constexpr std::string_view body_vertex_shader = R"glsl(#version 450 core
+layout(location = 0) in vec3 aPosition;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec4 aBaseColor;
+layout(location = 3) in vec3 iPosition;
+layout(location = 4) in float iYaw;
+layout(location = 5) in vec4 iTint;
+layout(location = 6) in float aMetallic;
+layout(location = 7) in float aRoughness;
+
+uniform mat4 uView;
+uniform mat4 uProjection;
+uniform mat4 uLightViewProjection;
+
+out vec3 vNormal;
+out vec3 vWorldPosition;
+out vec4 vBaseColor;
+out vec4 vTint;
+out vec2 vMaterial;
+out vec4 vLightPosition;
+
+void emitVertex(vec3 localPosition, vec3 localNormal) {
+    float c = cos(iYaw);
+    float s = sin(iYaw);
+    mat3 yaw = mat3(c, s, 0.0, -s, c, 0.0, 0.0, 0.0, 1.0);
+    vec3 world = yaw * localPosition + iPosition;
+    vNormal = normalize(yaw * localNormal);
+    vWorldPosition = world;
+    vBaseColor = aBaseColor;
+    vTint = iTint;
+    vMaterial = vec2(aMetallic, aRoughness);
+    vLightPosition = uLightViewProjection * vec4(world, 1.0);
+    gl_Position = uProjection * uView * vec4(world, 1.0);
+}
+
+void main() { emitVertex(aPosition, aNormal); }
+)glsl";
+
+constexpr std::string_view rotor_vertex_shader = R"glsl(#version 450 core
+layout(location = 0) in vec3 aPosition;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec4 aBaseColor;
+layout(location = 3) in vec3 iPosition;
+layout(location = 4) in float iYaw;
+layout(location = 5) in vec4 iTint;
+layout(location = 6) in float aMetallic;
+layout(location = 7) in float aRoughness;
+layout(location = 8) in vec3 aRotorOffset;
+layout(location = 9) in float aSpinDirection;
+
+uniform mat4 uView;
+uniform mat4 uProjection;
+uniform mat4 uLightViewProjection;
+uniform float uTimeSeconds;
+
+out vec3 vNormal;
+out vec3 vWorldPosition;
+out vec4 vBaseColor;
+out vec4 vTint;
+out vec2 vMaterial;
+out vec4 vLightPosition;
+
+void main() {
+    // Rotors.tsx uses 60 RPM and alternating +/- direction. The source's
+    // local Y axis becomes native Z after gltf_basis(), hence rotate in XY.
+    float angle = uTimeSeconds * 6.28318530718 * aSpinDirection;
+    float rc = cos(angle);
+    float rs = sin(angle);
+    mat3 spin = mat3(rc, rs, 0.0, -rs, rc, 0.0, 0.0, 0.0, 1.0);
+    float c = cos(iYaw);
+    float s = sin(iYaw);
+    mat3 yaw = mat3(c, s, 0.0, -s, c, 0.0, 0.0, 0.0, 1.0);
+    vec3 world = yaw * (spin * aPosition + aRotorOffset) + iPosition;
+    vNormal = normalize(yaw * spin * aNormal);
+    vWorldPosition = world;
+    vBaseColor = aBaseColor;
+    vTint = iTint;
+    vMaterial = vec2(aMetallic, aRoughness);
+    vLightPosition = uLightViewProjection * vec4(world, 1.0);
+    gl_Position = uProjection * uView * vec4(world, 1.0);
+}
+)glsl";
+
+constexpr std::string_view surface_fragment_shader = R"glsl(#version 450 core
+in vec3 vNormal;
+in vec3 vWorldPosition;
+in vec4 vBaseColor;
+in vec4 vTint;
+in vec2 vMaterial;
+in vec4 vLightPosition;
+layout(location = 0) out vec4 outColor;
+
+uniform vec3 uCameraPosition;
+uniform vec3 uIrradiance[9];
+uniform float uEnvironmentIntensity;
+uniform sampler2DShadow uShadowMap;
+uniform bool uShadowsEnabled;
+
+vec3 neutralToneMap(vec3 color) {
+    const float startCompression = 0.76;
+    const float desaturation = 0.15;
+    float x = min(color.r, min(color.g, color.b));
+    float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
+    color -= offset;
+    float peak = max(color.r, max(color.g, color.b));
+    if (peak >= startCompression) {
+        float d = 1.0 - startCompression;
+        float newPeak = 1.0 - d * d / (peak + d - startCompression);
+        color *= newPeak / peak;
+        float g = 1.0 - 1.0 / (desaturation * (peak - newPeak) + 1.0);
+        color = mix(color, vec3(newPeak), g);
+    }
+    return color;
+}
+
+vec3 shIrradiance(vec3 n) {
+    float basis[9] = float[](
+        0.282094792, 0.488602512*n.y, 0.488602512*n.z,
+        0.488602512*n.x, 1.092548431*n.x*n.y,
+        1.092548431*n.y*n.z, 0.315391565*(3.0*n.z*n.z-1.0),
+        1.092548431*n.x*n.z, 0.546274215*(n.x*n.x-n.y*n.y));
+    vec3 result = vec3(0.0);
+    for (int i = 0; i < 9; ++i) result += uIrradiance[i] * basis[i];
+    return max(result, vec3(0.0));
+}
+
+float shadowVisibility(vec3 normal, vec3 sun) {
+    if (!uShadowsEnabled) return 1.0;
+    vec3 projected = vLightPosition.xyz / vLightPosition.w;
+    projected = projected * 0.5 + 0.5;
+    if (projected.z <= 0.0 || projected.z >= 1.0) return 1.0;
+    float bias = max(0.0005 * (1.0 - dot(normal, sun)), 0.0001);
+    return texture(uShadowMap, vec3(projected.xy, projected.z - bias));
+}
+
+void main() {
+    vec3 normal = normalize(vNormal);
+    vec3 sun = normalize(vec3(120.0, 80.0, 200.0));
+    vec3 viewDirection = normalize(uCameraPosition - vWorldPosition);
+    vec3 halfDirection = normalize(sun + viewDirection);
+    float roughness = clamp(vMaterial.y, 0.04, 1.0);
+    float metallic = clamp(vMaterial.x, 0.0, 1.0);
+    float direct = max(dot(normal, sun), 0.0) * shadowVisibility(normal, sun);
+    float specular = pow(max(dot(normal, halfDirection), 0.0),
+                         mix(128.0, 4.0, roughness));
+    vec3 albedo = vBaseColor.rgb * vTint.rgb;
+    vec3 environment = shIrradiance(normal) * uEnvironmentIntensity;
+    vec3 light = albedo * (vec3(0.10 + direct) + environment) +
+                 mix(vec3(0.04), albedo, metallic) * specular;
+    vec3 mapped = neutralToneMap(light);
+    outColor = vec4(pow(max(mapped, vec3(0.0)), vec3(1.0 / 2.2)),
+                    vBaseColor.a);
+}
+)glsl";
+
+constexpr std::string_view shadow_vertex_shader = R"glsl(#version 450 core
+layout(location = 0) in vec3 aPosition;
+layout(location = 3) in vec3 iPosition;
+layout(location = 4) in float iYaw;
+uniform mat4 uLightViewProjection;
+void main() {
+    float c = cos(iYaw);
+    float s = sin(iYaw);
+    mat3 yaw = mat3(c, s, 0.0, -s, c, 0.0, 0.0, 0.0, 1.0);
+    gl_Position = uLightViewProjection * vec4(yaw * aPosition + iPosition, 1.0);
+}
+)glsl";
+
+constexpr std::string_view shadow_fragment_shader = R"glsl(#version 450 core
+void main() {}
+)glsl";
+
+constexpr std::string_view billboard_vertex_shader = R"glsl(#version 450 core
+layout(location = 3) in vec3 iPosition;
+layout(location = 5) in vec4 iTint;
+uniform mat4 uView;
+uniform mat4 uProjection;
+out vec4 vTint;
+void main() {
+    vec4 viewPosition = uView * vec4(iPosition, 1.0);
+    gl_Position = uProjection * viewPosition;
+    gl_PointSize = clamp(220.0 / max(-viewPosition.z, 1.0), 2.0, 8.0);
+    vTint = iTint;
+}
+)glsl";
+
+constexpr std::string_view billboard_fragment_shader = R"glsl(#version 450 core
+in vec4 vTint;
+layout(location = 0) out vec4 outColor;
+void main() {
+    vec2 delta = gl_PointCoord * 2.0 - 1.0;
+    if (dot(delta, delta) > 1.0) discard;
+    outColor = vec4(vTint.rgb * vec3(0.35, 0.42, 0.48), 1.0);
+}
+)glsl";
+
+[[nodiscard]] GLsizei checked_count(std::size_t count, const char* label) {
+    if (count > static_cast<std::size_t>(std::numeric_limits<GLsizei>::max())) {
+        throw std::runtime_error(std::string{label} + " exceeds OpenGL count range");
+    }
+    return static_cast<GLsizei>(count);
+}
+
+void configure_instances(GLuint vao) {
+    glEnableVertexArrayAttrib(vao, 3);
+    glVertexArrayAttribFormat(vao, 3, 3, GL_FLOAT, GL_FALSE,
+                              static_cast<GLuint>(offsetof(Instance, pos)));
+    glVertexArrayAttribBinding(vao, 3, 1);
+    glEnableVertexArrayAttrib(vao, 4);
+    glVertexArrayAttribFormat(vao, 4, 1, GL_FLOAT, GL_FALSE,
+                              static_cast<GLuint>(offsetof(Instance, yaw)));
+    glVertexArrayAttribBinding(vao, 4, 1);
+    glEnableVertexArrayAttrib(vao, 5);
+    glVertexArrayAttribFormat(vao, 5, 4, GL_UNSIGNED_BYTE, GL_TRUE,
+                              static_cast<GLuint>(offsetof(Instance, rgba)));
+    glVertexArrayAttribBinding(vao, 5, 1);
+    glVertexArrayBindingDivisor(vao, 1, 1);
+}
+
+struct GpuMesh {
+    GLuint vao = 0;
+    GLuint vertex_buffer = 0;
+    GLuint index_buffer = 0;
+    GLsizei index_count = 0;
+
+    ~GpuMesh() {
+        if (index_buffer != 0) glDeleteBuffers(1, &index_buffer);
+        if (vertex_buffer != 0) glDeleteBuffers(1, &vertex_buffer);
+        if (vao != 0) glDeleteVertexArrays(1, &vao);
+    }
+    GpuMesh() = default;
+    GpuMesh(const GpuMesh&) = delete;
+    GpuMesh& operator=(const GpuMesh&) = delete;
+
+    void create(const DroneBodyMesh& mesh) {
+        index_count = checked_count(mesh.indices.size(), "drone index count");
+        glCreateVertexArrays(1, &vao);
+        glCreateBuffers(1, &vertex_buffer);
+        glCreateBuffers(1, &index_buffer);
+        glNamedBufferStorage(vertex_buffer,
+            static_cast<GLsizeiptr>(mesh.vertices.size() * sizeof(DroneSurfaceVertex)),
+            mesh.vertices.data(), 0);
+        glNamedBufferStorage(index_buffer,
+            static_cast<GLsizeiptr>(mesh.indices.size() * sizeof(std::uint32_t)),
+            mesh.indices.data(), 0);
+        glVertexArrayVertexBuffer(vao, 0, vertex_buffer, 0, sizeof(DroneSurfaceVertex));
+        glEnableVertexArrayAttrib(vao, 0);
+        glVertexArrayAttribFormat(vao, 0, 3, GL_FLOAT, GL_FALSE,
+            static_cast<GLuint>(offsetof(DroneSurfaceVertex, position)));
+        glVertexArrayAttribBinding(vao, 0, 0);
+        glEnableVertexArrayAttrib(vao, 1);
+        glVertexArrayAttribFormat(vao, 1, 3, GL_FLOAT, GL_FALSE,
+            static_cast<GLuint>(offsetof(DroneSurfaceVertex, normal)));
+        glVertexArrayAttribBinding(vao, 1, 0);
+        glEnableVertexArrayAttrib(vao, 2);
+        glVertexArrayAttribFormat(vao, 2, 4, GL_FLOAT, GL_FALSE,
+            static_cast<GLuint>(offsetof(DroneSurfaceVertex, base_color)));
+        glVertexArrayAttribBinding(vao, 2, 0);
+        glEnableVertexArrayAttrib(vao, 6);
+        glVertexArrayAttribFormat(vao, 6, 1, GL_FLOAT, GL_FALSE,
+            static_cast<GLuint>(offsetof(DroneSurfaceVertex, metallic)));
+        glVertexArrayAttribBinding(vao, 6, 0);
+        glEnableVertexArrayAttrib(vao, 7);
+        glVertexArrayAttribFormat(vao, 7, 1, GL_FLOAT, GL_FALSE,
+            static_cast<GLuint>(offsetof(DroneSurfaceVertex, roughness)));
+        glVertexArrayAttribBinding(vao, 7, 0);
+        glVertexArrayElementBuffer(vao, index_buffer);
+        configure_instances(vao);
+    }
+};
+
+struct GpuRotorMesh : GpuMesh {
+    void create_rotors(const DroneRotorMesh& mesh) {
+        index_count = checked_count(mesh.indices.size(), "rotor index count");
+        glCreateVertexArrays(1, &vao);
+        glCreateBuffers(1, &vertex_buffer);
+        glCreateBuffers(1, &index_buffer);
+        glNamedBufferStorage(vertex_buffer,
+            static_cast<GLsizeiptr>(mesh.vertices.size() * sizeof(DroneRotorVertex)),
+            mesh.vertices.data(), 0);
+        glNamedBufferStorage(index_buffer,
+            static_cast<GLsizeiptr>(mesh.indices.size() * sizeof(std::uint32_t)),
+            mesh.indices.data(), 0);
+        glVertexArrayVertexBuffer(vao, 0, vertex_buffer, 0, sizeof(DroneRotorVertex));
+        glEnableVertexArrayAttrib(vao, 0);
+        glVertexArrayAttribFormat(vao, 0, 3, GL_FLOAT, GL_FALSE,
+            static_cast<GLuint>(offsetof(DroneRotorVertex, surface) +
+                                offsetof(DroneSurfaceVertex, position)));
+        glVertexArrayAttribBinding(vao, 0, 0);
+        glEnableVertexArrayAttrib(vao, 1);
+        glVertexArrayAttribFormat(vao, 1, 3, GL_FLOAT, GL_FALSE,
+            static_cast<GLuint>(offsetof(DroneRotorVertex, surface) +
+                                offsetof(DroneSurfaceVertex, normal)));
+        glVertexArrayAttribBinding(vao, 1, 0);
+        glEnableVertexArrayAttrib(vao, 2);
+        glVertexArrayAttribFormat(vao, 2, 4, GL_FLOAT, GL_FALSE,
+            static_cast<GLuint>(offsetof(DroneRotorVertex, surface) +
+                                offsetof(DroneSurfaceVertex, base_color)));
+        glVertexArrayAttribBinding(vao, 2, 0);
+        glEnableVertexArrayAttrib(vao, 6);
+        glVertexArrayAttribFormat(vao, 6, 1, GL_FLOAT, GL_FALSE,
+            static_cast<GLuint>(offsetof(DroneRotorVertex, surface) +
+                                offsetof(DroneSurfaceVertex, metallic)));
+        glVertexArrayAttribBinding(vao, 6, 0);
+        glEnableVertexArrayAttrib(vao, 7);
+        glVertexArrayAttribFormat(vao, 7, 1, GL_FLOAT, GL_FALSE,
+            static_cast<GLuint>(offsetof(DroneRotorVertex, surface) +
+                                offsetof(DroneSurfaceVertex, roughness)));
+        glVertexArrayAttribBinding(vao, 7, 0);
+        glEnableVertexArrayAttrib(vao, 8);
+        glVertexArrayAttribFormat(vao, 8, 3, GL_FLOAT, GL_FALSE,
+            static_cast<GLuint>(offsetof(DroneRotorVertex, local_offset)));
+        glVertexArrayAttribBinding(vao, 8, 0);
+        glEnableVertexArrayAttrib(vao, 9);
+        glVertexArrayAttribFormat(vao, 9, 1, GL_FLOAT, GL_FALSE,
+            static_cast<GLuint>(offsetof(DroneRotorVertex, spin_direction)));
+        glVertexArrayAttribBinding(vao, 9, 0);
+        glVertexArrayElementBuffer(vao, index_buffer);
+        configure_instances(vao);
+    }
+};
+
+void bind_instances(GLuint vao, const InstanceBuffer& instances) {
+    glVertexArrayVertexBuffer(
+        vao, 1, instances.buffer(),
+        static_cast<GLintptr>(instances.slot_offset_bytes()), sizeof(Instance));
+}
+
+void draw_mesh(const GpuMesh& mesh, const InstanceBuffer& instances) {
+    if (instances.count() == 0 || mesh.index_count == 0) return;
+    bind_instances(mesh.vao, instances);
+    glBindVertexArray(mesh.vao);
+    glDrawElementsInstanced(
+        GL_TRIANGLES, mesh.index_count, GL_UNSIGNED_INT, nullptr,
+        checked_count(instances.count(), "drone instance count"));
+}
+
+}  // namespace
+
+struct DroneRenderer::Impl {
+    DronePacker packer;
+    InstanceBuffer l0_instances;
+    InstanceBuffer l1_instances;
+    InstanceBuffer l2_instances;
+    PackedDroneCounts packed;
+    GpuMesh l0_mesh;
+    GpuMesh l1_mesh;
+    GpuRotorMesh rotor_mesh;
+    ShaderProgram body_program{body_vertex_shader, surface_fragment_shader};
+    ShaderProgram rotor_program{rotor_vertex_shader, surface_fragment_shader};
+    ShaderProgram shadow_program{shadow_vertex_shader, shadow_fragment_shader};
+    ShaderProgram billboard_program{billboard_vertex_shader, billboard_fragment_shader};
+    GLuint billboard_vao = 0;
+    GLuint shadow_texture = 0;
+    GLuint shadow_framebuffer = 0;
+    glm::mat4 light_view_projection{1.0F};
+
+    explicit Impl(const std::filesystem::path& asset_dir) {
+        const DroneManifest manifest = parse_drone_manifest(
+            read_text_file(asset_dir / "drones/manifest.json"));
+        const auto model_entry = manifest.models.find(manifest.active);
+        if (model_entry == manifest.models.end()) {
+            throw std::runtime_error("active drone model is absent from manifest");
+        }
+        const DroneModelEntry& entry = model_entry->second;
+        const auto rotor_names = parse_rotor_indices(
+            read_text_file(asset_dir / "drones" / entry.rotor_indices));
+        const LoadedModel model = load_model(
+            asset_dir / "drones" / entry.gltf, rotor_names, {});
+        const DroneBodyMesh l0 = build_drone_body(model, entry.scale);
+        const DroneBodyMesh l1 = build_drone_body(model, entry.scale, 4);
+        const DroneRotorMesh rotors = build_drone_rotors(model, entry.scale);
+        if (l0.indices.empty() || l1.indices.empty() || rotors.indices.empty()) {
+            throw std::runtime_error("active drone model has incomplete R2 geometry");
+        }
+        l0_mesh.create(l0);
+        l1_mesh.create(l1);
+        rotor_mesh.create_rotors(rotors);
+
+        glCreateVertexArrays(1, &billboard_vao);
+        configure_instances(billboard_vao);
+
+        glCreateTextures(GL_TEXTURE_2D, 1, &shadow_texture);
+        glTextureStorage2D(shadow_texture, 1, GL_DEPTH_COMPONENT24,
+                           shadow_size, shadow_size);
+        glTextureParameteri(shadow_texture, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTextureParameteri(shadow_texture, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTextureParameteri(shadow_texture, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+        glTextureParameteri(shadow_texture, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+        glTextureParameteri(shadow_texture, GL_TEXTURE_COMPARE_MODE,
+                            GL_COMPARE_REF_TO_TEXTURE);
+        glTextureParameteri(shadow_texture, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+        constexpr float border[] = {1.0F, 1.0F, 1.0F, 1.0F};
+        glTextureParameterfv(shadow_texture, GL_TEXTURE_BORDER_COLOR, border);
+        glCreateFramebuffers(1, &shadow_framebuffer);
+        glNamedFramebufferTexture(
+            shadow_framebuffer, GL_DEPTH_ATTACHMENT, shadow_texture, 0);
+        glNamedFramebufferDrawBuffer(shadow_framebuffer, GL_NONE);
+        glNamedFramebufferReadBuffer(shadow_framebuffer, GL_NONE);
+        if (glCheckNamedFramebufferStatus(shadow_framebuffer, GL_FRAMEBUFFER) !=
+            GL_FRAMEBUFFER_COMPLETE) {
+            throw std::runtime_error("could not create R2 shadow framebuffer");
+        }
+
+        // SceneRoot.tsx parity: sun (120,80,200), one 1024 near cascade,
+        // orthographic +/-120, near 1, far 500.
+        const glm::mat4 light_view = glm::lookAt(
+            glm::vec3{120.0F, 80.0F, 200.0F}, glm::vec3{0.0F},
+            glm::vec3{0.0F, 0.0F, 1.0F});
+        light_view_projection = glm::ortho(
+            -120.0F, 120.0F, -120.0F, 120.0F, 1.0F, 500.0F) * light_view;
+    }
+
+    ~Impl() {
+        if (shadow_framebuffer != 0) glDeleteFramebuffers(1, &shadow_framebuffer);
+        if (shadow_texture != 0) glDeleteTextures(1, &shadow_texture);
+        if (billboard_vao != 0) glDeleteVertexArrays(1, &billboard_vao);
+    }
+
+    void set_capacity(std::size_t capacity) {
+        packer.reset(capacity);
+        l0_instances.reset(capacity);
+        l1_instances.reset(capacity);
+        l2_instances.reset(capacity);
+    }
+
+    PackedDroneCounts pack_frame(
+        const FrameView& frame, const glm::mat4& view_projection,
+        glm::vec3 camera_position, bool realistic) {
+        set_capacity(frame.count);
+        auto l0 = l0_instances.begin_write();
+        auto l1 = l1_instances.begin_write();
+        auto l2 = l2_instances.begin_write();
+        packed = packer.pack(
+            frame, view_projection, camera_position, realistic, l0, l1, l2);
+        l0_instances.end_write(packed.l0);
+        l1_instances.end_write(packed.l1);
+        l2_instances.end_write(packed.l2);
+        return packed;
+    }
+
+    void shadow(bool enabled) {
+        if (!enabled || (packed.l0 == 0 && packed.l1 == 0)) return;
+        glBindFramebuffer(GL_FRAMEBUFFER, shadow_framebuffer);
+        glViewport(0, 0, shadow_size, shadow_size);
+        glClear(GL_DEPTH_BUFFER_BIT);
+        glEnable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset(2.0F, 4.0F);
+        shadow_program.use();
+        glUniformMatrix4fv(shadow_program.uniform("uLightViewProjection"),
+                           1, GL_FALSE, glm::value_ptr(light_view_projection));
+        // Near L0 bodies cast with L1 geometry; rotors are intentionally absent.
+        draw_mesh(l1_mesh, l0_instances);
+        draw_mesh(l1_mesh, l1_instances);
+        glDisable(GL_POLYGON_OFFSET_FILL);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
+
+    void set_surface_uniforms(
+        ShaderProgram& program, const glm::mat4& view,
+        const glm::mat4& projection, const Sky& sky,
+        bool shadows_enabled) const {
+        glUniformMatrix4fv(program.uniform("uView"), 1, GL_FALSE,
+                           glm::value_ptr(view));
+        glUniformMatrix4fv(program.uniform("uProjection"), 1, GL_FALSE,
+                           glm::value_ptr(projection));
+        glUniformMatrix4fv(program.uniform("uLightViewProjection"), 1, GL_FALSE,
+                           glm::value_ptr(light_view_projection));
+        const glm::mat4 inverse_view = glm::inverse(view);
+        const glm::vec3 camera_position = glm::vec3{inverse_view[3]};
+        glUniform3fv(program.uniform("uCameraPosition"), 1,
+                     glm::value_ptr(camera_position));
+        glUniform3fv(program.uniform("uIrradiance[0]"), 9,
+                     glm::value_ptr(sky.irradiance()[0]));
+        glUniform1f(program.uniform("uEnvironmentIntensity"), sky.intensity());
+        glUniform1i(program.uniform("uShadowMap"), 7);
+        glUniform1i(program.uniform("uShadowsEnabled"), shadows_enabled ? 1 : 0);
+        glBindTextureUnit(7, shadow_texture);
+    }
+
+    void opaque(
+        const glm::mat4& view, const glm::mat4& projection,
+        const Sky& sky, float time_seconds, bool shadows_enabled) {
+        body_program.use();
+        set_surface_uniforms(body_program, view, projection, sky, shadows_enabled);
+        draw_mesh(l0_mesh, l0_instances);
+        draw_mesh(l1_mesh, l1_instances);
+
+        if (l0_instances.count() != 0) {
+            rotor_program.use();
+            set_surface_uniforms(rotor_program, view, projection, sky, shadows_enabled);
+            glUniform1f(rotor_program.uniform("uTimeSeconds"), time_seconds);
+            draw_mesh(rotor_mesh, l0_instances);
+        }
+
+        if (l2_instances.count() != 0) {
+            billboard_program.use();
+            glUniformMatrix4fv(billboard_program.uniform("uView"), 1, GL_FALSE,
+                               glm::value_ptr(view));
+            glUniformMatrix4fv(billboard_program.uniform("uProjection"), 1, GL_FALSE,
+                               glm::value_ptr(projection));
+            bind_instances(billboard_vao, l2_instances);
+            glBindVertexArray(billboard_vao);
+            glEnable(GL_PROGRAM_POINT_SIZE);
+            glDrawArraysInstanced(
+                GL_POINTS, 0, 1,
+                checked_count(l2_instances.count(), "billboard instance count"));
+        }
+
+        l0_instances.mark_draw_complete();
+        l1_instances.mark_draw_complete();
+        l2_instances.mark_draw_complete();
+    }
+};
+
+DroneRenderer::DroneRenderer(const std::filesystem::path& asset_dir)
+    : impl_(std::make_unique<Impl>(asset_dir)) {}
+DroneRenderer::~DroneRenderer() = default;
+void DroneRenderer::reset(std::size_t capacity) { impl_->set_capacity(capacity); }
+PackedDroneCounts DroneRenderer::pack(
+    const FrameView& frame, const glm::mat4& view_projection,
+    glm::vec3 camera_position, bool realistic) {
+    return impl_->pack_frame(frame, view_projection, camera_position, realistic);
+}
+void DroneRenderer::draw_shadow(bool enabled) { impl_->shadow(enabled); }
+void DroneRenderer::draw_opaque(
+    const glm::mat4& view, const glm::mat4& projection,
+    const Sky& sky, float time_seconds, bool shadows_enabled) {
+    impl_->opaque(view, projection, sky, time_seconds, shadows_enabled);
+}
+const PackedDroneCounts& DroneRenderer::counts() const noexcept {
+    return impl_->packed;
+}
+unsigned int DroneRenderer::shadow_texture() const noexcept {
+    return impl_->shadow_texture;
+}
+const glm::mat4& DroneRenderer::light_view_projection() const noexcept {
+    return impl_->light_view_projection;
+}
+
+}  // namespace drone::render

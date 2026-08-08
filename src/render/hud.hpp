@@ -9,6 +9,7 @@ namespace drone::render {
 
 class Profiler;
 class ReplaySource;
+class Renderer;
 class Window;
 
 class Hud {
@@ -21,7 +22,8 @@ public:
     // `source` may be null. A non-empty error is rendered prominently while
     // leaving the empty scene and controls responsive.
     void draw(const Profiler& profiler, ReplaySource* source,
-              std::string_view error, std::uint64_t frame_index);
+              Renderer& renderer, std::string_view error,
+              std::uint64_t frame_index);
 
 private:
     GpuTimer ui_gpu_timer_;

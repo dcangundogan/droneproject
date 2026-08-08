@@ -32,10 +32,10 @@ render::CameraMode parse_camera(std::string_view value) {
         "--camera must be orbit, path:orbit, or fixed:viewer-default");
 }
 
-bool parse_vsync(std::string_view value) {
+bool parse_on_off(std::string_view value, std::string_view option) {
     if (value == "on") return true;
     if (value == "off") return false;
-    throw std::invalid_argument("--vsync must be on or off");
+    throw std::invalid_argument(std::string(option) + " must be on or off");
 }
 
 }  // namespace
@@ -52,6 +52,8 @@ ViewOptions parse_view_options(int argc, const char* const* argv) {
             options.realistic = true;
         } else if (arg == "--debug") {
             options.realistic = false;
+        } else if (arg == "--shadows") {
+            options.shadows = parse_on_off(require_value(i, argc, argv), arg);
         } else if (arg == "--replay") {
             options.replay = std::filesystem::path(require_value(i, argc, argv));
         } else if (arg == "--camera") {
@@ -69,7 +71,7 @@ ViewOptions parse_view_options(int argc, const char* const* argv) {
             options.height = parse_integer<int>(require_value(i, argc, argv), arg);
             if (options.height <= 0) throw std::invalid_argument("--height must be positive");
         } else if (arg == "--vsync") {
-            options.vsync = parse_vsync(require_value(i, argc, argv));
+            options.vsync = parse_on_off(require_value(i, argc, argv), arg);
         } else {
             throw std::invalid_argument("unknown option: " + std::string(arg));
         }
@@ -88,7 +90,8 @@ std::string view_usage() {
         "  --screenshot PATH         Save the final frame as PNG\n"
         "  --width N --height N      Window dimensions (default 1600x900)\n"
         "  --vsync on|off            Enable or disable VSync (default on)\n"
-        "  --realistic | --debug     Select initial visual mode\n";
+        "  --realistic | --debug     Select initial visual mode\n"
+        "  --shadows on|off          Enable R2 near-cascade shadows (default on)\n";
 }
 
 }  // namespace drone

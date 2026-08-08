@@ -19,7 +19,9 @@ public:
     Terrain& operator=(const Terrain&) = delete;
 
     void draw(const glm::mat4& view, const glm::mat4& projection,
-              bool realistic) const;
+              bool realistic, unsigned int shadow_texture,
+              const glm::mat4& light_view_projection,
+              bool shadows_enabled) const;
     [[nodiscard]] bool using_fallback() const noexcept;
 
 private:

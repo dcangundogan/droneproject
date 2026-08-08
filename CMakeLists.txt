@@ -148,6 +148,8 @@ add_library(
     src/render/assets/obstacle_transform.cpp
     src/render/camera.cpp
     src/render/coords.cpp
+    src/render/drone_lod.cpp
+    src/render/drone_mesh.cpp
     src/render/replay/source.cpp
     src/render/profiler.cpp
 )
@@ -166,6 +168,7 @@ drone_enable_warnings(render_core)
 drone_enable_sanitizers(render_core)
 
 add_library(render_gl
+    src/render/drone_renderer.cpp
     src/render/gl/context.cpp
     src/render/gl/gpu_timer.cpp
     src/render/gl/shader.cpp
@@ -250,6 +253,8 @@ if(DRONE_BUILD_TESTS)
         tests/test_spatial_grid.cpp
         tests/test_simulation_grid.cpp
         tests/test_coords.cpp
+        tests/test_drone_lod.cpp
+        tests/test_drone_mesh.cpp
         tests/test_replay_source.cpp
         tests/test_camera.cpp
         tests/test_profiler.cpp

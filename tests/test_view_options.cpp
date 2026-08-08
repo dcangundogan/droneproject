@@ -42,6 +42,13 @@ TEST_CASE("view options accept both VSync modes", "[r0][cli]") {
     REQUIRE_FALSE(drone::parse_view_options(3, off_argv).vsync);
 }
 
+TEST_CASE("R2 shadow mode is configurable", "[r2][cli]") {
+    const char* off_argv[] = {"drone-view", "--shadows", "off"};
+    REQUIRE_FALSE(drone::parse_view_options(3, off_argv).shadows);
+    const char* default_argv[] = {"drone-view"};
+    REQUIRE(drone::parse_view_options(1, default_argv).shadows);
+}
+
 TEST_CASE("view options reject bad values", "[r0][cli]") {
     const char* bad_camera[] = {"drone-view", "--camera", "spiral"};
     REQUIRE_THROWS_AS(drone::parse_view_options(3, bad_camera), std::invalid_argument);

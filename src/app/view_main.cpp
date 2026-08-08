@@ -51,7 +51,7 @@ int main(int argc, char** argv) {
         drone::render::Profiler profiler(profile_window);
         drone::render::Renderer renderer(
             window, profiler, std::filesystem::path(DRONE_ASSET_DIR),
-            options.realistic);
+            options.realistic, options.shadows);
         renderer.set_source(source.get());
         drone::render::Hud hud(window, profiler);
         drone::render::Camera camera;
@@ -73,7 +73,7 @@ int main(int argc, char** argv) {
                 {
                     drone::render::ScopedCpuTimer ui_timer(
                         profiler, drone::render::Stage::ui);
-                    hud.draw(profiler, source.get(), replay_error, frame);
+                    hud.draw(profiler, source.get(), renderer, replay_error, frame);
                 }
             }
             {

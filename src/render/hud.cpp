@@ -2,6 +2,7 @@
 
 #include "render/profiler.hpp"
 #include "render/replay/source.hpp"
+#include "render/renderer.hpp"
 #include "render/window.hpp"
 
 #include <imgui.h>
@@ -99,6 +100,29 @@ void draw_replay_controls(ReplaySource* source) {
     ImGui::End();
 }
 
+void draw_render_settings(Renderer& renderer) {
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    const ImVec2 position{
+        viewport->WorkPos.x + viewport->WorkSize.x - 10.0F,
+        viewport->WorkPos.y + 10.0F};
+    ImGui::SetNextWindowPos(position, ImGuiCond_Always, ImVec2(1.0F, 0.0F));
+    ImGui::SetNextWindowBgAlpha(0.88F);
+    constexpr ImGuiWindowFlags flags =
+        ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse |
+        ImGuiWindowFlags_NoSavedSettings;
+    if (ImGui::Begin("Render Settings", nullptr, flags)) {
+        bool realistic = renderer.realistic();
+        if (ImGui::Checkbox("Realistic materials", &realistic)) {
+            renderer.set_realistic(realistic);
+        }
+        bool shadows = renderer.shadows_enabled();
+        if (ImGui::Checkbox("Near-cascade shadows", &shadows)) {
+            renderer.set_shadows_enabled(shadows);
+        }
+    }
+    ImGui::End();
+}
+
 }  // namespace
 
 Hud::Hud(Window& window, Profiler& profiler)
@@ -135,7 +159,8 @@ Hud::~Hud() {
 }
 
 void Hud::draw(const Profiler& profiler, ReplaySource* source,
-               std::string_view error, std::uint64_t frame_index) {
+               Renderer& renderer, std::string_view error,
+               std::uint64_t frame_index) {
     ScopedGpuTimer gpu_timer(ui_gpu_timer_);
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplGlfw_NewFrame();
@@ -186,6 +211,7 @@ void Hud::draw(const Profiler& profiler, ReplaySource* source,
     ImGui::End();
 
     draw_replay_controls(source);
+    draw_render_settings(renderer);
 
     ImGui::Render();
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());

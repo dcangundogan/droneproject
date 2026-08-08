@@ -1,0 +1,41 @@
+#pragma once
+
+#include "render/drone_lod.hpp"
+
+#include <cstddef>
+#include <filesystem>
+#include <memory>
+
+#include <glm/mat4x4.hpp>
+#include <glm/vec3.hpp>
+
+namespace drone::render {
+
+class Sky;
+
+class DroneRenderer {
+public:
+    explicit DroneRenderer(const std::filesystem::path& asset_dir);
+    ~DroneRenderer();
+    DroneRenderer(const DroneRenderer&) = delete;
+    DroneRenderer& operator=(const DroneRenderer&) = delete;
+
+    void reset(std::size_t capacity);
+    [[nodiscard]] PackedDroneCounts pack(
+        const FrameView& frame, const glm::mat4& view_projection,
+        glm::vec3 camera_position, bool realistic);
+
+    void draw_shadow(bool enabled);
+    void draw_opaque(const glm::mat4& view, const glm::mat4& projection,
+                     const Sky& sky, float time_seconds, bool shadows_enabled);
+
+    [[nodiscard]] const PackedDroneCounts& counts() const noexcept;
+    [[nodiscard]] unsigned int shadow_texture() const noexcept;
+    [[nodiscard]] const glm::mat4& light_view_projection() const noexcept;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+}  // namespace drone::render

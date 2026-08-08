@@ -20,6 +20,7 @@ struct ViewOptions {
     int height = 900;
     bool vsync = true;
     bool realistic = true;
+    bool shadows = true;
     bool show_help = false;
 };
 

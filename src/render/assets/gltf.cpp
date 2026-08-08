@@ -206,6 +206,8 @@ void set_material(MaterialGroup& group, const cgltf_material* material) {
     group.base_color = {
         pbr.base_color_factor[0], pbr.base_color_factor[1],
         pbr.base_color_factor[2], pbr.base_color_factor[3]};
+    group.metallic = pbr.metallic_factor;
+    group.roughness = pbr.roughness_factor;
     const cgltf_texture* texture = pbr.base_color_texture.texture;
     if (texture != nullptr && texture->image != nullptr &&
         texture->image->uri != nullptr) {

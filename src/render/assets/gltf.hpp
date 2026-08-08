@@ -23,6 +23,8 @@ struct MaterialGroup {
     std::vector<MeshVertex> vertices;
     std::vector<std::uint32_t> indices;
     glm::vec4 base_color{1.0F};
+    float metallic = 1.0F;
+    float roughness = 1.0F;
     std::string base_color_texture;
     bool double_sided = false;
 };

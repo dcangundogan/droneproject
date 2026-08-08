@@ -30,23 +30,30 @@ uniform mat4 uView;
 uniform mat4 uProjection;
 uniform sampler2D uHeightmap;
 uniform float uMaxHeight;
+uniform mat4 uLightViewProjection;
 
 out vec2 vUv;
+out vec4 vLightPosition;
 
 void main() {
     float z = texture(uHeightmap, aUv).r * uMaxHeight;
-    gl_Position = uProjection * uView * vec4(aPosition, z, 1.0);
+    vec4 world = vec4(aPosition, z, 1.0);
+    gl_Position = uProjection * uView * world;
+    vLightPosition = uLightViewProjection * world;
     vUv = aUv;
 }
 )glsl";
 
 constexpr std::string_view terrain_fragment_shader = R"glsl(#version 450 core
 in vec2 vUv;
+in vec4 vLightPosition;
 layout(location = 0) out vec4 outColor;
 
 uniform sampler2D uAlbedo;
 uniform sampler2D uNormalMap;
 uniform float uAlbedoRepeat;
+uniform sampler2DShadow uShadowMap;
+uniform bool uShadowsEnabled;
 
 vec3 neutralToneMap(vec3 color) {
     const float startCompression = 0.76;
@@ -71,7 +78,17 @@ void main() {
     // SceneRoot.tsx: realistic sun (120, 80, 200), intensity 1.0,
     // plus white ambient intensity 0.10.
     vec3 sun = normalize(vec3(120.0, 80.0, 200.0));
-    float light = 0.10 + max(dot(normal, sun), 0.0);
+    float visibility = 1.0;
+    if (uShadowsEnabled) {
+        vec3 projected = vLightPosition.xyz / vLightPosition.w;
+        projected = projected * 0.5 + 0.5;
+        if (projected.z > 0.0 && projected.z < 1.0) {
+            float bias = max(0.0005 * (1.0 - dot(normal, sun)), 0.0001);
+            visibility = texture(
+                uShadowMap, vec3(projected.xy, projected.z - bias));
+        }
+    }
+    float light = 0.10 + max(dot(normal, sun), 0.0) * visibility;
     vec3 mapped = neutralToneMap(albedo * light);
     outColor = vec4(pow(max(mapped, vec3(0.0)), vec3(1.0 / 2.2)), 1.0);
 }
@@ -393,7 +410,9 @@ Terrain::Terrain(const std::filesystem::path& asset_dir,
 Terrain::~Terrain() = default;
 
 void Terrain::draw(const glm::mat4& view, const glm::mat4& projection,
-                   bool realistic) const {
+                   bool realistic, unsigned int shadow_texture,
+                   const glm::mat4& light_view_projection,
+                   bool shadows_enabled) const {
     if (!realistic || impl_->fallback) {
         impl_->draw_fallback(view, projection);
         return;
@@ -408,15 +427,22 @@ void Terrain::draw(const glm::mat4& view, const glm::mat4& projection,
                        glm::value_ptr(view));
     glUniformMatrix4fv(impl_->terrain_program.uniform("uProjection"), 1, GL_FALSE,
                        glm::value_ptr(projection));
+    glUniformMatrix4fv(
+        impl_->terrain_program.uniform("uLightViewProjection"), 1, GL_FALSE,
+        glm::value_ptr(light_view_projection));
     glUniform1f(impl_->terrain_program.uniform("uMaxHeight"), impl_->max_height);
     glUniform1f(impl_->terrain_program.uniform("uAlbedoRepeat"),
                 impl_->albedo_repeat);
     glUniform1i(impl_->terrain_program.uniform("uHeightmap"), 0);
     glUniform1i(impl_->terrain_program.uniform("uAlbedo"), 1);
     glUniform1i(impl_->terrain_program.uniform("uNormalMap"), 2);
+    glUniform1i(impl_->terrain_program.uniform("uShadowMap"), 7);
+    glUniform1i(impl_->terrain_program.uniform("uShadowsEnabled"),
+                shadows_enabled ? 1 : 0);
     glBindTextureUnit(0, impl_->height_texture);
     glBindTextureUnit(1, impl_->albedo_texture);
     glBindTextureUnit(2, impl_->normal_texture);
+    glBindTextureUnit(7, shadow_texture);
     glBindVertexArray(impl_->terrain.vao);
     glDrawElements(GL_TRIANGLES, impl_->terrain.count, GL_UNSIGNED_INT, nullptr);
 }

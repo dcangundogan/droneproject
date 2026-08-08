@@ -1,8 +1,6 @@
 #pragma once
 
-#include "render/gl/shader.hpp"
 #include "render/gl/gpu_timer.hpp"
-#include "render/instances.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -11,6 +9,7 @@
 namespace drone::render {
 
 class Camera;
+class DroneRenderer;
 class ObstacleRenderer;
 class Profiler;
 class ReplaySource;
@@ -21,7 +20,8 @@ class Window;
 class Renderer {
 public:
     Renderer(Window& window, Profiler& profiler,
-             const std::filesystem::path& asset_dir, bool realistic);
+             const std::filesystem::path& asset_dir, bool realistic,
+             bool shadows_enabled = true);
     ~Renderer();
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
@@ -30,23 +30,24 @@ public:
     // loop. A later source with more drones may still grow it in draw().
     void set_source(ReplaySource* source);
     void draw(Camera& camera, std::uint64_t frame_index, float delta_seconds);
+    [[nodiscard]] bool realistic() const noexcept { return realistic_; }
+    void set_realistic(bool value) noexcept { realistic_ = value; }
+    [[nodiscard]] bool shadows_enabled() const noexcept { return shadows_enabled_; }
+    void set_shadows_enabled(bool value) noexcept { shadows_enabled_ = value; }
 
 private:
     Window& window_;
     Profiler& profiler_;
+    GpuTimer shadow_gpu_timer_;
     GpuTimer opaque_gpu_timer_;
     ReplaySource* source_ = nullptr;
     std::unique_ptr<Sky> sky_;
     std::unique_ptr<Terrain> terrain_;
     std::unique_ptr<ObstacleRenderer> obstacles_;
+    std::unique_ptr<DroneRenderer> drones_;
     bool realistic_ = true;
-    ShaderProgram program_;
-    InstanceBuffer instances_;
-    unsigned int vao_ = 0;
-    unsigned int vertex_buffer_ = 0;
-    unsigned int index_buffer_ = 0;
-    int view_uniform_ = -1;
-    int projection_uniform_ = -1;
+    bool shadows_enabled_ = true;
+    float animation_time_seconds_ = 0.0F;
 };
 
 }  // namespace drone::render
