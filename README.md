@@ -11,9 +11,10 @@ search is a uniform spatial grid; `--all-pairs` retains the deterministic O(N²)
 reference path. Backend auto-selection uses the measured native crossover of
 1,250 drones on an RTX 4070 Laptop.
 
-The native renderer is complete through R6. `drone-view` provides replay and
+The native renderer is complete through R7. `drone-view` provides replay and
 in-process live-engine sources, real drone and world assets, three compacted
-LODs, shadows, CUDA–OpenGL zero-copy instance packing, z-up camera modes,
+LODs, mipmapped anisotropic terrain, PCF shadows, runtime MSAA,
+CUDA–OpenGL zero-copy instance and selection-marker packing, z-up camera modes,
 shared selection/follow panels, interactive orbit/pan/zoom controls, profiling,
 scripted PNG readback, a DPI-aware ImGui HUD,
 asynchronously swappable environment packs, and a live environment editor. The
@@ -23,7 +24,7 @@ and a 50-operation undo/redo history. Edits use the simulation's normal obstacle
 update path, so drones react immediately. The browser viewer reads the same pack
 tree and can run alongside the native window.
 
-Simulation port phases 0–7 and native-renderer phases R0–R6 are complete.
+Simulation port phases 0–7 and native-renderer phases R0–R7 are complete.
 
 ## Requirements
 
@@ -261,6 +262,22 @@ modes, responsive DPI-aware layouts, framebuffer-scaled picking coordinates,
 real OpenGL startup at the target resolutions, and the 2,000-drone frame-p99
 limit against the captured pre-R6 profile.
 
+Run the R7 rendering-quality gate with:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File .\scripts\r7_acceptance.ps1 `
+  -BuildDir .\out\build\windows-cuda\Release
+```
+
+R7 verifies off/2x/4x/8x MSAA and front-buffer PNG readback, terrain mip and
+anisotropic-filtering policy, 3x3 PCF shadows, stable far-drone billboards, and
+the independent CPU/CUDA instanced selection ring. Interactive mode defaults to
+2x MSAA; scripted runs default off so R0–R6 evidence remains comparable. The
+gate records five interleaved 600-frame trials per AA level under
+`out/r7-acceptance`, preserves each level's best profile in `docs/evidence`,
+reports the no-AA control, and applies the 10% R6 frame-p99 limit.
+
 ## Benchmark and plot
 
 The CUDA preset builds the native benchmark. It reports median and p99 control
@@ -307,6 +324,6 @@ recording comparison utility are development/provenance tools only.
 - `benchmark`: plotting-only post-processing
 - `scripts`: golden-trace provenance and recording comparison tools
 
-Simulation port phases 0–7 and native-renderer phases R0–R6 are complete.
+Simulation port phases 0–7 and native-renderer phases R0–R7 are complete.
 Detailed parity results, benchmark measurements, known source-behavior
 conflicts, and acceptance evidence are preserved in `docs/cpp-port-notes.md`.
