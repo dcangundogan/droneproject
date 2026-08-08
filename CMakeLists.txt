@@ -171,6 +171,7 @@ add_library(render_gl
     src/render/gl/shader.cpp
     src/render/hud.cpp
     src/render/instances.cpp
+    src/render/obstacle_renderer.cpp
     src/render/renderer.cpp
     src/render/sky.cpp
     src/render/terrain.cpp

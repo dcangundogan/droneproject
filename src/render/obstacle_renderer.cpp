@@ -1,0 +1,643 @@
+#include "render/obstacle_renderer.hpp"
+
+#include "render/assets/gltf.hpp"
+#include "render/assets/manifests.hpp"
+#include "render/assets/obstacle_transform.hpp"
+#include "render/gl/shader.hpp"
+#include "render/sky.hpp"
+
+#include <glad/gl.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <map>
+#include <memory>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include <glm/gtc/type_ptr.hpp>
+
+namespace drone::render {
+namespace {
+
+struct GpuInstance {
+    std::array<float, 3> position{};
+    float yaw = 0.0F;
+    std::array<float, 3> scale{{1.0F, 1.0F, 1.0F}};
+};
+
+static_assert(sizeof(GpuInstance) == 7 * sizeof(float));
+
+constexpr std::string_view model_vertex_shader = R"glsl(#version 450 core
+layout(location = 0) in vec3 aPosition;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec2 aUv;
+layout(location = 3) in vec3 iPosition;
+layout(location = 4) in float iYaw;
+layout(location = 5) in vec3 iScale;
+
+uniform mat4 uView;
+uniform mat4 uProjection;
+
+out vec3 vNormal;
+out vec2 vUv;
+
+void main() {
+    float c = cos(iYaw);
+    float s = sin(iYaw);
+    mat3 yaw = mat3(c, s, 0.0, -s, c, 0.0, 0.0, 0.0, 1.0);
+    vec3 world = yaw * (aPosition * iScale) + iPosition;
+    vec3 inverseScale = 1.0 / max(abs(iScale), vec3(1e-8));
+    vNormal = normalize(yaw * (aNormal * inverseScale));
+    vUv = aUv;
+    gl_Position = uProjection * uView * vec4(world, 1.0);
+}
+)glsl";
+
+constexpr std::string_view model_fragment_shader = R"glsl(#version 450 core
+in vec3 vNormal;
+in vec2 vUv;
+layout(location = 0) out vec4 outColor;
+
+uniform vec4 uBaseColor;
+uniform vec3 uIrradiance[9];
+uniform float uEnvironmentIntensity;
+
+vec3 neutralToneMap(vec3 color) {
+    const float startCompression = 0.76;
+    const float desaturation = 0.15;
+    float x = min(color.r, min(color.g, color.b));
+    float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
+    color -= offset;
+    float peak = max(color.r, max(color.g, color.b));
+    if (peak >= startCompression) {
+        float d = 1.0 - startCompression;
+        float newPeak = 1.0 - d * d / (peak + d - startCompression);
+        color *= newPeak / peak;
+        float g = 1.0 - 1.0 / (desaturation * (peak - newPeak) + 1.0);
+        color = mix(color, vec3(newPeak), g);
+    }
+    return color;
+}
+
+vec3 shIrradiance(vec3 n) {
+    float basis[9] = float[](
+        0.282094792,
+        0.488602512 * n.y,
+        0.488602512 * n.z,
+        0.488602512 * n.x,
+        1.092548431 * n.x * n.y,
+        1.092548431 * n.y * n.z,
+        0.315391565 * (3.0 * n.z * n.z - 1.0),
+        1.092548431 * n.x * n.z,
+        0.546274215 * (n.x * n.x - n.y * n.y));
+    vec3 result = vec3(0.0);
+    for (int i = 0; i < 9; ++i) result += uIrradiance[i] * basis[i];
+    return max(result, vec3(0.0));
+}
+
+void main() {
+    vec3 normal = normalize(vNormal);
+    vec3 sun = normalize(vec3(120.0, 80.0, 200.0));
+    float direct = max(dot(normal, sun), 0.0);
+    vec3 environment = shIrradiance(normal) * uEnvironmentIntensity;
+    vec3 light = vec3(0.10 + direct) + environment;
+    vec3 mapped = neutralToneMap(uBaseColor.rgb * light);
+    outColor = vec4(pow(max(mapped, vec3(0.0)), vec3(1.0 / 2.2)),
+                    uBaseColor.a);
+}
+)glsl";
+
+constexpr std::string_view fallback_vertex_shader = R"glsl(#version 450 core
+layout(location = 0) in vec3 aPosition;
+layout(location = 3) in vec3 iPosition;
+layout(location = 4) in float iYaw;
+layout(location = 5) in vec3 iScale;
+uniform mat4 uView;
+uniform mat4 uProjection;
+void main() {
+    float c = cos(iYaw);
+    float s = sin(iYaw);
+    mat3 yaw = mat3(c, s, 0.0, -s, c, 0.0, 0.0, 0.0, 1.0);
+    vec3 world = yaw * (aPosition * iScale) + iPosition;
+    gl_Position = uProjection * uView * vec4(world, 1.0);
+}
+)glsl";
+
+constexpr std::string_view fallback_fragment_shader = R"glsl(#version 450 core
+uniform vec3 uColor;
+layout(location = 0) out vec4 outColor;
+void main() { outColor = vec4(uColor, 1.0); }
+)glsl";
+
+[[nodiscard]] GLsizei checked_count(std::size_t count, const char* label) {
+    if (count > static_cast<std::size_t>(std::numeric_limits<GLsizei>::max())) {
+        throw std::runtime_error(std::string(label) + " exceeds OpenGL count range");
+    }
+    return static_cast<GLsizei>(count);
+}
+
+void configure_instance_attributes(GLuint vao, GLuint buffer) {
+    glVertexArrayVertexBuffer(vao, 1, buffer, 0, sizeof(GpuInstance));
+    glEnableVertexArrayAttrib(vao, 3);
+    glVertexArrayAttribFormat(
+        vao, 3, 3, GL_FLOAT, GL_FALSE,
+        static_cast<GLuint>(offsetof(GpuInstance, position)));
+    glVertexArrayAttribBinding(vao, 3, 1);
+    glEnableVertexArrayAttrib(vao, 4);
+    glVertexArrayAttribFormat(
+        vao, 4, 1, GL_FLOAT, GL_FALSE,
+        static_cast<GLuint>(offsetof(GpuInstance, yaw)));
+    glVertexArrayAttribBinding(vao, 4, 1);
+    glEnableVertexArrayAttrib(vao, 5);
+    glVertexArrayAttribFormat(
+        vao, 5, 3, GL_FLOAT, GL_FALSE,
+        static_cast<GLuint>(offsetof(GpuInstance, scale)));
+    glVertexArrayAttribBinding(vao, 5, 1);
+    glVertexArrayBindingDivisor(vao, 1, 1);
+}
+
+[[nodiscard]] GpuInstance make_instance(const ObstaclePlacement& placement) {
+    return {{placement.position.x, placement.position.y, placement.position.z},
+            placement.yaw_radians,
+            {placement.scale.x, placement.scale.y, placement.scale.z}};
+}
+
+[[nodiscard]] GpuInstance make_fallback_instance(const Obstacle& obstacle) {
+    GpuInstance instance;
+    instance.position = {
+        obstacle.center.x, obstacle.center.y, obstacle.center.z};
+    switch (obstacle.type) {
+        case ObstacleType::box:
+            instance.scale = {
+                obstacle.extents.x * 2.0F,
+                obstacle.extents.y * 2.0F,
+                obstacle.extents.z * 2.0F};
+            break;
+        case ObstacleType::cylinder:
+            instance.scale = {
+                obstacle.radius * 2.0F,
+                obstacle.radius * 2.0F,
+                obstacle.half_height * 2.0F};
+            break;
+        case ObstacleType::sphere:
+            instance.scale = {
+                obstacle.radius * 2.0F,
+                obstacle.radius * 2.0F,
+                obstacle.radius * 2.0F};
+            break;
+    }
+    return instance;
+}
+
+struct MaterialGpu {
+    GLuint vao = 0;
+    GLuint vertex_buffer = 0;
+    GLuint index_buffer = 0;
+    GLuint instance_buffer = 0;
+    GLsizei index_count = 0;
+    GLsizei instance_count = 0;
+    glm::vec4 base_color{1.0F};
+    std::vector<GpuInstance> pending;
+
+    explicit MaterialGpu(const MaterialGroup& group)
+        : index_count(checked_count(group.indices.size(), "obstacle index count")),
+          base_color(group.base_color) {
+        glCreateVertexArrays(1, &vao);
+        glCreateBuffers(1, &vertex_buffer);
+        glCreateBuffers(1, &index_buffer);
+        glCreateBuffers(1, &instance_buffer);
+        glNamedBufferStorage(
+            vertex_buffer,
+            static_cast<GLsizeiptr>(group.vertices.size() * sizeof(MeshVertex)),
+            group.vertices.data(), 0);
+        glNamedBufferStorage(
+            index_buffer,
+            static_cast<GLsizeiptr>(group.indices.size() * sizeof(std::uint32_t)),
+            group.indices.data(), 0);
+        glNamedBufferData(instance_buffer, sizeof(GpuInstance), nullptr,
+                          GL_DYNAMIC_DRAW);
+        glVertexArrayVertexBuffer(vao, 0, vertex_buffer, 0, sizeof(MeshVertex));
+        glEnableVertexArrayAttrib(vao, 0);
+        glVertexArrayAttribFormat(
+            vao, 0, 3, GL_FLOAT, GL_FALSE,
+            static_cast<GLuint>(offsetof(MeshVertex, position)));
+        glVertexArrayAttribBinding(vao, 0, 0);
+        glEnableVertexArrayAttrib(vao, 1);
+        glVertexArrayAttribFormat(
+            vao, 1, 3, GL_FLOAT, GL_FALSE,
+            static_cast<GLuint>(offsetof(MeshVertex, normal)));
+        glVertexArrayAttribBinding(vao, 1, 0);
+        glEnableVertexArrayAttrib(vao, 2);
+        glVertexArrayAttribFormat(
+            vao, 2, 2, GL_FLOAT, GL_FALSE,
+            static_cast<GLuint>(offsetof(MeshVertex, uv)));
+        glVertexArrayAttribBinding(vao, 2, 0);
+        glVertexArrayElementBuffer(vao, index_buffer);
+        configure_instance_attributes(vao, instance_buffer);
+    }
+
+    ~MaterialGpu() {
+        if (instance_buffer != 0) glDeleteBuffers(1, &instance_buffer);
+        if (index_buffer != 0) glDeleteBuffers(1, &index_buffer);
+        if (vertex_buffer != 0) glDeleteBuffers(1, &vertex_buffer);
+        if (vao != 0) glDeleteVertexArrays(1, &vao);
+    }
+
+    MaterialGpu(const MaterialGpu&) = delete;
+    MaterialGpu& operator=(const MaterialGpu&) = delete;
+
+    void upload() {
+        instance_count = checked_count(pending.size(), "obstacle instance count");
+        const std::size_t bytes = std::max<std::size_t>(
+            sizeof(GpuInstance), pending.size() * sizeof(GpuInstance));
+        glNamedBufferData(instance_buffer, static_cast<GLsizeiptr>(bytes),
+                          pending.empty() ? nullptr : pending.data(), GL_DYNAMIC_DRAW);
+    }
+};
+
+struct VariantGpu {
+    std::vector<std::unique_ptr<MaterialGpu>> materials;
+    [[nodiscard]] bool usable() const noexcept { return !materials.empty(); }
+};
+
+struct SubtypeGpu {
+    ObstacleSubtypeEntry manifest;
+    std::vector<VariantGpu> variants;
+};
+
+[[nodiscard]] std::pair<std::vector<float>, std::vector<std::uint32_t>>
+box_lines() {
+    std::vector<float> vertices{
+        -0.5F, -0.5F, -0.5F,  0.5F, -0.5F, -0.5F,
+         0.5F,  0.5F, -0.5F, -0.5F,  0.5F, -0.5F,
+        -0.5F, -0.5F,  0.5F,  0.5F, -0.5F,  0.5F,
+         0.5F,  0.5F,  0.5F, -0.5F,  0.5F,  0.5F,
+    };
+    std::vector<std::uint32_t> indices{
+        0,1, 1,2, 2,3, 3,0, 4,5, 5,6, 6,7, 7,4,
+        0,4, 1,5, 2,6, 3,7};
+    return {std::move(vertices), std::move(indices)};
+}
+
+[[nodiscard]] std::pair<std::vector<float>, std::vector<std::uint32_t>>
+cylinder_lines() {
+    constexpr int segments = 24;
+    std::vector<float> vertices;
+    std::vector<std::uint32_t> indices;
+    vertices.reserve(segments * 2 * 3);
+    indices.reserve(segments * 6);
+    for (int ring = 0; ring < 2; ++ring) {
+        const float z = ring == 0 ? -0.5F : 0.5F;
+        for (int index = 0; index < segments; ++index) {
+            const float angle = 2.0F * 3.14159265359F *
+                static_cast<float>(index) / static_cast<float>(segments);
+            vertices.insert(vertices.end(),
+                            {0.5F * std::cos(angle), 0.5F * std::sin(angle), z});
+        }
+    }
+    for (int index = 0; index < segments; ++index) {
+        const auto next = static_cast<std::uint32_t>((index + 1) % segments);
+        const auto current = static_cast<std::uint32_t>(index);
+        indices.insert(indices.end(), {
+            current, next,
+            current + segments, next + segments,
+            current, current + segments});
+    }
+    return {std::move(vertices), std::move(indices)};
+}
+
+[[nodiscard]] std::pair<std::vector<float>, std::vector<std::uint32_t>>
+sphere_lines() {
+    constexpr int segments = 32;
+    std::vector<float> vertices;
+    std::vector<std::uint32_t> indices;
+    vertices.reserve(3 * segments * 3);
+    indices.reserve(3 * segments * 2);
+    for (int circle = 0; circle < 3; ++circle) {
+        const std::uint32_t base = static_cast<std::uint32_t>(vertices.size() / 3);
+        for (int index = 0; index < segments; ++index) {
+            const float angle = 2.0F * 3.14159265359F *
+                static_cast<float>(index) / static_cast<float>(segments);
+            const float a = 0.5F * std::cos(angle);
+            const float b = 0.5F * std::sin(angle);
+            if (circle == 0) vertices.insert(vertices.end(), {a, b, 0.0F});
+            if (circle == 1) vertices.insert(vertices.end(), {a, 0.0F, b});
+            if (circle == 2) vertices.insert(vertices.end(), {0.0F, a, b});
+        }
+        for (int index = 0; index < segments; ++index) {
+            indices.push_back(base + static_cast<std::uint32_t>(index));
+            indices.push_back(base + static_cast<std::uint32_t>((index + 1) % segments));
+        }
+    }
+    return {std::move(vertices), std::move(indices)};
+}
+
+struct PrimitiveGpu {
+    GLuint vao = 0;
+    GLuint vertex_buffer = 0;
+    GLuint index_buffer = 0;
+    GLuint realistic_buffer = 0;
+    GLuint debug_buffer = 0;
+    GLsizei index_count = 0;
+    GLsizei realistic_count = 0;
+    GLsizei debug_count = 0;
+    std::vector<GpuInstance> realistic;
+    std::vector<GpuInstance> debug;
+    glm::vec3 color{};
+
+    PrimitiveGpu(std::pair<std::vector<float>, std::vector<std::uint32_t>> geometry,
+                 glm::vec3 color_in)
+        : index_count(checked_count(geometry.second.size(), "fallback index count")),
+          color(color_in) {
+        glCreateVertexArrays(1, &vao);
+        glCreateBuffers(1, &vertex_buffer);
+        glCreateBuffers(1, &index_buffer);
+        glCreateBuffers(1, &realistic_buffer);
+        glCreateBuffers(1, &debug_buffer);
+        glNamedBufferStorage(
+            vertex_buffer,
+            static_cast<GLsizeiptr>(geometry.first.size() * sizeof(float)),
+            geometry.first.data(), 0);
+        glNamedBufferStorage(
+            index_buffer,
+            static_cast<GLsizeiptr>(geometry.second.size() * sizeof(std::uint32_t)),
+            geometry.second.data(), 0);
+        glNamedBufferData(realistic_buffer, sizeof(GpuInstance), nullptr, GL_DYNAMIC_DRAW);
+        glNamedBufferData(debug_buffer, sizeof(GpuInstance), nullptr, GL_DYNAMIC_DRAW);
+        glVertexArrayVertexBuffer(vao, 0, vertex_buffer, 0, 3 * sizeof(float));
+        glEnableVertexArrayAttrib(vao, 0);
+        glVertexArrayAttribFormat(vao, 0, 3, GL_FLOAT, GL_FALSE, 0);
+        glVertexArrayAttribBinding(vao, 0, 0);
+        glVertexArrayElementBuffer(vao, index_buffer);
+        configure_instance_attributes(vao, realistic_buffer);
+    }
+
+    ~PrimitiveGpu() {
+        if (debug_buffer != 0) glDeleteBuffers(1, &debug_buffer);
+        if (realistic_buffer != 0) glDeleteBuffers(1, &realistic_buffer);
+        if (index_buffer != 0) glDeleteBuffers(1, &index_buffer);
+        if (vertex_buffer != 0) glDeleteBuffers(1, &vertex_buffer);
+        if (vao != 0) glDeleteVertexArrays(1, &vao);
+    }
+
+    PrimitiveGpu(const PrimitiveGpu&) = delete;
+    PrimitiveGpu& operator=(const PrimitiveGpu&) = delete;
+
+    void upload() {
+        realistic_count = checked_count(realistic.size(), "fallback instance count");
+        debug_count = checked_count(debug.size(), "debug instance count");
+        const auto upload_one = [](GLuint buffer, const std::vector<GpuInstance>& values) {
+            const std::size_t bytes = std::max<std::size_t>(
+                sizeof(GpuInstance), values.size() * sizeof(GpuInstance));
+            glNamedBufferData(buffer, static_cast<GLsizeiptr>(bytes),
+                              values.empty() ? nullptr : values.data(), GL_DYNAMIC_DRAW);
+        };
+        upload_one(realistic_buffer, realistic);
+        upload_one(debug_buffer, debug);
+    }
+};
+
+[[nodiscard]] std::size_t type_index(ObstacleType type) noexcept {
+    switch (type) {
+        case ObstacleType::sphere: return 0;
+        case ObstacleType::cylinder: return 1;
+        case ObstacleType::box: return 2;
+    }
+    return 0;
+}
+
+}  // namespace
+
+struct ObstacleRenderer::Impl {
+    ShaderProgram model_program{model_vertex_shader, model_fragment_shader};
+    ShaderProgram fallback_program{fallback_vertex_shader, fallback_fragment_shader};
+    std::map<std::string, SubtypeGpu> subtypes;
+    std::array<std::unique_ptr<PrimitiveGpu>, 3> primitives;
+    std::vector<std::string> warning_list;
+    std::set<std::string> warned_unknown;
+    std::size_t fallback_obstacles = 0;
+
+    explicit Impl(const std::filesystem::path& asset_dir)
+        : primitives{
+              std::make_unique<PrimitiveGpu>(sphere_lines(), glm::vec3{1.0F, 0.55F, 0.2F}),
+              std::make_unique<PrimitiveGpu>(cylinder_lines(), glm::vec3{0.3F, 0.75F, 1.0F}),
+              std::make_unique<PrimitiveGpu>(box_lines(), glm::vec3{1.0F, 0.85F, 0.2F})} {
+        ObstacleManifest manifest;
+        try {
+            manifest = parse_obstacle_manifest(
+                read_text_file(asset_dir / "obstacles/manifest.json"));
+        } catch (const std::exception& error) {
+            warning_list.emplace_back(
+                "could not load obstacle manifest: " + std::string{error.what()});
+            return;
+        }
+
+        for (const auto& [name, entry] : manifest.subtypes) {
+            SubtypeGpu subtype;
+            subtype.manifest = entry;
+            subtype.variants.resize(static_cast<std::size_t>(entry.variants));
+            for (int variant = 0; variant < entry.variants; ++variant) {
+                const auto path = resolve_variant_path(
+                    asset_dir / "obstacles" / entry.folder,
+                    variant, entry.variants, entry.extension);
+                if (!path.has_value()) {
+                    warning_list.emplace_back(
+                        name + " variant " + std::to_string(variant) +
+                        ": model file not found");
+                    continue;
+                }
+                try {
+                    LoadedModel model = load_model(
+                        *path, {}, blocked_materials_for(name));
+                    for (std::string& warning : model.warnings) {
+                        warning_list.emplace_back(
+                            name + " variant " + std::to_string(variant) +
+                            ": " + std::move(warning));
+                    }
+                    for (const MaterialGroup& group : model.body) {
+                        if (!group.vertices.empty() && !group.indices.empty()) {
+                            subtype.variants[static_cast<std::size_t>(variant)]
+                                .materials.push_back(
+                                    std::make_unique<MaterialGpu>(group));
+                        }
+                    }
+                    if (!subtype.variants[static_cast<std::size_t>(variant)].usable()) {
+                        warning_list.emplace_back(
+                            name + " variant " + std::to_string(variant) +
+                            ": no usable body meshes");
+                    }
+                } catch (const std::exception& error) {
+                    // obstacleLoader.ts:114-118: isolate failure to this exact
+                    // variant so a broken sibling cannot drop the subtype.
+                    warning_list.emplace_back(
+                        name + " variant " + std::to_string(variant) +
+                        ": " + error.what());
+                }
+            }
+            subtypes.emplace(name, std::move(subtype));
+        }
+    }
+
+    void add_fallback(const Obstacle& obstacle, bool realistic) {
+        PrimitiveGpu& primitive = *primitives[type_index(obstacle.type)];
+        const GpuInstance instance = make_fallback_instance(obstacle);
+        primitive.debug.push_back(instance);
+        if (realistic) {
+            primitive.realistic.push_back(instance);
+            ++fallback_obstacles;
+        }
+    }
+
+    void set(const std::vector<Obstacle>& obstacles) {
+        fallback_obstacles = 0;
+        for (auto& [name, subtype] : subtypes) {
+            static_cast<void>(name);
+            for (VariantGpu& variant : subtype.variants) {
+                for (auto& material : variant.materials) material->pending.clear();
+            }
+        }
+        for (auto& primitive : primitives) {
+            primitive->realistic.clear();
+            primitive->debug.clear();
+        }
+
+        std::map<std::string, std::size_t> subtype_indices;
+        for (const Obstacle& obstacle : obstacles) {
+            const auto subtype_match = subtypes.find(obstacle.subtype);
+            if (subtype_match == subtypes.end()) {
+                add_fallback(obstacle, true);
+                if (warned_unknown.insert(obstacle.subtype).second) {
+                    warning_list.emplace_back(
+                        "unknown obstacle subtype '" + obstacle.subtype +
+                        "'; using primitive hitbox");
+                }
+                continue;
+            }
+
+            SubtypeGpu& subtype = subtype_match->second;
+            const std::size_t subtype_index = subtype_indices[obstacle.subtype]++;
+            const int variant_index = resolve_variant(
+                obstacle, subtype.manifest.variants, subtype_index);
+            if (variant_index < 0 ||
+                static_cast<std::size_t>(variant_index) >= subtype.variants.size() ||
+                !subtype.variants[static_cast<std::size_t>(variant_index)].usable()) {
+                add_fallback(obstacle, true);
+                continue;
+            }
+
+            // Every obstacle also enters the debug-only primitive set.
+            add_fallback(obstacle, false);
+            const std::size_t override_index =
+                static_cast<std::size_t>(variant_index);
+            const VariantOverride override_ = override_index <
+                    subtype.manifest.variant_overrides.size()
+                ? subtype.manifest.variant_overrides[override_index]
+                : VariantOverride{};
+            const GpuInstance instance = make_instance(place_obstacle(
+                obstacle, subtype.manifest.scale, subtype.manifest.sizing, override_));
+            for (auto& material :
+                 subtype.variants[override_index].materials) {
+                material->pending.push_back(instance);
+            }
+        }
+
+        for (auto& [name, subtype] : subtypes) {
+            static_cast<void>(name);
+            for (VariantGpu& variant : subtype.variants) {
+                for (auto& material : variant.materials) material->upload();
+            }
+        }
+        for (auto& primitive : primitives) primitive->upload();
+    }
+
+    void draw_models(const glm::mat4& view, const glm::mat4& projection,
+                     const Sky& sky) const {
+        model_program.use();
+        glUniformMatrix4fv(model_program.uniform("uView"), 1, GL_FALSE,
+                           glm::value_ptr(view));
+        glUniformMatrix4fv(model_program.uniform("uProjection"), 1, GL_FALSE,
+                           glm::value_ptr(projection));
+        glUniform3fv(model_program.uniform("uIrradiance[0]"), 9,
+                     glm::value_ptr(sky.irradiance()[0]));
+        glUniform1f(model_program.uniform("uEnvironmentIntensity"), sky.intensity());
+        for (const auto& [name, subtype] : subtypes) {
+            static_cast<void>(name);
+            for (const VariantGpu& variant : subtype.variants) {
+                for (const auto& material : variant.materials) {
+                    if (material->instance_count == 0) continue;
+                    glUniform4fv(model_program.uniform("uBaseColor"), 1,
+                                 glm::value_ptr(material->base_color));
+                    glBindVertexArray(material->vao);
+                    glDrawElementsInstanced(
+                        GL_TRIANGLES, material->index_count, GL_UNSIGNED_INT,
+                        nullptr, material->instance_count);
+                }
+            }
+        }
+    }
+
+    void draw_fallbacks(const glm::mat4& view, const glm::mat4& projection,
+                        bool debug) const {
+        fallback_program.use();
+        glUniformMatrix4fv(fallback_program.uniform("uView"), 1, GL_FALSE,
+                           glm::value_ptr(view));
+        glUniformMatrix4fv(fallback_program.uniform("uProjection"), 1, GL_FALSE,
+                           glm::value_ptr(projection));
+        glLineWidth(1.5F);
+        for (const auto& primitive : primitives) {
+            const GLsizei count = debug
+                ? primitive->debug_count : primitive->realistic_count;
+            if (count == 0) continue;
+            glUniform3fv(fallback_program.uniform("uColor"), 1,
+                         glm::value_ptr(primitive->color));
+            glVertexArrayVertexBuffer(
+                primitive->vao, 1,
+                debug ? primitive->debug_buffer : primitive->realistic_buffer,
+                0, sizeof(GpuInstance));
+            glBindVertexArray(primitive->vao);
+            glDrawElementsInstanced(
+                GL_LINES, primitive->index_count, GL_UNSIGNED_INT, nullptr, count);
+        }
+        glLineWidth(1.0F);
+    }
+};
+
+ObstacleRenderer::ObstacleRenderer(const std::filesystem::path& asset_dir)
+    : impl_(std::make_unique<Impl>(asset_dir)) {}
+
+ObstacleRenderer::~ObstacleRenderer() = default;
+
+void ObstacleRenderer::set_obstacles(const std::vector<Obstacle>& obstacles) {
+    impl_->set(obstacles);
+}
+
+void ObstacleRenderer::draw(
+    const glm::mat4& view, const glm::mat4& projection,
+    const Sky& sky, bool realistic) const {
+    if (realistic) {
+        impl_->draw_models(view, projection, sky);
+        impl_->draw_fallbacks(view, projection, false);
+    } else {
+        // Obstacles.tsx:65-72 forces primitive hitboxes for every obstacle.
+        impl_->draw_fallbacks(view, projection, true);
+    }
+}
+
+std::size_t ObstacleRenderer::fallback_count() const noexcept {
+    return impl_->fallback_obstacles;
+}
+
+const std::vector<std::string>& ObstacleRenderer::warnings() const noexcept {
+    return impl_->warning_list;
+}
+
+}  // namespace drone::render

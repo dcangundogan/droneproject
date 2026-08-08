@@ -11,6 +11,7 @@
 namespace drone::render {
 
 class Camera;
+class ObstacleRenderer;
 class Profiler;
 class ReplaySource;
 class Sky;
@@ -37,6 +38,7 @@ private:
     ReplaySource* source_ = nullptr;
     std::unique_ptr<Sky> sky_;
     std::unique_ptr<Terrain> terrain_;
+    std::unique_ptr<ObstacleRenderer> obstacles_;
     bool realistic_ = true;
     ShaderProgram program_;
     InstanceBuffer instances_;

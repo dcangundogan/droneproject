@@ -2,6 +2,7 @@
 
 #include "render/camera.hpp"
 #include "render/profiler.hpp"
+#include "render/obstacle_renderer.hpp"
 #include "render/replay/source.hpp"
 #include "render/sky.hpp"
 #include "render/terrain.hpp"
@@ -86,6 +87,7 @@ Renderer::Renderer(Window& window, Profiler& profiler,
           }
           return std::make_unique<Terrain>(asset_dir / "terrain", manifest);
       }()),
+      obstacles_(std::make_unique<ObstacleRenderer>(asset_dir)),
       realistic_(realistic), program_(vertex_shader, fragment_shader) {
     glCreateVertexArrays(1, &vao_);
     glCreateBuffers(1, &vertex_buffer_);
@@ -128,7 +130,12 @@ Renderer::~Renderer() {
 
 void Renderer::set_source(ReplaySource* source) {
     source_ = source;
-    if (source_ != nullptr) instances_.reset(source_->current().count);
+    if (source_ != nullptr) {
+        instances_.reset(source_->current().count);
+        obstacles_->set_obstacles(source_->obstacles());
+    } else {
+        obstacles_->set_obstacles({});
+    }
 }
 
 void Renderer::draw(Camera& camera, std::uint64_t frame_index,
@@ -171,6 +178,7 @@ void Renderer::draw(Camera& camera, std::uint64_t frame_index,
             sky_->draw_background(view, projection);
         }
         terrain_->draw(view, projection, realistic_);
+        obstacles_->draw(view, projection, *sky_, realistic_);
         if (frame.count != 0 && instances_.count() != 0) {
             program_.use();
             glUniformMatrix4fv(view_uniform_, 1, GL_FALSE, glm::value_ptr(view));
