@@ -143,6 +143,7 @@ add_library(
     render_core
     src/app/view_options.cpp
     src/render/assets/gltf.cpp
+    src/render/assets/heightmap.cpp
     src/render/assets/manifests.cpp
     src/render/assets/obstacle_transform.cpp
     src/render/camera.cpp
@@ -156,6 +157,7 @@ target_include_directories(
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src"
     PRIVATE "${cgltf_SOURCE_DIR}"
     PRIVATE "${picojson_SOURCE_DIR}"
+    PRIVATE "${stb_SOURCE_DIR}"
 )
 target_compile_definitions(
     render_core PRIVATE DRONE_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets"
@@ -238,6 +240,7 @@ if(DRONE_BUILD_TESTS)
         tests/test_unified_websocket_server.cpp
         tests/test_frame_recorder.cpp
         tests/test_gltf_merge.cpp
+        tests/test_heightmap.cpp
         tests/test_spatial_grid.cpp
         tests/test_simulation_grid.cpp
         tests/test_coords.cpp
