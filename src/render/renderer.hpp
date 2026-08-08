@@ -5,17 +5,21 @@
 #include "render/instances.hpp"
 
 #include <cstdint>
+#include <filesystem>
+#include <memory>
 
 namespace drone::render {
 
 class Camera;
 class Profiler;
 class ReplaySource;
+class Terrain;
 class Window;
 
 class Renderer {
 public:
-    Renderer(Window& window, Profiler& profiler);
+    Renderer(Window& window, Profiler& profiler,
+             const std::filesystem::path& asset_dir, bool realistic);
     ~Renderer();
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
@@ -30,6 +34,8 @@ private:
     Profiler& profiler_;
     GpuTimer opaque_gpu_timer_;
     ReplaySource* source_ = nullptr;
+    std::unique_ptr<Terrain> terrain_;
+    bool realistic_ = true;
     ShaderProgram program_;
     InstanceBuffer instances_;
     unsigned int vao_ = 0;

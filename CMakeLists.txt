@@ -172,6 +172,7 @@ add_library(render_gl
     src/render/hud.cpp
     src/render/instances.cpp
     src/render/renderer.cpp
+    src/render/terrain.cpp
     src/render/window.cpp
 )
 target_link_libraries(render_gl PUBLIC render_core glad glfw imgui)
@@ -181,6 +182,9 @@ drone_enable_sanitizers(render_gl)
 
 add_executable(drone-view src/app/view_main.cpp)
 target_link_libraries(drone-view PRIVATE render_gl)
+target_compile_definitions(
+    drone-view PRIVATE DRONE_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets"
+)
 drone_enable_warnings(drone-view)
 drone_enable_sanitizers(drone-view)
 

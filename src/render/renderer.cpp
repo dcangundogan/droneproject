@@ -3,7 +3,9 @@
 #include "render/camera.hpp"
 #include "render/profiler.hpp"
 #include "render/replay/source.hpp"
+#include "render/terrain.hpp"
 #include "render/window.hpp"
+#include "render/assets/manifests.hpp"
 
 #include <glad/gl.h>
 
@@ -13,6 +15,7 @@
 #include <cstdint>
 #include <limits>
 #include <string_view>
+#include <filesystem>
 
 #include <glm/gtc/type_ptr.hpp>
 
@@ -67,9 +70,21 @@ constexpr std::array<std::uint16_t, 36> cube_indices{
 
 }  // namespace
 
-Renderer::Renderer(Window& window, Profiler& profiler)
+Renderer::Renderer(Window& window, Profiler& profiler,
+                   const std::filesystem::path& asset_dir, bool realistic)
     : window_(window), profiler_(profiler), opaque_gpu_timer_(profiler, Stage::opaque),
-      program_(vertex_shader, fragment_shader) {
+      terrain_([&]() {
+          TerrainManifest manifest;
+          try {
+              manifest = parse_terrain_manifest(
+                  read_text_file(asset_dir / "terrain/manifest.json"));
+          } catch (const std::exception&) {
+              manifest.heightmap.clear();
+              manifest.albedo.clear();
+          }
+          return std::make_unique<Terrain>(asset_dir / "terrain", manifest);
+      }()),
+      realistic_(realistic), program_(vertex_shader, fragment_shader) {
     glCreateVertexArrays(1, &vao_);
     glCreateBuffers(1, &vertex_buffer_);
     glCreateBuffers(1, &index_buffer_);
@@ -146,10 +161,11 @@ void Renderer::draw(Camera& camera, std::uint64_t frame_index) {
 
         camera.set_viewport(width, height);
         camera.update(frame_index);
+        const auto view = camera.view();
+        const auto projection = camera.projection();
+        terrain_->draw(view, projection, realistic_);
         if (frame.count != 0 && instances_.count() != 0) {
             program_.use();
-            const auto view = camera.view();
-            const auto projection = camera.projection();
             glUniformMatrix4fv(view_uniform_, 1, GL_FALSE, glm::value_ptr(view));
             glUniformMatrix4fv(projection_uniform_, 1, GL_FALSE,
                                glm::value_ptr(projection));

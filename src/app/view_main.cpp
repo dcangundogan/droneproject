@@ -48,7 +48,9 @@ int main(int argc, char** argv) {
         const std::size_t profile_window = std::max<std::size_t>(
             1024, static_cast<std::size_t>(options.frames));
         drone::render::Profiler profiler(profile_window);
-        drone::render::Renderer renderer(window, profiler);
+        drone::render::Renderer renderer(
+            window, profiler, std::filesystem::path(DRONE_ASSET_DIR),
+            options.realistic);
         renderer.set_source(source.get());
         drone::render::Hud hud(window, profiler);
         drone::render::Camera camera;

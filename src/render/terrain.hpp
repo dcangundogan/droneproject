@@ -1,0 +1,30 @@
+#pragma once
+
+#include "render/assets/manifests.hpp"
+
+#include <filesystem>
+#include <memory>
+
+#include <glm/mat4x4.hpp>
+
+namespace drone::render {
+
+class Terrain {
+public:
+    // Missing or unreadable height/albedo assets select the debug-grid path.
+    Terrain(const std::filesystem::path& asset_dir,
+            const TerrainManifest& manifest);
+    ~Terrain();
+    Terrain(const Terrain&) = delete;
+    Terrain& operator=(const Terrain&) = delete;
+
+    void draw(const glm::mat4& view, const glm::mat4& projection,
+              bool realistic) const;
+    [[nodiscard]] bool using_fallback() const noexcept;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+}  // namespace drone::render
