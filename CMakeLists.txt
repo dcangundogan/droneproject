@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(paralleldrone_native VERSION 1.0.0 LANGUAGES CXX)
+project(paralleldrone_native VERSION 1.0.0 LANGUAGES C CXX)
 
 option(DRONE_BUILD_TESTS "Build the native parity and unit tests" ON)
 option(DRONE_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
@@ -39,6 +39,30 @@ CPMAddPackage(
     GIT_TAG 1.0.1
     OPTIONS "GLM_BUILD_TESTS OFF" "BUILD_SHARED_LIBS OFF"
 )
+
+CPMAddPackage(
+    NAME glfw
+    GITHUB_REPOSITORY glfw/glfw
+    GIT_TAG 3.4
+    OPTIONS
+        "GLFW_BUILD_DOCS OFF" "GLFW_BUILD_TESTS OFF"
+        "GLFW_BUILD_EXAMPLES OFF" "GLFW_INSTALL OFF"
+)
+CPMAddPackage(
+    NAME imgui
+    GITHUB_REPOSITORY ocornut/imgui
+    GIT_TAG docking
+    DOWNLOAD_ONLY YES
+)
+CPMAddPackage(
+    NAME stb
+    GITHUB_REPOSITORY nothings/stb
+    GIT_TAG f0569113c93ad095470c54bf34a17b36646bbbb5
+    DOWNLOAD_ONLY YES
+)
+
+add_subdirectory(third_party/glad)
+add_subdirectory(third_party/imgui_target)
 
 if(MSVC)
     add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/EHsc>)
@@ -103,11 +127,26 @@ endif()
 
 # GL-free half of the renderer. Kept separate so swarm_tests can link it and
 # assert every ported parity value without a window or a GPU.
-add_library(render_core src/render/camera.cpp src/render/coords.cpp src/render/replay/source.cpp src/render/profiler.cpp)
+add_library(render_core src/app/view_options.cpp src/render/camera.cpp src/render/coords.cpp src/render/replay/source.cpp src/render/profiler.cpp)
 target_link_libraries(render_core PUBLIC swarm_core glm::glm)
 target_include_directories(render_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 drone_enable_warnings(render_core)
 drone_enable_sanitizers(render_core)
+
+add_library(render_gl
+    src/render/gl/context.cpp
+    src/render/gl/shader.cpp
+    src/render/window.cpp
+)
+target_link_libraries(render_gl PUBLIC render_core glad glfw imgui)
+target_include_directories(render_gl PRIVATE "${stb_SOURCE_DIR}")
+drone_enable_warnings(render_gl)
+drone_enable_sanitizers(render_gl)
+
+add_executable(drone-view src/app/view_main.cpp)
+target_link_libraries(drone-view PRIVATE render_gl)
+drone_enable_warnings(drone-view)
+drone_enable_sanitizers(drone-view)
 
 if(DRONE_ENABLE_CUDA)
     enable_language(CUDA)
@@ -177,6 +216,7 @@ if(DRONE_BUILD_TESTS)
         tests/test_replay_source.cpp
         tests/test_camera.cpp
         tests/test_profiler.cpp
+        tests/test_view_options.cpp
     )
     if(DRONE_ENABLE_CUDA)
         target_sources(swarm_tests PRIVATE tests/test_cuda_kernels.cpp)

@@ -1,0 +1,50 @@
+#include "app/view_options.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <iterator>
+#include <stdexcept>
+
+TEST_CASE("view options parse the R0 command line", "[r0][cli]") {
+    const char* argv[] = {"drone-view", "--replay", "fixture.jsonl", "--loop",
+                          "--camera", "path:orbit", "--frames", "1800",
+                          "--profile", "p.csv", "--screenshot", "s.png",
+                          "--width", "2560", "--height", "1440"};
+    const auto options =
+        drone::parse_view_options(static_cast<int>(std::size(argv)), argv);
+    REQUIRE(options.replay->filename() == "fixture.jsonl");
+    REQUIRE(options.loop);
+    REQUIRE(options.camera == drone::render::CameraMode::path_orbit);
+    REQUIRE(options.frames == 1800);
+    REQUIRE(options.profile->filename() == "p.csv");
+    REQUIRE(options.screenshot->filename() == "s.png");
+    REQUIRE(options.width == 2560);
+    REQUIRE(options.height == 1440);
+}
+
+TEST_CASE("view options default sensibly", "[r0][cli]") {
+    const char* argv[] = {"drone-view"};
+    const auto options = drone::parse_view_options(1, argv);
+    REQUIRE_FALSE(options.replay.has_value());
+    REQUIRE(options.camera == drone::render::CameraMode::orbit);
+    REQUIRE(options.frames == 0);
+    REQUIRE(options.realistic);
+    REQUIRE_FALSE(options.loop);
+}
+
+TEST_CASE("view options reject bad values", "[r0][cli]") {
+    const char* bad_camera[] = {"drone-view", "--camera", "spiral"};
+    REQUIRE_THROWS_AS(drone::parse_view_options(3, bad_camera), std::invalid_argument);
+    const char* bad_width[] = {"drone-view", "--width", "0"};
+    REQUIRE_THROWS_AS(drone::parse_view_options(3, bad_width), std::invalid_argument);
+    const char* missing[] = {"drone-view", "--replay"};
+    REQUIRE_THROWS_AS(drone::parse_view_options(2, missing), std::invalid_argument);
+    const char* unknown[] = {"drone-view", "--wat"};
+    REQUIRE_THROWS_AS(drone::parse_view_options(2, unknown), std::invalid_argument);
+}
+
+TEST_CASE("fixed camera mode is selectable by name", "[r0][cli]") {
+    const char* argv[] = {"drone-view", "--camera", "fixed:viewer-default"};
+    const auto options = drone::parse_view_options(3, argv);
+    REQUIRE(options.camera == drone::render::CameraMode::fixed_viewer_default);
+}

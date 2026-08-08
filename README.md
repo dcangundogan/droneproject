@@ -11,16 +11,30 @@ search is a uniform spatial grid; `--all-pairs` retains the deterministic O(N²)
 reference path. Backend auto-selection uses the measured native crossover of
 1,250 drones on an RTX 4070 Laptop.
 
+A native renderer is now being added as a second application. The first R0
+increment provides the `drone-view` executable, an OpenGL 4.5 window, renderer
+CLI, shader infrastructure, and scripted PNG readback. Replay-driven instanced
+drone drawing and the ImGui HUD are the next R0 increments. The browser viewer
+and its WebSocket server remain supported and can run alongside the native
+window.
+
 ## Requirements
 
 - CMake 3.25 or newer
 - A C++20 compiler (Visual Studio 2022 on Windows or GCC on Linux)
 - Ninja for the `dev`, `linux-gcc`, and `sanitizers` presets
 - CUDA Toolkit 12.x for the optional CUDA build
+- An OpenGL 4.5-capable driver for `drone-view`
 
 Dependencies are pinned and fetched through CPM. IXWebSocket is the production
-transport; Catch2 and picojson are test-only dependencies. CUDA builds target
-SM 8.6 and 8.9 by default.
+transport; the native renderer uses GLFW, glad, Dear ImGui, GLM, and stb_image.
+Catch2 and picojson are test-only dependencies. CUDA builds target SM 8.6 and
+8.9 by default.
+
+OpenGL was chosen over Vulkan because the swarm renderer is a small number of
+instanced draws; Vulkan's additional setup and synchronization surface would
+not buy useful throughput for this workload. There is intentionally no second
+native graphics backend.
 
 ## Build and test
 
@@ -76,6 +90,17 @@ Use `--backend auto` for native crossover-based dispatch, `--all-pairs` for the
 reference neighbor search, and `--help` for the complete runner interface.
 `DRONE_BACKEND=cpu_par` or `DRONE_BACKEND=gpu` overrides automatic dispatch.
 
+Smoke-test the native renderer foundation and save its final frame:
+
+```powershell
+.\out\build\dev\drone-view.exe --frames 5 `
+  --screenshot .\out\r0-clear.png
+```
+
+Run `drone-view --help` for the replay, camera, profiling, and window flags.
+Replay flags are parsed now and become active when the instanced replay pass
+lands in the next R0 increment.
+
 ## Benchmark and plot
 
 The CUDA preset builds the native benchmark. It reports median and p99 control
@@ -115,6 +140,7 @@ recording comparison utility are development/provenance tools only.
 - `src/cpu`, `src/cuda`: CPU/OpenMP and CUDA implementations
 - `src/net`: protocol-v1 serialization, WebSocket server, and recorder
 - `src/app`: native CLI and scenario runner
+- `src/render`: GL-free replay/camera/profiling code and the native GL renderer
 - `tests`: native unit, parity, protocol, and retirement acceptance tests
 - `bench`: native benchmark workload
 - `benchmark`: plotting-only post-processing
