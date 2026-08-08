@@ -137,6 +137,7 @@ add_library(
     render_core
     src/app/view_options.cpp
     src/render/assets/manifests.cpp
+    src/render/assets/obstacle_transform.cpp
     src/render/camera.cpp
     src/render/coords.cpp
     src/render/replay/source.cpp
@@ -235,6 +236,7 @@ if(DRONE_BUILD_TESTS)
         tests/test_camera.cpp
         tests/test_profiler.cpp
         tests/test_manifests.cpp
+        tests/test_obstacle_transform.cpp
         tests/test_view_options.cpp
         tests/test_instances.cpp
     )
