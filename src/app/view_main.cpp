@@ -40,7 +40,7 @@ int main(int argc, char** argv) {
         drone::render::Profiler profiler;
         drone::render::Renderer renderer(window, profiler);
         renderer.set_source(source.get());
-        drone::render::Hud hud(window);
+        drone::render::Hud hud(window, profiler);
         drone::render::Camera camera;
         camera.set_mode(options.camera);
 

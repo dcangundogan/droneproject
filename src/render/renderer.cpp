@@ -68,7 +68,8 @@ constexpr std::array<std::uint16_t, 36> cube_indices{
 }  // namespace
 
 Renderer::Renderer(Window& window, Profiler& profiler)
-    : window_(window), profiler_(profiler), program_(vertex_shader, fragment_shader) {
+    : window_(window), profiler_(profiler), opaque_gpu_timer_(profiler, Stage::opaque),
+      program_(vertex_shader, fragment_shader) {
     glCreateVertexArrays(1, &vao_);
     glCreateBuffers(1, &vertex_buffer_);
     glCreateBuffers(1, &index_buffer_);
@@ -131,6 +132,7 @@ void Renderer::draw(Camera& camera, std::uint64_t frame_index) {
 
     {
         ScopedCpuTimer timer(profiler_, Stage::opaque);
+        ScopedGpuTimer gpu_timer(opaque_gpu_timer_);
         const int width = window_.width();
         const int height = window_.height();
         glViewport(0, 0, width, height);

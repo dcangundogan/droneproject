@@ -101,7 +101,8 @@ void draw_replay_controls(ReplaySource* source) {
 
 }  // namespace
 
-Hud::Hud(Window& window) {
+Hud::Hud(Window& window, Profiler& profiler)
+    : ui_gpu_timer_(profiler, Stage::ui) {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
@@ -135,6 +136,7 @@ Hud::~Hud() {
 
 void Hud::draw(const Profiler& profiler, ReplaySource* source,
                std::string_view error, std::uint64_t frame_index) {
+    ScopedGpuTimer gpu_timer(ui_gpu_timer_);
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();

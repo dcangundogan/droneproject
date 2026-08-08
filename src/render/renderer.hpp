@@ -1,6 +1,7 @@
 #pragma once
 
 #include "render/gl/shader.hpp"
+#include "render/gl/gpu_timer.hpp"
 #include "render/instances.hpp"
 
 #include <cstdint>
@@ -25,6 +26,7 @@ public:
 private:
     Window& window_;
     Profiler& profiler_;
+    GpuTimer opaque_gpu_timer_;
     ReplaySource* source_ = nullptr;
     ShaderProgram program_;
     InstanceBuffer instances_;

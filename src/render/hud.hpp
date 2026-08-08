@@ -1,5 +1,7 @@
 #pragma once
 
+#include "render/gl/gpu_timer.hpp"
+
 #include <cstdint>
 #include <string_view>
 
@@ -11,7 +13,7 @@ class Window;
 
 class Hud {
 public:
-    explicit Hud(Window& window);
+    Hud(Window& window, Profiler& profiler);
     ~Hud();
     Hud(const Hud&) = delete;
     Hud& operator=(const Hud&) = delete;
@@ -20,6 +22,9 @@ public:
     // leaving the empty scene and controls responsive.
     void draw(const Profiler& profiler, ReplaySource* source,
               std::string_view error, std::uint64_t frame_index);
+
+private:
+    GpuTimer ui_gpu_timer_;
 };
 
 }  // namespace drone::render

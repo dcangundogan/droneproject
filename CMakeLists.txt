@@ -135,6 +135,7 @@ drone_enable_sanitizers(render_core)
 
 add_library(render_gl
     src/render/gl/context.cpp
+    src/render/gl/gpu_timer.cpp
     src/render/gl/shader.cpp
     src/render/hud.cpp
     src/render/instances.cpp
