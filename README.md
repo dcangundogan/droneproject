@@ -11,12 +11,12 @@ search is a uniform spatial grid; `--all-pairs` retains the deterministic O(N²)
 reference path. Backend auto-selection uses the measured native crossover of
 1,250 drones on an RTX 4070 Laptop.
 
-A native renderer is being added as a second application. Through R3,
+A native renderer is being added as a second application. Through R4,
 `drone-view` provides replay and in-process live-engine sources, real drone and
 world assets, three compacted LODs, shadows, CUDA–OpenGL zero-copy instance
 packing, z-up camera modes, selection/follow panels, profiling, scripted PNG
-readback, and an ImGui HUD. The browser viewer and its WebSocket server remain
-supported and can run alongside the native window.
+readback, an ImGui HUD, and asynchronously swappable environment packs. The
+browser viewer reads the same pack tree and can run alongside the native window.
 
 ## Requirements
 
@@ -137,6 +137,21 @@ manifest's material factors without status tint, while debug mode applies the
 armed/crashed colors. `--shadows on|off` controls the 1024-square near-cascade
 shadow map; both settings are also live in the Render Settings panel.
 
+R4 environments live under `assets/environments/<id>/pack.json`. Select one at
+startup with `--environment default|meadow|dusk`, or use the Environment combo
+in Render Settings. A selection is parsed and validated on a worker while the
+old scene keeps rendering, then committed at a frame boundary. For automated
+checks, `--switch-environment ID --switch-frame N` requests and reports a
+scripted mid-flight swap. `drone-sim` and its WebSocket clients use the default
+pack's obstacle placements and spawn altitude as the same source of truth.
+
+The browser viewer remains in its separate repository. Point its loaders at
+this pack tree without copying assets by running:
+
+```powershell
+.\scripts\r4_sync_browser.ps1 -ViewerDir C:\path\to\viewer
+```
+
 Run the fixed R0 performance check with Windows PowerShell 5.1 or newer:
 
 ```powershell
@@ -181,6 +196,13 @@ checks simulation/pack/render budgets over the final 1,800, and captures a
 short Nsight Systems trace. On 2026-08-08 it passed with sim CPU 0.048/0.260 ms,
 pack CPU 0.141/0.342 ms, total GPU 1.102/1.542 ms, total frame 1.625/2.397 ms,
 zero drops, and no CUDA device-to-host copies in the unselected render path.
+
+Run the R4 mid-flight hot-swap gate with:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File .\scripts\r4_acceptance.ps1
+```
 
 ## Benchmark and plot
 

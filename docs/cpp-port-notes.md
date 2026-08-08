@@ -511,3 +511,32 @@ All budgets passed with zero dropped frames. A separate 120-frame Nsight
 Systems CUDA/OpenGL trace reported CUDA memset, host-to-device initialization,
 and device-to-device spatial-grid operations, with **no device-to-host memcpy**.
 Evidence is `out/r3-profile.csv`, `out/r3.png`, and `out/r3-nsys.nsys-rep`.
+
+## Phase R4 checkpoint
+
+R4 makes `assets/environments/*/pack.json` authoritative for terrain, sky,
+lighting, spawn, calibrated obstacle models, and stable obstacle placements.
+The migrated `default` pack preserves all 36 normalized production obstacles;
+`meadow` and `dusk` share its immutable LFS assets while supplying distinct
+layouts and presentation settings. Absolute/traversing paths and incomplete
+packs fail before they can replace the active scene.
+
+The native Environment combo uses a worker-backed loader. A completed pack is
+committed only at the beginning of a render frame; shared GPU resources stay in
+place, obstacle batches and uniforms update, the shadow sun moves, and the live
+source receives one normalized obstacle replacement/generation. The old scene
+remains valid through every load error. `drone-sim` now seeds both CPU flight
+and WebSocket obstacle publication from the default pack rather than its
+compiled legacy field.
+
+The separate browser viewer was synchronized with `scripts/r4_sync_browser.ps1`.
+Its production build serves this repository's asset directory and its terrain,
+obstacle, and HDR paths resolve through environment packs, so there is no copied
+world manifest or binary.
+
+Acceptance on 2026-08-08 used the CUDA Release build and switched a live 10,000
+drone run from `default` to `dusk`. The worker request at frame 240 committed at
+frame 241. The frame-boundary commit cost 0.064 ms; the complete frame including
+presentation cost 1.252 ms against the 16.667 ms gate, and obstacle generation
+advanced to 2. The developer and CUDA matrices passed 115 and 120 tests. The
+browser viewer passed its production TypeScript/Vite build and all 137 tests.
