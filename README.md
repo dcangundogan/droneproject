@@ -11,12 +11,18 @@ search is a uniform spatial grid; `--all-pairs` retains the deterministic O(N²)
 reference path. Backend auto-selection uses the measured native crossover of
 1,250 drones on an RTX 4070 Laptop.
 
-A native renderer is being added as a second application. Through R4,
-`drone-view` provides replay and in-process live-engine sources, real drone and
-world assets, three compacted LODs, shadows, CUDA–OpenGL zero-copy instance
-packing, z-up camera modes, selection/follow panels, profiling, scripted PNG
-readback, an ImGui HUD, and asynchronously swappable environment packs. The
-browser viewer reads the same pack tree and can run alongside the native window.
+The native renderer is complete through R5. `drone-view` provides replay and
+in-process live-engine sources, real drone and world assets, three compacted
+LODs, shadows, CUDA–OpenGL zero-copy instance packing, z-up camera modes,
+selection/follow panels, profiling, scripted PNG readback, an ImGui HUD,
+asynchronously swappable environment packs, and a live environment editor. The
+editor supports GPU picking, ImGuizmo transforms, obstacle placement/deletion,
+independent visual and collision-shape editing, terrain parameters, save/save-as,
+and a 50-operation undo/redo history. Edits use the simulation's normal obstacle
+update path, so drones react immediately. The browser viewer reads the same pack
+tree and can run alongside the native window.
+
+Simulation port phases 0–7 and native-renderer phases R0–R5 are complete.
 
 ## Requirements
 
@@ -28,10 +34,10 @@ browser viewer reads the same pack tree and can run alongside the native window.
 - An OpenGL 4.5-capable driver for `drone-view`
 
 Dependencies are pinned and fetched through CPM. IXWebSocket is the production
-transport; the native renderer uses GLFW, glad, Dear ImGui, GLM, and stb_image.
-Catch2 is test-only. Picojson is private to the renderer's cold-path asset
-manifest parser; the hot protocol decoder remains hand-rolled. CUDA builds
-target SM 8.6 and 8.9 by default.
+transport; the native renderer uses GLFW, glad, Dear ImGui, ImGuizmo, GLM,
+cgltf, and stb_image. Catch2 is test-only. Picojson is private to the renderer's
+cold-path asset manifest parser; the hot protocol decoder remains hand-rolled.
+CUDA builds target SM 8.6 and 8.9 by default.
 
 OpenGL was chosen over Vulkan because the swarm renderer is a small number of
 instanced draws; Vulkan's additional setup and synchronization surface would
@@ -137,13 +143,23 @@ manifest's material factors without status tint, while debug mode applies the
 armed/crashed colors. `--shadows on|off` controls the 1024-square near-cascade
 shadow map; both settings are also live in the Render Settings panel.
 
-R4 environments live under `assets/environments/<id>/pack.json`. Select one at
+Environment packs live under `assets/environments/<id>/pack.json`. Select one at
 startup with `--environment default|meadow|dusk`, or use the Environment combo
 in Render Settings. A selection is parsed and validated on a worker while the
 old scene keeps rendering, then committed at a frame boundary. For automated
 checks, `--switch-environment ID --switch-frame N` requests and reports a
 scripted mid-flight swap. `drone-sim` and its WebSocket clients use the default
 pack's obstacle placements and spawn altitude as the same source of truth.
+
+The Environment Editor panel is available during replay and live runs. Choose
+an obstacle subtype, variant, and collision shape, select **Place on terrain**,
+then click in the scene. Click an existing obstacle to select it through the GPU
+ID buffer. Use `W`, `E`, and `R` for translate, rotate, and scale; hold Shift
+while translating to snap to 10 m increments. Visual scale/yaw and sphere,
+cylinder, or box hitboxes can be edited independently. The panel also exposes
+terrain size, maximum height, mesh segments, hitbox overlays, delete, undo/redo,
+save, and save-as. Saving writes the active `pack.json`; save-as creates a sibling
+pack while preserving valid references to shared immutable assets.
 
 The browser viewer remains in its separate repository. Point its loaders at
 this pack tree without copying assets by running:
@@ -204,6 +220,25 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
   -File .\scripts\r4_acceptance.ps1
 ```
 
+The gate switches a live 10,000-drone CUDA run from `default` to `dusk` and
+requires the frame-boundary commit and complete swap frame to remain below
+16.667 ms while obstacle generation advances. The 2026-08-08 acceptance run
+committed on the frame after the request, with a 0.064 ms commit and a 1.252 ms
+complete frame.
+
+Run the final R5 environment-editor gate with:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File .\scripts\r5_acceptance.ps1 `
+  -BuildDir .\out\build\windows-cuda\Release
+```
+
+R5 verifies the 50-operation history, immediate live-simulation deflection after
+placing an obstacle, and identical reload after save-as. It also starts a real
+OpenGL viewer to exercise the ImGuizmo and R32UI GPU-picking paths. Pass
+`-SkipViewer` only when running the GL-free contract tests without a display.
+
 ## Benchmark and plot
 
 The CUDA preset builds the native benchmark. It reports median and p99 control
@@ -243,13 +278,13 @@ recording comparison utility are development/provenance tools only.
 - `src/cpu`, `src/cuda`: CPU/OpenMP and CUDA implementations
 - `src/net`: protocol-v1 serialization, WebSocket server, and recorder
 - `src/app`: native CLI and scenario runner
-- `src/render`: GL-free replay/camera/profiling code and the native GL renderer
+- `src/render`: replay/live sources, native GL renderer, environment packs, and editor
 - `assets`: Git LFS-backed drone, terrain, sky, and obstacle assets
-- `tests`: native unit, parity, protocol, and retirement acceptance tests
+- `tests`: native unit, parity, protocol, renderer, editor, and retirement tests
 - `bench`: native benchmark workload
 - `benchmark`: plotting-only post-processing
 - `scripts`: golden-trace provenance and recording comparison tools
 
-Port phases 0–7 are complete. Detailed parity results, benchmark measurements,
-known source-behavior conflicts, and acceptance evidence are preserved in
-`docs/cpp-port-notes.md`.
+Simulation port phases 0–7 and native-renderer phases R0–R5 are complete.
+Detailed parity results, benchmark measurements, known source-behavior
+conflicts, and acceptance evidence are preserved in `docs/cpp-port-notes.md`.
