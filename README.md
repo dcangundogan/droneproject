@@ -23,6 +23,7 @@ the native window.
 - CMake 3.25 or newer
 - A C++20 compiler (Visual Studio 2022 on Windows or GCC on Linux)
 - Ninja for the `dev`, `linux-gcc`, and `sanitizers` presets
+- Git LFS for the R1 world assets
 - CUDA Toolkit 12.x for the optional CUDA build
 - An OpenGL 4.5-capable driver for `drone-view`
 
@@ -37,6 +38,14 @@ not buy useful throughput for this workload. There is intentionally no second
 native graphics backend.
 
 ## Build and test
+
+Fetch the Git LFS payloads after cloning so the terrain, sky, drone, and
+obstacle assets under `assets/` are available to the native renderer:
+
+```powershell
+git lfs install
+git lfs pull
+```
 
 CPU developer build:
 
@@ -160,6 +169,7 @@ recording comparison utility are development/provenance tools only.
 - `src/net`: protocol-v1 serialization, WebSocket server, and recorder
 - `src/app`: native CLI and scenario runner
 - `src/render`: GL-free replay/camera/profiling code and the native GL renderer
+- `assets`: Git LFS-backed drone, terrain, sky, and obstacle assets
 - `tests`: native unit, parity, protocol, and retirement acceptance tests
 - `bench`: native benchmark workload
 - `benchmark`: plotting-only post-processing

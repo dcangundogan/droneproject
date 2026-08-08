@@ -1,0 +1,8 @@
+{
+  "worldSize": 400,
+  "maxHeight": 2,
+  "segments": 128,
+  "heightmap": "heightmap.png",
+  "albedo": "grass.jpg",
+  "albedoRepeat": 90
+}

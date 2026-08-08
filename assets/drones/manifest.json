@@ -1,0 +1,10 @@
+{
+  "active": "quadcopter",
+  "models": {
+    "quadcopter": {
+      "gltf": "quadcopter.glb",
+      "rotorIndices": "quadcopter/rotor_indices.json",
+      "scale": 0.003
+    }
+  }
+}
