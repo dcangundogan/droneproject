@@ -11,12 +11,12 @@ search is a uniform spatial grid; `--all-pairs` retains the deterministic O(N²)
 reference path. Backend auto-selection uses the measured native crossover of
 1,250 drones on an RTX 4070 Laptop.
 
-A native renderer is now being added as a second application. Its R0 foundation
-provides the `drone-view` executable, an OpenGL 4.5 window, replay-driven
-instanced drone cubes, z-up camera modes, timing CSV, renderer CLI, shader
-infrastructure, scripted PNG readback, and an ImGui performance/replay HUD. The
-browser viewer and its WebSocket server remain supported and can run alongside
-the native window.
+A native renderer is being added as a second application. Through R3,
+`drone-view` provides replay and in-process live-engine sources, real drone and
+world assets, three compacted LODs, shadows, CUDA–OpenGL zero-copy instance
+packing, z-up camera modes, selection/follow panels, profiling, scripted PNG
+readback, and an ImGui HUD. The browser viewer and its WebSocket server remain
+supported and can run alongside the native window.
 
 ## Requirements
 
@@ -100,7 +100,7 @@ Use `--backend auto` for native crossover-based dispatch, `--all-pairs` for the
 reference neighbor search, and `--help` for the complete runner interface.
 `DRONE_BACKEND=cpu_par` or `DRONE_BACKEND=gpu` overrides automatic dispatch.
 
-### Native replay renderer
+### Native renderer
 
 Render a protocol-v1 JSONL recording in the additional native window:
 
@@ -110,6 +110,19 @@ Render a protocol-v1 JSONL recording in the additional native window:
   --frames 1800 --profile .\out\profile.csv `
   --screenshot .\out\frame.png
 ```
+
+Run the native CUDA engine and renderer together, with no WebSocket or replay
+serialization between them:
+
+```powershell
+.\out\build\windows-cuda\Release\drone-view.exe `
+  --live --backend gpu --drones 10000 --camera orbit
+```
+
+`--backend auto|cpu|gpu` and `--drones N` configure live mode. The Drones and
+Drone Detail panels provide numeric search, selection, telemetry, and a camera
+follow toggle. Selecting a CUDA drone enables a small explicit telemetry
+readback; the normal unselected render path remains device-resident.
 
 `--camera` accepts interactive `orbit`, deterministic `path:orbit`, and
 `fixed:viewer-default`. `--frames 0` runs until the window closes; a positive
@@ -155,6 +168,19 @@ culling, status/material modes, and near-cascade shadows. On 2026-08-08 the
 CPU 0.098/0.174 ms mean/p99, shadow GPU 0.136/0.690 ms, opaque GPU
 1.032/1.710 ms, UI GPU 0.006/0.009 ms, render CPU 0.836/1.582 ms, and total GPU
 1.174/1.845 ms, with zero dropped frames.
+
+Run the R3 live-engine and zero-copy gate with:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File .\scripts\r3_acceptance.ps1
+```
+
+The gate runs 10,000 CUDA drones in-process, renders 2,100 frames at 1440p,
+checks simulation/pack/render budgets over the final 1,800, and captures a
+short Nsight Systems trace. On 2026-08-08 it passed with sim CPU 0.048/0.260 ms,
+pack CPU 0.141/0.342 ms, total GPU 1.102/1.542 ms, total frame 1.625/2.397 ms,
+zero drops, and no CUDA device-to-host copies in the unselected render path.
 
 ## Benchmark and plot
 

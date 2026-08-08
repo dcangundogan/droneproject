@@ -467,3 +467,47 @@ The acceptance gate rendered 2,100 frames at 2560x1440 with VSync off, discarded
 
 All budgets passed with zero measured dropped frames. Evidence is
 `out/r2-profile.csv` and `out/r2.png`.
+
+## Phase R3 checkpoint
+
+R3 adds `drone-view --live`, which owns the selected native backend and advances
+it at the engine's fixed 0.004-second cadence in the renderer process. CPU live
+state reuses the R2 persistent-mapped packing path. The CUDA backend instead
+exposes borrowed device position/velocity pointers through a CUDA-free public
+contract. Its pack kernel maps the three OpenGL LOD VBOs, performs frustum/LOD
+classification and compaction directly from device state, and writes indirect
+draw commands into a fourth registered GL buffer. OpenGL consumes those
+commands without reading compacted counts or instance data back to the host.
+
+The ImGui surface now includes a clipped/searchable 10,000-entry drone list,
+selected-drone position, velocity, yaw, battery/health and status, plus camera
+follow. CUDA telemetry reads back only the selected drone's position and
+velocity. No selection is active in acceptance, keeping the production render
+path free of device-to-host copies.
+
+Acceptance was run on 2026-08-08 from the MSVC/CUDA Release build:
+
+```powershell
+cmake --build --preset windows-cuda
+ctest --preset windows-cuda --output-on-failure
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File scripts\r3_acceptance.ps1
+```
+
+The complete developer and CUDA suites passed 110 and 115 tests respectively.
+The live acceptance rendered
+2,100 frames at 2560x1440 with VSync off, discarded 300 warm-up frames, and
+measured the final 1,800:
+
+| Budget | Mean (ms) | p99 (ms) | Limit (ms) |
+|:---|---:|---:|---:|
+| Simulation CPU | 0.048 | 0.260 | 4.000 |
+| CUDA–GL pack CPU | 0.141 | 0.342 | 0.500 |
+| Render-thread CPU | 0.927 | 1.569 | 2.000 |
+| Total GPU | 1.102 | 1.542 | 8.000 |
+| Total frame CPU + present | 1.625 | 2.397 | 16.667 |
+
+All budgets passed with zero dropped frames. A separate 120-frame Nsight
+Systems CUDA/OpenGL trace reported CUDA memset, host-to-device initialization,
+and device-to-device spatial-grid operations, with **no device-to-host memcpy**.
+Evidence is `out/r3-profile.csv`, `out/r3.png`, and `out/r3-nsys.nsys-rep`.
