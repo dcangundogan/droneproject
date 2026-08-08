@@ -119,8 +119,10 @@ while `--profile` and `--screenshot` write the measured CSV and final PNG.
 `--vsync off` is available for renderer-capacity profiling. Disabling VSync
 isolates renderer throughput from the desktop compositor's presentation
 schedule; it does not fix or suppress compositor jitter. `--realistic` and
-`--debug` select the initial visual mode for the asset phases; R0 cubes always
-use status tinting.
+`--debug` select the initial visual mode. R2 realistic mode renders the drone
+manifest's material factors without status tint, while debug mode applies the
+armed/crashed colors. `--shadows on|off` controls the 1024-square near-cascade
+shadow map; both settings are also live in the Render Settings panel.
 
 Run the fixed R0 performance check with Windows PowerShell 5.1 or newer:
 
@@ -138,6 +140,21 @@ p99 presentation time and retained seven presentation samples above 16.667 ms.
 The earlier two drops were 17--18 ms `glfwSwapBuffers`/Windows DWM waits, not
 CPU or GPU renderer saturation. See `docs/cpp-port-notes.md` for the exact
 commands, artifacts, and limitations.
+
+Run the R2 real-drone budget gate with:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File .\scripts\r2_acceptance.ps1
+```
+
+This renders the deterministic 10,000-drone fixture at 2560x1440 with the full
+GLB L0, merged low-poly L1, point-sprite L2, shader-driven rotors, frustum
+culling, status/material modes, and near-cascade shadows. On 2026-08-08 the
+1,800 measured frames (after 300 warm-up frames) passed every R2 budget: pack
+CPU 0.098/0.174 ms mean/p99, shadow GPU 0.136/0.690 ms, opaque GPU
+1.032/1.710 ms, UI GPU 0.006/0.009 ms, render CPU 0.836/1.582 ms, and total GPU
+1.174/1.845 ms, with zero dropped frames.
 
 ## Benchmark and plot
 

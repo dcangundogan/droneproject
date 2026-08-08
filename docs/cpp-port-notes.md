@@ -412,3 +412,58 @@ as appearance limitations; they do not change the explicit R1 acceptance axes
 of ground contact, relative scale, and yaw. Both renderers show the five model
 variants at their corresponding stable obstacle positions, and neither native
 house variant contains the filtered floating-stairs artefact.
+
+## Phase R2 checkpoint
+
+R2 replaces the replay cubes with the active drone manifest's real GLB. The
+body material buckets are baked into one vertex stream per LOD, preserving one
+instanced body draw per LOD while retaining base color, metallic and roughness
+factors. The four rotor nodes are combined into one instanced mesh; the vertex
+shader applies the viewer-parity 60 RPM rotation with alternating directions.
+Realistic mode leaves those material factors untinted, while debug mode applies
+the existing armed/crashed status colors. Both material mode and shadows can be
+changed live in the Render Settings panel.
+
+The authored L0 contains about 241,000 triangles. It remains intact and is
+limited to the nearest 500 visible drones. Since the retired viewer shipped no
+separate low-poly model, L1 is a merged per-material box proxy (no rotors), and
+L2 is a camera-facing point sprite. `DronePacker` extracts the camera frustum,
+classifies all three LODs, demotes overflow L0 candidates to L1, and writes
+compacted persistent-buffer lists without per-frame allocation. Replay packing
+is CPU-side in R2; R3 replaces that producer with CUDA-GL interop without
+changing the classification contract.
+
+Shadows use one 1024-square orthographic near cascade at the documented sun
+position. The depth pass always uses L1 geometry and excludes rotors. Drone
+materials and displaced terrain receive the map. The pass is independently
+timed and can be disabled with `--shadows off` or the live checkbox.
+
+Acceptance was run on 2026-08-08 from the MSVC/CUDA Release build:
+
+```powershell
+cmake --build --preset windows-cuda
+out\build\windows-cuda\Release\swarm_tests.exe "[r2]"
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File scripts\r2_acceptance.ps1
+```
+
+The GL-free R2 suite passed six cases, including allocation-free replay packing,
+nearest-count L0 capping, frustum/LOD compaction, real GLB body/rotor merging,
+and CLI shadow selection. The complete developer and CUDA matrices passed 107
+and 111 tests respectively.
+
+The acceptance gate rendered 2,100 frames at 2560x1440 with VSync off, discarded
+300 warm-up frames, and measured the final 1,800 against every renderer budget:
+
+| Budget | Mean (ms) | p99 (ms) | Limit (ms) |
+|:---|---:|---:|---:|
+| Instance pack CPU | 0.098 | 0.174 | 0.500 |
+| Shadow GPU | 0.136 | 0.690 | 2.000 |
+| Opaque GPU | 1.032 | 1.710 | 5.000 |
+| UI GPU | 0.006 | 0.009 | 1.000 |
+| Render-thread CPU | 0.836 | 1.582 | 2.000 |
+| Total GPU | 1.174 | 1.845 | 8.000 |
+| Total frame CPU + present | 1.211 | 1.933 | 16.667 |
+
+All budgets passed with zero measured dropped frames. Evidence is
+`out/r2-profile.csv` and `out/r2.png`.
