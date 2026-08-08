@@ -14,9 +14,9 @@ reference path. Backend auto-selection uses the measured native crossover of
 A native renderer is now being added as a second application. Its R0 foundation
 provides the `drone-view` executable, an OpenGL 4.5 window, replay-driven
 instanced drone cubes, z-up camera modes, timing CSV, renderer CLI, shader
-infrastructure, and scripted PNG readback. The ImGui HUD is the next R0
-increment. The browser viewer and its WebSocket server remain supported and can
-run alongside the native window.
+infrastructure, scripted PNG readback, and an ImGui performance/replay HUD. The
+browser viewer and its WebSocket server remain supported and can run alongside
+the native window.
 
 ## Requirements
 

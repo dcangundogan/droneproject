@@ -253,3 +253,13 @@ TEST_CASE("a stage never sampled reports zero across all six accessors", "[r0][p
     REQUIRE(profiler.last_cpu(drone::render::Stage::ui) == 0.0);
     REQUIRE(profiler.last_gpu(drone::render::Stage::ui) == 0.0);
 }
+
+TEST_CASE("stage names are stable and complete", "[r0][profiler]") {
+    // The HUD labels rows by these names; a missing entry would render blank.
+    for (int i = 0; i < static_cast<int>(drone::render::Stage::count_); ++i) {
+        const char* name =
+            drone::render::Profiler::stage_name(static_cast<drone::render::Stage>(i));
+        REQUIRE(name != nullptr);
+        REQUIRE(std::string(name).size() > 0);
+    }
+}

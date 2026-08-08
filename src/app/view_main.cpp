@@ -1,5 +1,6 @@
 #include "app/view_options.hpp"
 #include "render/camera.hpp"
+#include "render/hud.hpp"
 #include "render/profiler.hpp"
 #include "render/renderer.hpp"
 #include "render/replay/source.hpp"
@@ -11,6 +12,7 @@
 #include <filesystem>
 #include <iostream>
 #include <memory>
+#include <string>
 
 int main(int argc, char** argv) {
     try {
@@ -22,14 +24,23 @@ int main(int argc, char** argv) {
 
         drone::render::Window window({options.width, options.height, "Drone Swarm"});
         std::unique_ptr<drone::render::ReplaySource> source;
+        std::string replay_error;
         if (options.replay.has_value()) {
-            source = std::make_unique<drone::render::ReplaySource>(*options.replay);
-            source->set_loop(options.loop);
+            try {
+                source = std::make_unique<drone::render::ReplaySource>(*options.replay);
+                source->set_loop(options.loop);
+            } catch (const std::exception& error) {
+                // Scripted verification must fail loudly; an interactive run
+                // stays open and shows the same diagnostic in the HUD.
+                if (options.frames != 0) throw;
+                replay_error = error.what();
+            }
         }
 
         drone::render::Profiler profiler;
         drone::render::Renderer renderer(window, profiler);
         renderer.set_source(source.get());
+        drone::render::Hud hud(window);
         drone::render::Camera camera;
         camera.set_mode(options.camera);
 
@@ -46,6 +57,11 @@ int main(int argc, char** argv) {
                 window.poll();
                 if (source != nullptr) source->advance(delta.count());
                 renderer.draw(camera, frame);
+                {
+                    drone::render::ScopedCpuTimer ui_timer(
+                        profiler, drone::render::Stage::ui);
+                    hud.draw(profiler, source.get(), replay_error, frame);
+                }
             }
             {
                 drone::render::ScopedCpuTimer timer(profiler, drone::render::Stage::present);
