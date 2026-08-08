@@ -44,7 +44,8 @@ ObstaclePlacement place_obstacle(
     };
     // Three.js rotates these y-up assets about Y; after the glTF basis change,
     // that is a rotation about world Z (Obstacles.tsx:168-169).
-    placement.yaw_radians = glm::radians(override_.yaw_deg);
+    placement.yaw_radians = glm::radians(override_.yaw_deg) +
+        obstacle.model_yaw_radians;
 
     // viewer/src/scene/Obstacles.tsx:236-257. "fit" is reserved and currently
     // shares intrinsic sizing; wire sizing reproduces the collision primitive.
@@ -70,7 +71,7 @@ ObstaclePlacement place_obstacle(
                 break;
         }
     }
-    placement.scale = base_scale * override_.scale;
+    placement.scale = base_scale * override_.scale * obstacle.model_scale;
     return placement;
 }
 

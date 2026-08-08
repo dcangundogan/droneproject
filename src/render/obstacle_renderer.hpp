@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -29,6 +30,14 @@ public:
     void draw(const glm::mat4& view, const glm::mat4& projection,
               const Sky& sky, bool realistic, const SkyManifest& sky_manifest,
               const LightingManifest& lighting) const;
+    void draw_hitboxes(const glm::mat4& view,
+                       const glm::mat4& projection) const;
+    // Returns the original obstacle index encoded in an offscreen R32UI ID
+    // attachment. No CPU mesh intersection is performed.
+    [[nodiscard]] std::optional<std::size_t> pick(
+        const glm::mat4& view, const glm::mat4& projection,
+        int width, int height, int x, int y);
+    void prepare_picking(int width, int height);
     [[nodiscard]] std::size_t fallback_count() const noexcept;
     [[nodiscard]] const std::vector<std::string>& warnings() const noexcept;
 

@@ -32,9 +32,10 @@ struct GpuInstance {
     std::array<float, 3> position{};
     float yaw = 0.0F;
     std::array<float, 3> scale{{1.0F, 1.0F, 1.0F}};
+    std::uint32_t id = 0;
 };
 
-static_assert(sizeof(GpuInstance) == 7 * sizeof(float));
+static_assert(sizeof(GpuInstance) == 8 * sizeof(float));
 
 constexpr std::string_view model_vertex_shader = R"glsl(#version 450 core
 layout(location = 0) in vec3 aPosition;
@@ -168,17 +169,25 @@ void configure_instance_attributes(GLuint vao, GLuint buffer) {
         vao, 5, 3, GL_FLOAT, GL_FALSE,
         static_cast<GLuint>(offsetof(GpuInstance, scale)));
     glVertexArrayAttribBinding(vao, 5, 1);
+    glEnableVertexArrayAttrib(vao, 6);
+    glVertexArrayAttribIFormat(
+        vao, 6, 1, GL_UNSIGNED_INT,
+        static_cast<GLuint>(offsetof(GpuInstance, id)));
+    glVertexArrayAttribBinding(vao, 6, 1);
     glVertexArrayBindingDivisor(vao, 1, 1);
 }
 
-[[nodiscard]] GpuInstance make_instance(const ObstaclePlacement& placement) {
+[[nodiscard]] GpuInstance make_instance(
+    const ObstaclePlacement& placement, std::uint32_t id = 0) {
     return {{placement.position.x, placement.position.y, placement.position.z},
             placement.yaw_radians,
-            {placement.scale.x, placement.scale.y, placement.scale.z}};
+            {placement.scale.x, placement.scale.y, placement.scale.z}, id};
 }
 
-[[nodiscard]] GpuInstance make_fallback_instance(const Obstacle& obstacle) {
+[[nodiscard]] GpuInstance make_fallback_instance(
+    const Obstacle& obstacle, std::uint32_t id = 0) {
     GpuInstance instance;
+    instance.id = id;
     instance.position = {
         obstacle.center.x, obstacle.center.y, obstacle.center.z};
     switch (obstacle.type) {
@@ -412,6 +421,132 @@ struct PrimitiveGpu {
     }
 };
 
+constexpr std::string_view picking_vertex_shader = R"glsl(#version 450 core
+layout(location = 3) in vec3 iPosition;
+layout(location = 5) in vec3 iScale;
+layout(location = 6) in uint iId;
+uniform mat4 uView;
+uniform mat4 uProjection;
+flat out uint vId;
+const vec3 vertices[36] = vec3[](
+ vec3(-.5,-.5,-.5),vec3(.5,-.5,-.5),vec3(.5,.5,-.5), vec3(-.5,-.5,-.5),vec3(.5,.5,-.5),vec3(-.5,.5,-.5),
+ vec3(-.5,-.5,.5),vec3(.5,.5,.5),vec3(.5,-.5,.5), vec3(-.5,-.5,.5),vec3(-.5,.5,.5),vec3(.5,.5,.5),
+ vec3(-.5,-.5,-.5),vec3(-.5,-.5,.5),vec3(.5,-.5,.5), vec3(-.5,-.5,-.5),vec3(.5,-.5,.5),vec3(.5,-.5,-.5),
+ vec3(-.5,.5,-.5),vec3(.5,.5,.5),vec3(-.5,.5,.5), vec3(-.5,.5,-.5),vec3(.5,.5,-.5),vec3(.5,.5,.5),
+ vec3(-.5,-.5,-.5),vec3(-.5,.5,-.5),vec3(-.5,.5,.5), vec3(-.5,-.5,-.5),vec3(-.5,.5,.5),vec3(-.5,-.5,.5),
+ vec3(.5,-.5,-.5),vec3(.5,-.5,.5),vec3(.5,.5,.5), vec3(.5,-.5,-.5),vec3(.5,.5,.5),vec3(.5,.5,-.5));
+void main() {
+    vec3 world = vertices[gl_VertexID] * iScale + iPosition;
+    gl_Position = uProjection * uView * vec4(world, 1.0);
+    vId = iId;
+})glsl";
+
+constexpr std::string_view picking_fragment_shader = R"glsl(#version 450 core
+flat in uint vId;
+layout(location = 0) out uint outId;
+void main() { outId = vId; }
+)glsl";
+
+struct PickingGpu {
+    ShaderProgram program{picking_vertex_shader, picking_fragment_shader};
+    GLuint vao = 0;
+    GLuint buffer = 0;
+    GLuint framebuffer = 0;
+    GLuint color = 0;
+    GLuint depth = 0;
+    int width = 0;
+    int height = 0;
+    GLsizei count = 0;
+
+    PickingGpu() {
+        glCreateVertexArrays(1, &vao);
+        glCreateBuffers(1, &buffer);
+        glNamedBufferData(buffer, sizeof(GpuInstance), nullptr, GL_DYNAMIC_DRAW);
+        configure_instance_attributes(vao, buffer);
+        glCreateFramebuffers(1, &framebuffer);
+    }
+
+    ~PickingGpu() {
+        if (depth != 0) glDeleteRenderbuffers(1, &depth);
+        if (color != 0) glDeleteTextures(1, &color);
+        if (framebuffer != 0) glDeleteFramebuffers(1, &framebuffer);
+        if (buffer != 0) glDeleteBuffers(1, &buffer);
+        if (vao != 0) glDeleteVertexArrays(1, &vao);
+    }
+
+    void upload(const std::vector<Obstacle>& obstacles) {
+        std::vector<GpuInstance> values;
+        values.reserve(obstacles.size());
+        for (std::size_t index = 0; index < obstacles.size(); ++index) {
+            values.push_back(make_fallback_instance(
+                obstacles[index], static_cast<std::uint32_t>(index + 1)));
+        }
+        count = checked_count(values.size(), "picking instance count");
+        const std::size_t bytes = std::max<std::size_t>(
+            sizeof(GpuInstance), values.size() * sizeof(GpuInstance));
+        glNamedBufferData(buffer, static_cast<GLsizeiptr>(bytes),
+                          values.empty() ? nullptr : values.data(), GL_DYNAMIC_DRAW);
+    }
+
+    void resize(int requested_width, int requested_height) {
+        if (requested_width == width && requested_height == height) return;
+        width = std::max(requested_width, 1);
+        height = std::max(requested_height, 1);
+        if (depth != 0) glDeleteRenderbuffers(1, &depth);
+        if (color != 0) glDeleteTextures(1, &color);
+        glCreateTextures(GL_TEXTURE_2D, 1, &color);
+        glTextureStorage2D(color, 1, GL_R32UI, width, height);
+        glTextureParameteri(color, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTextureParameteri(color, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glCreateRenderbuffers(1, &depth);
+        glNamedRenderbufferStorage(depth, GL_DEPTH_COMPONENT24, width, height);
+        glNamedFramebufferTexture(framebuffer, GL_COLOR_ATTACHMENT0, color, 0);
+        glNamedFramebufferRenderbuffer(
+            framebuffer, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
+        constexpr GLenum draw_buffer = GL_COLOR_ATTACHMENT0;
+        glNamedFramebufferDrawBuffers(framebuffer, 1, &draw_buffer);
+        if (glCheckNamedFramebufferStatus(framebuffer, GL_FRAMEBUFFER) !=
+            GL_FRAMEBUFFER_COMPLETE) {
+            throw std::runtime_error("obstacle picking framebuffer is incomplete");
+        }
+    }
+
+    std::optional<std::size_t> pick(
+        const glm::mat4& view, const glm::mat4& projection,
+        int requested_width, int requested_height, int x, int y) {
+        if (x < 0 || y < 0 || x >= requested_width || y >= requested_height || count == 0) {
+            return std::nullopt;
+        }
+        resize(requested_width, requested_height);
+        GLint previous_framebuffer = 0;
+        GLint previous_viewport[4]{};
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &previous_framebuffer);
+        glGetIntegerv(GL_VIEWPORT, previous_viewport);
+        const GLboolean blend = glIsEnabled(GL_BLEND);
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+        glViewport(0, 0, width, height);
+        constexpr GLuint empty = 0;
+        constexpr GLfloat far_depth = 1.0F;
+        glClearBufferuiv(GL_COLOR, 0, &empty);
+        glClearBufferfv(GL_DEPTH, 0, &far_depth);
+        glDisable(GL_BLEND);
+        glEnable(GL_DEPTH_TEST);
+        program.use();
+        glUniformMatrix4fv(program.uniform("uView"), 1, GL_FALSE, glm::value_ptr(view));
+        glUniformMatrix4fv(program.uniform("uProjection"), 1, GL_FALSE, glm::value_ptr(projection));
+        glBindVertexArray(vao);
+        glDrawArraysInstanced(GL_TRIANGLES, 0, 36, count);
+        GLuint id = 0;
+        glReadPixels(x, y, 1, 1, GL_RED_INTEGER, GL_UNSIGNED_INT, &id);
+        glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(previous_framebuffer));
+        glViewport(previous_viewport[0], previous_viewport[1],
+                   previous_viewport[2], previous_viewport[3]);
+        if (blend) glEnable(GL_BLEND);
+        return id == 0 ? std::nullopt
+                       : std::optional<std::size_t>{static_cast<std::size_t>(id - 1)};
+    }
+};
+
 [[nodiscard]] std::size_t type_index(ObstacleType type) noexcept {
     switch (type) {
         case ObstacleType::sphere: return 0;
@@ -428,6 +563,7 @@ struct ObstacleRenderer::Impl {
     ShaderProgram fallback_program{fallback_vertex_shader, fallback_fragment_shader};
     std::map<std::string, SubtypeGpu> subtypes;
     std::array<std::unique_ptr<PrimitiveGpu>, 3> primitives;
+    PickingGpu picking;
     std::vector<std::string> warning_list;
     std::set<std::string> warned_unknown;
     std::size_t fallback_obstacles = 0;
@@ -554,6 +690,7 @@ struct ObstacleRenderer::Impl {
             }
         }
         for (auto& primitive : primitives) primitive->upload();
+        picking.upload(obstacles);
     }
 
     void draw_models(const glm::mat4& view, const glm::mat4& projection,
@@ -642,6 +779,21 @@ void ObstacleRenderer::draw(
         // Obstacles.tsx:65-72 forces primitive hitboxes for every obstacle.
         impl_->draw_fallbacks(view, projection, true);
     }
+}
+
+void ObstacleRenderer::draw_hitboxes(
+    const glm::mat4& view, const glm::mat4& projection) const {
+    impl_->draw_fallbacks(view, projection, true);
+}
+
+std::optional<std::size_t> ObstacleRenderer::pick(
+    const glm::mat4& view, const glm::mat4& projection,
+    int width, int height, int x, int y) {
+    return impl_->picking.pick(view, projection, width, height, x, y);
+}
+
+void ObstacleRenderer::prepare_picking(int width, int height) {
+    impl_->picking.resize(width, height);
 }
 
 std::size_t ObstacleRenderer::fallback_count() const noexcept {

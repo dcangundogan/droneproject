@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <fstream>
 #include <set>
 #include <stdexcept>
 #include <utility>
@@ -136,6 +137,14 @@ template <std::size_t Size>
     result.type = obstacle_type(member(object, "type", label), label + ".type");
     const auto position = float_array<3>(member(object, "pos", label), label + ".pos");
     result.center = {position[0], position[1], position[2]};
+    if (const auto* yaw = optional_member(object, "yawDeg")) {
+        result.model_yaw_radians = float_value(*yaw, label + ".yawDeg") *
+            0.01745329251994329577F;
+    }
+    if (const auto* scale = optional_member(object, "scale")) {
+        result.model_scale = float_value(*scale, label + ".scale");
+        if (result.model_scale <= 0.0F) malformed(label + ".scale must be positive");
+    }
     if (result.type == ObstacleType::box) {
         const auto extents = float_array<3>(
             member(object, "half_extents", label), label + ".half_extents");
@@ -161,6 +170,53 @@ void require_file(const EnvironmentPack& pack, std::string_view path, const char
         throw std::runtime_error(
             std::string("environment pack ") + label + " not found: " + resolved.string());
     }
+}
+
+[[nodiscard]] picojson::array numbers(std::initializer_list<float> values) {
+    picojson::array result;
+    result.reserve(values.size());
+    for (const float value : values) result.emplace_back(static_cast<double>(value));
+    return result;
+}
+
+[[nodiscard]] const char* type_name(ObstacleType type) noexcept {
+    switch (type) {
+        case ObstacleType::sphere: return "sphere";
+        case ObstacleType::cylinder: return "cylinder";
+        case ObstacleType::box: return "box";
+    }
+    return "sphere";
+}
+
+[[nodiscard]] const char* sizing_name(ObstacleSizing sizing) noexcept {
+    switch (sizing) {
+        case ObstacleSizing::intrinsic: return "intrinsic";
+        case ObstacleSizing::wire: return "wire";
+        case ObstacleSizing::fit: return "fit";
+    }
+    return "intrinsic";
+}
+
+void write_pack_file(const EnvironmentPack& pack) {
+    std::error_code error;
+    std::filesystem::create_directories(pack.directory, error);
+    if (error) throw std::runtime_error("could not create pack directory: " + error.message());
+    const auto target = pack.directory / "pack.json";
+    auto temporary = target;
+    temporary += ".tmp";
+    {
+        std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
+        if (!output) throw std::runtime_error("could not open pack for writing: " + temporary.string());
+        output << serialize_environment_pack(pack, true) << '\n';
+        if (!output) throw std::runtime_error("could not write environment pack: " + temporary.string());
+    }
+    std::filesystem::rename(temporary, target, error);
+    if (error) {
+        std::filesystem::remove(target, error);
+        error.clear();
+        std::filesystem::rename(temporary, target, error);
+    }
+    if (error) throw std::runtime_error("could not replace environment pack: " + error.message());
 }
 
 }  // namespace
@@ -262,6 +318,132 @@ EnvironmentPack load_environment_pack(const std::filesystem::path& directory) {
         }
     }
     return pack;
+}
+
+std::string serialize_environment_pack(const EnvironmentPack& pack, bool pretty) {
+    picojson::object terrain;
+    terrain["worldSize"] = picojson::value(static_cast<double>(pack.terrain.world_size));
+    terrain["maxHeight"] = picojson::value(static_cast<double>(pack.terrain.max_height));
+    terrain["segments"] = picojson::value(static_cast<double>(pack.terrain.segments));
+    terrain["heightmap"] = picojson::value(pack.terrain.heightmap);
+    terrain["albedo"] = picojson::value(pack.terrain.albedo);
+    terrain["albedoRepeat"] = picojson::value(static_cast<double>(pack.terrain.albedo_repeat));
+
+    picojson::object sky;
+    sky["hdr"] = picojson::value(pack.sky.hdr);
+    sky["exposure"] = picojson::value(static_cast<double>(pack.sky.exposure));
+    sky["sunAzimuth"] = picojson::value(static_cast<double>(pack.sky.sun_azimuth_deg));
+    sky["sunElevation"] = picojson::value(static_cast<double>(pack.sky.sun_elevation_deg));
+
+    picojson::object lighting;
+    lighting["sunColor"] = picojson::value(numbers({pack.lighting.sun_color[0], pack.lighting.sun_color[1], pack.lighting.sun_color[2]}));
+    lighting["sunIntensity"] = picojson::value(static_cast<double>(pack.lighting.sun_intensity));
+    lighting["ambientColor"] = picojson::value(numbers({pack.lighting.ambient_color[0], pack.lighting.ambient_color[1], pack.lighting.ambient_color[2]}));
+    lighting["ambientIntensity"] = picojson::value(static_cast<double>(pack.lighting.ambient_intensity));
+    lighting["fogDensity"] = picojson::value(static_cast<double>(pack.lighting.fog_density));
+    lighting["fogColor"] = picojson::value(numbers({pack.lighting.fog_color[0], pack.lighting.fog_color[1], pack.lighting.fog_color[2]}));
+
+    picojson::object subtypes;
+    for (const auto& [name, subtype] : pack.obstacles.subtypes) {
+        picojson::object value;
+        value["folder"] = picojson::value(subtype.folder);
+        value["scale"] = picojson::value(static_cast<double>(subtype.scale));
+        value["variants"] = picojson::value(static_cast<double>(subtype.variants));
+        value["sizing"] = picojson::value(sizing_name(subtype.sizing));
+        value["extension"] = picojson::value(subtype.extension);
+        picojson::array overrides;
+        for (const auto& override_ : subtype.variant_overrides) {
+            picojson::object entry;
+            entry["scale"] = picojson::value(static_cast<double>(override_.scale));
+            entry["offset"] = picojson::value(numbers({override_.offset[0], override_.offset[1], override_.offset[2]}));
+            entry["yawDeg"] = picojson::value(static_cast<double>(override_.yaw_deg));
+            overrides.emplace_back(entry);
+        }
+        if (!overrides.empty()) value["variantOverrides"] = picojson::value(overrides);
+        subtypes[name] = picojson::value(value);
+    }
+    picojson::object obstacles;
+    obstacles["subtypes"] = picojson::value(subtypes);
+
+    picojson::object spawn;
+    spawn["min"] = picojson::value(numbers({pack.spawn.minimum[0], pack.spawn.minimum[1]}));
+    spawn["max"] = picojson::value(numbers({pack.spawn.maximum[0], pack.spawn.maximum[1]}));
+    spawn["defaultAltitude"] = picojson::value(static_cast<double>(pack.spawn.default_altitude));
+
+    picojson::array placements;
+    for (const auto& obstacle : pack.obstacle_placements) {
+        picojson::object value;
+        value["id"] = picojson::value(obstacle.stable_id);
+        value["subtype"] = picojson::value(obstacle.subtype);
+        value["variant"] = picojson::value(static_cast<double>(obstacle.variant));
+        value["type"] = picojson::value(type_name(obstacle.type));
+        value["pos"] = picojson::value(numbers({obstacle.center.x, obstacle.center.y, obstacle.center.z}));
+        constexpr float radians_to_degrees = 57.295779513082320876F;
+        if (obstacle.model_yaw_radians != 0.0F) {
+            value["yawDeg"] = picojson::value(static_cast<double>(obstacle.model_yaw_radians * radians_to_degrees));
+        }
+        if (obstacle.model_scale != 1.0F) {
+            value["scale"] = picojson::value(static_cast<double>(obstacle.model_scale));
+        }
+        if (obstacle.type == ObstacleType::box) {
+            value["half_extents"] = picojson::value(numbers({obstacle.extents.x, obstacle.extents.y, obstacle.extents.z}));
+        } else {
+            value["radius"] = picojson::value(static_cast<double>(obstacle.radius));
+            if (obstacle.type == ObstacleType::cylinder) {
+                value["height"] = picojson::value(static_cast<double>(obstacle.half_height * 2.0F));
+            }
+        }
+        placements.emplace_back(value);
+    }
+
+    picojson::object root;
+    root["name"] = picojson::value(pack.name);
+    root["version"] = picojson::value(static_cast<double>(pack.version));
+    root["terrain"] = picojson::value(terrain);
+    root["sky"] = picojson::value(sky);
+    root["lighting"] = picojson::value(lighting);
+    root["obstacles"] = picojson::value(obstacles);
+    root["spawn"] = picojson::value(spawn);
+    root["obstacle_placements"] = picojson::value(placements);
+    return picojson::value(root).serialize(pretty);
+}
+
+void save_environment_pack(const EnvironmentPack& pack) {
+    write_pack_file(pack);
+}
+
+EnvironmentPack save_environment_pack_as(
+    const EnvironmentPack& pack, const std::filesystem::path& directory,
+    std::string name) {
+    if (directory.empty() || directory.filename().empty() ||
+        directory.parent_path().lexically_normal() !=
+            pack.directory.parent_path().lexically_normal()) {
+        throw std::invalid_argument("Save As target must be a sibling environment directory");
+    }
+    if (std::filesystem::exists(directory / "pack.json")) {
+        throw std::invalid_argument("Save As target already contains a pack");
+    }
+    EnvironmentPack copy = pack;
+    const auto rebase = [&](const std::string& path) {
+        std::error_code error;
+        const auto relative = std::filesystem::relative(
+            resolve_environment_asset(pack, path), directory, error);
+        if (error || relative.empty()) {
+            throw std::runtime_error("could not rebase environment asset: " + path);
+        }
+        return relative.generic_string();
+    };
+    copy.terrain.heightmap = rebase(pack.terrain.heightmap);
+    copy.terrain.albedo = rebase(pack.terrain.albedo);
+    copy.sky.hdr = rebase(pack.sky.hdr);
+    for (auto& [subtype_name, subtype] : copy.obstacles.subtypes) {
+        subtype.folder = rebase(pack.obstacles.subtypes.at(subtype_name).folder);
+    }
+    copy.directory = directory;
+    copy.id = directory.filename().string();
+    copy.name = std::move(name);
+    write_pack_file(copy);
+    return load_environment_pack(directory);
 }
 
 std::vector<std::filesystem::path> discover_environment_packs(

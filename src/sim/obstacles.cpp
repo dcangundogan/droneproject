@@ -120,11 +120,11 @@ void normalize_obstacles(std::vector<Obstacle>& obstacles) noexcept {
         if (obstacle.type == ObstacleType::cylinder) {
             obstacle.center.x = grid_snap(obstacle.center.x);
             obstacle.center.y = grid_snap(obstacle.center.y);
-            obstacle.center.z = obstacle.half_height;
+            obstacle.center.z = std::max(obstacle.center.z, obstacle.half_height);
         } else if (obstacle.type == ObstacleType::box) {
             obstacle.center.x = grid_snap(obstacle.center.x);
             obstacle.center.y = grid_snap(obstacle.center.y);
-            obstacle.center.z = obstacle.extents.z;
+            obstacle.center.z = std::max(obstacle.center.z, obstacle.extents.z);
         }
     }
 }

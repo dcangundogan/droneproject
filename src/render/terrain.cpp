@@ -325,12 +325,16 @@ struct Terrain::Impl {
     GLuint normal_texture = 0;
     GLuint albedo_texture = 0;
     float max_height = 2.0F;
+    float world_size = 400.0F;
+    int heightmap_width = 0;
+    int heightmap_height = 0;
+    std::vector<unsigned char> height_samples;
     float albedo_repeat = 90.0F;
     bool fallback = true;
 
     Impl(const std::filesystem::path& asset_dir, const TerrainManifest& manifest)
         : max_height(manifest.max_height), albedo_repeat(manifest.albedo_repeat) {
-        const float world_size = manifest.world_size > 0.0F
+        world_size = manifest.world_size > 0.0F
             ? manifest.world_size : 400.0F;
         create_terrain_grid(terrain, world_size, manifest.segments);
         create_frame(frame, world_size);
@@ -342,6 +346,9 @@ struct Terrain::Impl {
                 return;
             }
             const Heightmap heightmap = load_heightmap(asset_dir / manifest.heightmap);
+            heightmap_width = heightmap.width;
+            heightmap_height = heightmap.height;
+            height_samples = heightmap.red;
             const auto normals = derive_normal_map(
                 heightmap, manifest.max_height, world_size);
             if (normals.empty()) {
@@ -372,6 +379,26 @@ struct Terrain::Impl {
         } catch (const std::runtime_error&) {
             fallback = true;
         }
+    }
+
+    [[nodiscard]] float height_at(float x, float y) const noexcept {
+        if (fallback || height_samples.empty() || world_size <= 0.0F) return 0.0F;
+        const float u = std::clamp(x / world_size + 0.5F, 0.0F, 1.0F);
+        const float v = std::clamp(y / world_size + 0.5F, 0.0F, 1.0F);
+        const float px = u * static_cast<float>(heightmap_width - 1);
+        const float py = v * static_cast<float>(heightmap_height - 1);
+        const int x0 = static_cast<int>(std::floor(px));
+        const int y0 = static_cast<int>(std::floor(py));
+        const int x1 = std::min(x0 + 1, heightmap_width - 1);
+        const int y1 = std::min(y0 + 1, heightmap_height - 1);
+        const float tx = px - static_cast<float>(x0);
+        const float ty = py - static_cast<float>(y0);
+        const auto sample = [&](int sx, int sy) {
+            return static_cast<float>(height_samples[
+                static_cast<std::size_t>(sy * heightmap_width + sx)]) / 255.0F;
+        };
+        return glm::mix(glm::mix(sample(x0, y0), sample(x1, y0), tx),
+                        glm::mix(sample(x0, y1), sample(x1, y1), tx), ty) * max_height;
     }
 
     ~Impl() {
@@ -464,6 +491,10 @@ void Terrain::draw(const glm::mat4& view, const glm::mat4& projection,
 }
 
 bool Terrain::using_fallback() const noexcept { return impl_->fallback; }
+
+float Terrain::height_at(float x, float y) const noexcept {
+    return impl_->height_at(x, y);
+}
 
 void Terrain::set_albedo_repeat(float repeat) noexcept {
     impl_->albedo_repeat = std::max(repeat, 0.001F);

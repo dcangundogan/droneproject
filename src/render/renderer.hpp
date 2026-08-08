@@ -16,6 +16,8 @@ namespace drone::render {
 class Camera;
 class DroneRenderer;
 class EnvironmentLoader;
+class EnvironmentEditor;
+enum class EditorChange;
 class ObstacleRenderer;
 class Profiler;
 class ReplaySource;
@@ -64,6 +66,22 @@ public:
     [[nodiscard]] std::uint64_t last_environment_swap_frame() const noexcept {
         return last_environment_swap_frame_;
     }
+    [[nodiscard]] EnvironmentEditor& editor() noexcept;
+    [[nodiscard]] const EnvironmentEditor& editor() const noexcept;
+    [[nodiscard]] std::optional<std::size_t> pick_obstacle(
+        const Camera& camera, int x, int y);
+    [[nodiscard]] float terrain_height_at(float x, float y) const noexcept;
+    [[nodiscard]] bool hitboxes_visible() const noexcept {
+        return hitboxes_visible_;
+    }
+    void set_hitboxes_visible(bool visible) noexcept {
+        hitboxes_visible_ = visible;
+    }
+    bool save_environment();
+    bool save_environment_as(std::string_view id, std::string name);
+    [[nodiscard]] const std::string& editor_message() const noexcept {
+        return editor_message_;
+    }
 
 private:
     struct EnvironmentChoice {
@@ -74,6 +92,7 @@ private:
 
     void poll_environment(std::uint64_t frame_index);
     void install_environment(EnvironmentPack pack);
+    void apply_editor_pack(const EnvironmentPack& pack, EditorChange change);
 
     Window& window_;
     Profiler& profiler_;
@@ -84,6 +103,7 @@ private:
     std::vector<EnvironmentChoice> environment_choices_;
     EnvironmentPack environment_;
     std::unique_ptr<EnvironmentLoader> environment_loader_;
+    std::unique_ptr<EnvironmentEditor> editor_;
     std::optional<std::size_t> pending_environment_index_;
     std::size_t active_environment_index_ = 0;
     std::string environment_error_;
@@ -96,6 +116,8 @@ private:
     std::unique_ptr<DroneRenderer> drones_;
     bool realistic_ = true;
     bool shadows_enabled_ = true;
+    bool hitboxes_visible_ = false;
+    std::string editor_message_;
     float animation_time_seconds_ = 0.0F;
 };
 

@@ -55,6 +55,12 @@ CPMAddPackage(
     DOWNLOAD_ONLY YES
 )
 CPMAddPackage(
+    NAME imguizmo
+    GITHUB_REPOSITORY CedricGuillemet/ImGuizmo
+    GIT_TAG 18cef5e031d8c6973d80284c67f60549fafd78c1
+    DOWNLOAD_ONLY YES
+)
+CPMAddPackage(
     NAME stb
     GITHUB_REPOSITORY nothings/stb
     GIT_TAG f0569113c93ad095470c54bf34a17b36646bbbb5
@@ -75,6 +81,9 @@ CPMAddPackage(
 
 add_subdirectory(third_party/glad)
 add_subdirectory(third_party/imgui_target)
+add_library(imguizmo STATIC "${imguizmo_SOURCE_DIR}/src/ImGuizmo.cpp")
+target_include_directories(imguizmo PUBLIC "${imguizmo_SOURCE_DIR}/src")
+target_link_libraries(imguizmo PUBLIC imgui)
 
 if(MSVC)
     add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/EHsc>)
@@ -151,6 +160,7 @@ add_library(
     src/render/drone_lod.cpp
     src/render/drone_mesh.cpp
     src/render/environment/loader.cpp
+    src/render/environment/editor.cpp
     src/render/environment/pack.cpp
     src/render/live/source.cpp
     src/render/replay/source.cpp
@@ -183,7 +193,7 @@ add_library(render_gl
     src/render/terrain.cpp
     src/render/window.cpp
 )
-target_link_libraries(render_gl PUBLIC render_core glad glfw imgui)
+target_link_libraries(render_gl PUBLIC render_core glad glfw imgui imguizmo)
 target_include_directories(render_gl PRIVATE "${stb_SOURCE_DIR}")
 drone_enable_warnings(render_gl)
 drone_enable_sanitizers(render_gl)

@@ -3,6 +3,7 @@
 #include "render/camera.hpp"
 #include "render/drone_renderer.hpp"
 #include "render/environment/loader.hpp"
+#include "render/environment/editor.hpp"
 #include "render/profiler.hpp"
 #include "render/obstacle_renderer.hpp"
 #include "render/replay/source.hpp"
@@ -102,6 +103,10 @@ Renderer::Renderer(Window& window, Profiler& profiler,
     obstacles_ = std::make_unique<ObstacleRenderer>(
         environment_.directory, environment_.obstacles);
     obstacles_->set_obstacles(environment_.obstacle_placements);
+    editor_ = std::make_unique<EnvironmentEditor>(
+        environment_, [this](const EnvironmentPack& pack, EditorChange change) {
+            apply_editor_pack(pack, change);
+        });
     drones_->set_sun_direction(environment_.sky);
     obstacle_generation_ = 1;
     glEnable(GL_DEPTH_TEST);
@@ -122,6 +127,7 @@ void Renderer::set_live_source(LiveSource* source) {
     live_source_ = source;
     source_ = nullptr;
     if (live_source_ != nullptr) {
+        live_source_->set_default_altitude(environment_.spawn.default_altitude);
         live_source_->set_obstacles(environment_.obstacle_placements);
         obstacle_generation_ = live_source_->obstacle_generation();
         obstacles_->set_obstacles(environment_.obstacle_placements);
@@ -194,12 +200,79 @@ void Renderer::install_environment(EnvironmentPack pack) {
     else obstacles_->set_obstacles(pack.obstacle_placements);
 
     environment_ = std::move(pack);
+    if (editor_ != nullptr) editor_->reset(environment_);
     drones_->set_sun_direction(environment_.sky);
     if (live_source_ != nullptr) {
+        live_source_->set_default_altitude(environment_.spawn.default_altitude);
         live_source_->set_obstacles(environment_.obstacle_placements);
         obstacle_generation_ = live_source_->obstacle_generation();
     } else {
         ++obstacle_generation_;
+    }
+}
+
+EnvironmentEditor& Renderer::editor() noexcept { return *editor_; }
+
+const EnvironmentEditor& Renderer::editor() const noexcept { return *editor_; }
+
+void Renderer::apply_editor_pack(
+    const EnvironmentPack& pack, EditorChange change) {
+    environment_ = pack;
+    if (change == EditorChange::terrain || change == EditorChange::all) {
+        terrain_ = std::make_unique<Terrain>(environment_.directory, environment_.terrain);
+    }
+    if (change == EditorChange::obstacles || change == EditorChange::all) {
+        obstacles_->set_obstacles(environment_.obstacle_placements);
+        if (live_source_ != nullptr) {
+            live_source_->set_obstacles(environment_.obstacle_placements);
+            obstacle_generation_ = live_source_->obstacle_generation();
+        } else {
+            ++obstacle_generation_;
+        }
+    }
+}
+
+std::optional<std::size_t> Renderer::pick_obstacle(
+    const Camera& camera, int x, int y) {
+    return obstacles_->pick(camera.view(), camera.projection(),
+                            window_.width(), window_.height(), x,
+                            window_.height() - 1 - y);
+}
+
+float Renderer::terrain_height_at(float x, float y) const noexcept {
+    return terrain_->height_at(x, y);
+}
+
+bool Renderer::save_environment() {
+    try {
+        editor_->save();
+        editor_message_ = "Saved " + environment_.id + "/pack.json";
+        return true;
+    } catch (const std::exception& error) {
+        editor_message_ = error.what();
+        return false;
+    }
+}
+
+bool Renderer::save_environment_as(std::string_view id, std::string name) {
+    try {
+        EnvironmentPack saved = editor_->save_as(id, std::move(name));
+        const auto existing = std::ranges::find(environment_choices_, saved.id,
+                                                &EnvironmentChoice::id);
+        if (existing == environment_choices_.end()) {
+            environment_choices_.push_back({saved.directory, saved.id, saved.name});
+            active_environment_index_ = environment_choices_.size() - 1;
+        } else {
+            existing->name = saved.name;
+            active_environment_index_ = static_cast<std::size_t>(
+                std::distance(environment_choices_.begin(), existing));
+        }
+        install_environment(std::move(saved));
+        editor_message_ = "Saved new pack " + std::string(id);
+        return true;
+    } catch (const std::exception& error) {
+        editor_message_ = error.what();
+        return false;
     }
 }
 
@@ -233,6 +306,7 @@ void Renderer::draw(Camera& camera, std::uint64_t frame_index,
 
     const int width = window_.width();
     const int height = window_.height();
+    obstacles_->prepare_picking(width, height);
     camera.set_viewport(width, height);
     camera.update(frame_index);
     const auto view = camera.view();
@@ -278,6 +352,9 @@ void Renderer::draw(Camera& camera, std::uint64_t frame_index,
                        environment_.sky, environment_.lighting);
         obstacles_->draw(view, projection, *sky_, realistic_, environment_.sky,
                          environment_.lighting);
+        if (hitboxes_visible_ && realistic_) {
+            obstacles_->draw_hitboxes(view, projection);
+        }
         drones_->draw_opaque(view, projection, *sky_, animation_time_seconds_,
                              shadows_enabled_, environment_.sky,
                              environment_.lighting);

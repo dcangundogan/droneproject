@@ -56,6 +56,15 @@ struct EnvironmentPack {
 [[nodiscard]] EnvironmentPack load_environment_pack(
     const std::filesystem::path& directory);
 
+// Canonical writer used by the editor. Saving in place is atomic; Save As
+// rebases immutable asset references to the new sibling pack directory.
+[[nodiscard]] std::string serialize_environment_pack(
+    const EnvironmentPack& pack, bool pretty = true);
+void save_environment_pack(const EnvironmentPack& pack);
+[[nodiscard]] EnvironmentPack save_environment_pack_as(
+    const EnvironmentPack& pack, const std::filesystem::path& directory,
+    std::string name);
+
 // Returns directories containing a pack.json, ordered by stable directory id.
 [[nodiscard]] std::vector<std::filesystem::path> discover_environment_packs(
     const std::filesystem::path& environments_directory);

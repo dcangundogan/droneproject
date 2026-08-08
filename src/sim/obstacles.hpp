@@ -27,6 +27,10 @@ struct Obstacle {
     std::string stable_id;
     std::string subtype;
     int variant = -1;
+    // Per-placement visual transform. Collision geometry deliberately remains
+    // independent so the editor can reproduce the old ObstacleInspector.
+    float model_yaw_radians = 0.0F;
+    float model_scale = 1.0F;
 
     [[nodiscard]] static Obstacle sphere(Vec3 center, float radius) noexcept;
     [[nodiscard]] static Obstacle cylinder(

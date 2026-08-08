@@ -31,10 +31,19 @@ public:
               std::uint64_t frame_index);
 
 private:
+    void draw_editor(Renderer& renderer, Camera& camera);
+
     GpuTimer ui_gpu_timer_;
     std::optional<std::size_t> selected_drone_;
     bool follow_selected_ = false;
     std::array<char, 32> drone_filter_{};
+    std::array<char, 48> save_as_id_{};
+    std::array<char, 96> save_as_name_{};
+    int palette_subtype_ = 0;
+    int palette_variant_ = 0;
+    int palette_type_ = 1;
+    int gizmo_operation_ = 0;
+    bool placement_armed_ = false;
 };
 
 }  // namespace drone::render

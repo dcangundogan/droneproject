@@ -25,6 +25,7 @@ public:
               bool shadows_enabled, const SkyManifest& sky,
               const LightingManifest& lighting) const;
     [[nodiscard]] bool using_fallback() const noexcept;
+    [[nodiscard]] float height_at(float x, float y) const noexcept;
     void set_albedo_repeat(float repeat) noexcept;
 
 private:
