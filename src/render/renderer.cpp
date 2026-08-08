@@ -109,6 +109,11 @@ Renderer::~Renderer() {
     if (vao_ != 0) glDeleteVertexArrays(1, &vao_);
 }
 
+void Renderer::set_source(ReplaySource* source) {
+    source_ = source;
+    if (source_ != nullptr) instances_.reset(source_->current().count);
+}
+
 void Renderer::draw(Camera& camera, std::uint64_t frame_index) {
     FrameView frame{};
     {

@@ -268,3 +268,72 @@ Final acceptance on 2026-08-02:
 - The exporter provenance check accepted the archived checkout at the pinned
   commit, and the native retirement smoke test exited successfully without a
   Python process in the simulation path.
+
+## Phase R0 checkpoint
+
+The first native-renderer phase now has a GLFW/OpenGL 4.5 window, protocol-v1
+JSONL replay source with binary sidecar cache, z-up camera, one instanced cube
+per drone, persistently mapped triple-buffered instance storage, asynchronous
+GPU timer queries, an ImGui timing HUD, replay controls, CSV profiling, and PNG
+readback. `drone-sim` remains GL-free and the browser WebSocket viewer remains
+available alongside `drone-view`.
+
+The Windows Release targets were configured and built on 2026-08-08 with MSVC
+19.44.35219.0, CUDA 12.9.86, driver 610.74, and an RTX 4070 Laptop GPU. This
+session inherited duplicate `PATH`/`Path` environment keys, so its non-persistent
+child-process normalization preceded the ordinary preset commands:
+
+```powershell
+cmake --fresh --preset windows-cuda
+cmake --build --preset windows-cuda
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File scripts\r0_acceptance.ps1
+```
+
+The script internally generated the fixture with:
+
+```powershell
+out\build\windows-cuda\Release\drone-sim.exe `
+  --backend gpu --headless --drones 10000 --duration 10 `
+  --scenario none --no-websocket --record out\fixture-10000.jsonl.partial
+```
+
+It then atomically renamed the completed recording and rendered it with:
+
+```powershell
+out\build\windows-cuda\Release\drone-view.exe `
+  --replay out\fixture-10000.jsonl --loop --camera path:orbit `
+  --frames 1800 --profile out\r0-profile.csv --screenshot out\r0.png
+```
+
+Fixture generation took 10.39 wall seconds. The JSONL is 32,872,964 bytes
+(31.4 MiB), contains 21 full 10,000-drone state envelopes plus metadata and
+obstacles, and produced a 3,785,232-byte sidecar. This is materially smaller
+than the design draft's 400--500 MiB estimate: protocol-v1 text serialization
+limited this wall-timed recording to 21 publications rather than the estimated
+300. The 11.76-second state timeline still moves and loops, and the acceptance
+screenshot visibly contains the 10,000 status-tinted cubes.
+
+The 1,800-frame fixed-path run completed in 12.94 wall seconds on the 144 Hz
+display. Measured totals combine each CSV frame's CPU `frame` and `present`
+samples rather than adding summary percentiles:
+
+| Metric | Mean ms | p99 ms |
+|:---|---:|---:|
+| Total frame | 6.948 | 7.057 |
+| CPU frame (replay + pack + opaque + UI) | 0.810 | 1.284 |
+| Instance pack | 0.029 | 0.049 |
+| Opaque CPU | 0.121 | 0.195 |
+| Opaque GPU | 0.397 | 2.290 |
+| UI CPU | 0.640 | 1.064 |
+| UI GPU | 0.023 | 0.135 |
+| Present CPU | 6.138 | 6.519 |
+
+The mean and p99 are below the 16.667 ms 60 FPS budget, and the CPU render
+thread plus both measured GPU passes are within the R0/R2 budgets. However,
+frames 218 and 478 took 18.275 ms and 17.786 ms respectively, entirely in
+presentation waits (17.633 ms and 17.239 ms). The profiler therefore reports
+two dropped frames. Under the scripted check's strict mean <= 16.667 ms,
+p99 <= 16.667 ms, and zero-drop rule, **R0 acceptance did not pass**. No R2 LOD,
+draw-call, instance-compression, or shadow-resolution fix was applied ahead of
+its phase. The evidence is `out/r0-profile.csv` and `out/r0.png`.

@@ -20,7 +20,9 @@ public:
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
 
-    void set_source(ReplaySource* source) noexcept { source_ = source; }
+    // Preallocates instance storage for the source outside the profiled frame
+    // loop. A later source with more drones may still grow it in draw().
+    void set_source(ReplaySource* source);
     void draw(Camera& camera, std::uint64_t frame_index);
 
 private:

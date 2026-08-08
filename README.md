@@ -90,21 +90,35 @@ Use `--backend auto` for native crossover-based dispatch, `--all-pairs` for the
 reference neighbor search, and `--help` for the complete runner interface.
 `DRONE_BACKEND=cpu_par` or `DRONE_BACKEND=gpu` overrides automatic dispatch.
 
-Smoke-test the native renderer foundation and save its final frame:
+### Native replay renderer
+
+Render a protocol-v1 JSONL recording in the additional native window:
 
 ```powershell
-.\out\build\dev\drone-view.exe --frames 5 `
-  --screenshot .\out\r0-clear.png
+.\out\build\windows-cuda\Release\drone-view.exe `
+  --replay .\out\state.jsonl --loop --camera path:orbit `
+  --frames 1800 --profile .\out\profile.csv `
+  --screenshot .\out\frame.png
 ```
 
-Run `drone-view --help` for the replay, camera, profiling, and window flags.
-For example, render an existing JSONL recording with a deterministic camera and
-write its frame timings:
+`--camera` accepts interactive `orbit`, deterministic `path:orbit`, and
+`fixed:viewer-default`. `--frames 0` runs until the window closes; a positive
+value enables scripted exit. `--width` and `--height` set the initial window,
+while `--profile` and `--screenshot` write the measured CSV and final PNG.
+`--loop` repeats the recording. `--realistic` and `--debug` select the initial
+visual mode for the asset phases; R0 cubes always use status tinting.
+
+Run the fixed R0 performance check with Windows PowerShell 5.1 or newer:
 
 ```powershell
-.\out\build\dev\drone-view.exe --replay state.jsonl `
-  --camera path:orbit --profile out\profile.csv
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File .\scripts\r0_acceptance.ps1
 ```
+
+The 2026-08-08 checkpoint rendered all 10,000 cubes with 6.948 ms mean and
+7.057 ms p99 total frame time, but two 17--18 ms presentation outliers made the
+strict zero-drop result a **failure**. See `docs/cpp-port-notes.md` for the exact
+commands and per-stage measurements; no 60 FPS acceptance is claimed yet.
 
 ## Benchmark and plot
 

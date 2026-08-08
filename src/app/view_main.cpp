@@ -6,12 +6,16 @@
 #include "render/replay/source.hpp"
 #include "render/window.hpp"
 
+#include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <filesystem>
 #include <iostream>
+#include <limits>
 #include <memory>
+#include <stdexcept>
 #include <string>
 
 int main(int argc, char** argv) {
@@ -37,7 +41,13 @@ int main(int argc, char** argv) {
             }
         }
 
-        drone::render::Profiler profiler;
+        if (options.frames > static_cast<std::uint64_t>(
+                                 std::numeric_limits<std::size_t>::max())) {
+            throw std::invalid_argument("--frames is too large for this platform");
+        }
+        const std::size_t profile_window = std::max<std::size_t>(
+            1024, static_cast<std::size_t>(options.frames));
+        drone::render::Profiler profiler(profile_window);
         drone::render::Renderer renderer(window, profiler);
         renderer.set_source(source.get());
         drone::render::Hud hud(window, profiler);
