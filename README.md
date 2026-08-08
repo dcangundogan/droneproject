@@ -11,10 +11,11 @@ search is a uniform spatial grid; `--all-pairs` retains the deterministic O(N²)
 reference path. Backend auto-selection uses the measured native crossover of
 1,250 drones on an RTX 4070 Laptop.
 
-The native renderer is complete through R5. `drone-view` provides replay and
+The native renderer is complete through R6. `drone-view` provides replay and
 in-process live-engine sources, real drone and world assets, three compacted
 LODs, shadows, CUDA–OpenGL zero-copy instance packing, z-up camera modes,
-selection/follow panels, profiling, scripted PNG readback, an ImGui HUD,
+shared selection/follow panels, interactive orbit/pan/zoom controls, profiling,
+scripted PNG readback, a DPI-aware ImGui HUD,
 asynchronously swappable environment packs, and a live environment editor. The
 editor supports GPU picking, ImGuizmo transforms, obstacle placement/deletion,
 independent visual and collision-shape editing, terrain parameters, save/save-as,
@@ -22,7 +23,7 @@ and a 50-operation undo/redo history. Edits use the simulation's normal obstacle
 update path, so drones react immediately. The browser viewer reads the same pack
 tree and can run alongside the native window.
 
-Simulation port phases 0–7 and native-renderer phases R0–R5 are complete.
+Simulation port phases 0–7 and native-renderer phases R0–R6 are complete.
 
 ## Requirements
 
@@ -126,9 +127,17 @@ serialization between them:
 ```
 
 `--backend auto|cpu|gpu` and `--drones N` configure live mode. The Drones and
-Drone Detail panels provide numeric search, selection, telemetry, and a camera
-follow toggle. Selecting a CUDA drone enables a small explicit telemetry
+Drone Detail panels provide allocation-free clipped numeric search, shared
+selection, telemetry, focus, and camera follow. Battery and health use the
+simulation's 0–100 percentage convention and are marked unavailable in replay.
+Selecting a CUDA drone enables a small explicit telemetry
 readback; the normal unselected render path remains device-resident.
+
+In interactive `orbit` mode, left-drag orbits, middle-drag or Shift+left-drag
+pans, and the wheel zooms proportionally. `F` focuses the selected drone and
+`R` resets the orbit pose. `F1` toggles controls, `F3` toggles performance, and
+Escape collapses the drone list. Arrow and PageUp/PageDown keys navigate the
+list. ImGui panels and the environment gizmo always take input priority.
 
 `--camera` accepts interactive `orbit`, deterministic `path:orbit`, and
 `fixed:viewer-default`. `--frames 0` runs until the window closes; a positive
@@ -239,6 +248,19 @@ placing an obstacle, and identical reload after save-as. It also starts a real
 OpenGL viewer to exercise the ImGuizmo and R32UI GPU-picking paths. Pass
 `-SkipViewer` only when running the GL-free contract tests without a display.
 
+Run the R6 interactive-camera and HUD-shell gate with:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File .\scripts\r6_acceptance.ps1 `
+  -BuildDir .\out\build\windows-cuda\Release
+```
+
+R6 verifies shared selection, camera input priority and deterministic scripted
+modes, responsive DPI-aware layouts, framebuffer-scaled picking coordinates,
+real OpenGL startup at the target resolutions, and the 2,000-drone frame-p99
+limit against the captured pre-R6 profile.
+
 ## Benchmark and plot
 
 The CUDA preset builds the native benchmark. It reports median and p99 control
@@ -285,6 +307,6 @@ recording comparison utility are development/provenance tools only.
 - `benchmark`: plotting-only post-processing
 - `scripts`: golden-trace provenance and recording comparison tools
 
-Simulation port phases 0–7 and native-renderer phases R0–R5 are complete.
+Simulation port phases 0–7 and native-renderer phases R0–R6 are complete.
 Detailed parity results, benchmark measurements, known source-behavior
 conflicts, and acceptance evidence are preserved in `docs/cpp-port-notes.md`.
