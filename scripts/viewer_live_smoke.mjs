@@ -2,13 +2,16 @@ import { writeFile } from 'node:fs/promises';
 
 const endpoint = process.argv[2] ?? 'http://127.0.0.1:9222';
 const screenshot = process.argv[3] ?? 'out/phase6-viewer.png';
+const expectedCount = process.argv[4] ?? '10000';
+const pageMarker = process.argv[5] ?? '127.0.0.1:4173';
+const enableRealistic = process.argv[6] === 'true';
 const deadline = Date.now() + 10_000;
 let target;
 while (Date.now() < deadline) {
   try {
     const targets = await (await fetch(`${endpoint}/json`)).json();
     target = targets.find((candidate) =>
-      candidate.type === 'page' && candidate.url.includes('127.0.0.1:4173'));
+      candidate.type === 'page' && candidate.url.includes(pageMarker));
     if (target) break;
   } catch {}
   await new Promise((resolve) => setTimeout(resolve, 100));
@@ -68,11 +71,42 @@ while (Date.now() < deadline) {
     returnByValue: true,
   });
   status = JSON.parse(result.result.value);
-  if (status.connection?.trim() === 'CONNECTED' && status.count?.trim() === '10000') break;
+  if (status.connection?.trim() === 'CONNECTED' && status.count?.trim() === expectedCount) break;
   await new Promise((resolve) => setTimeout(resolve, 200));
 }
-if (status?.connection?.trim() !== 'CONNECTED' || status?.count?.trim() !== '10000') {
+if (status?.connection?.trim() !== 'CONNECTED' || status?.count?.trim() !== expectedCount) {
   throw new Error(`viewer did not render the live run: ${JSON.stringify(status)}`);
+}
+if (enableRealistic) {
+  const toggle = await command('Runtime.evaluate', {
+    expression: `(() => {
+      const button = document.querySelector('[data-testid="realistic-toggle"]');
+      if (!button) return 'missing';
+      if (button.getAttribute('aria-pressed') !== 'true') button.click();
+      return button.getAttribute('aria-pressed');
+    })()`,
+    returnByValue: true,
+  });
+  if (toggle.result.value === 'missing') {
+    throw new Error('viewer realistic toggle was not found');
+  }
+  const realisticDeadline = Date.now() + 10_000;
+  let realisticEnabled = false;
+  while (Date.now() < realisticDeadline) {
+    const result = await command('Runtime.evaluate', {
+      expression: `document.querySelector('[data-testid="realistic-toggle"]')?.getAttribute('aria-pressed')`,
+      returnByValue: true,
+    });
+    if (result.result.value === 'true') {
+      realisticEnabled = true;
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  if (!realisticEnabled) throw new Error('viewer realistic mode did not activate');
+  // Terrain, HDR, and five obstacle variants load asynchronously after the
+  // mode switch. Give the browser several render frames before capture.
+  await new Promise((resolve) => setTimeout(resolve, 5000));
 }
 const capture = await command('Page.captureScreenshot', { format: 'png' });
 await writeFile(screenshot, Buffer.from(capture.data, 'base64'));

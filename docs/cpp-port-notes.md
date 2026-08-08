@@ -337,3 +337,51 @@ two dropped frames. Under the scripted check's strict mean <= 16.667 ms,
 p99 <= 16.667 ms, and zero-drop rule, **R0 acceptance did not pass**. No R2 LOD,
 draw-call, instance-compression, or shadow-resolution fix was applied ahead of
 its phase. The evidence is `out/r0-profile.csv` and `out/r0.png`.
+
+## Phase R1 checkpoint
+
+R1 adds the real displaced terrain and punched-out skirt frame, an
+equirectangular HDR background with SH9 diffuse irradiance, and instanced GLB
+obstacles batched per `(subtype, variant, material)`. Missing terrain or sky
+assets fall back to the debug scene, while missing or broken obstacle variants
+are isolated and use their primitive collision hitboxes. The house auxiliary
+material blocklist removes the known floating `Stairs` geometry.
+
+Acceptance was run on 2026-08-08 from the CPU developer build. Catch2 exposes
+the obstacle-transform marker as a tag rather than a discovered CTest name, so
+the complete eight-case transform check was invoked directly:
+
+```powershell
+cmake --build --preset dev
+out\build\dev\swarm_tests.exe "[obstacle-transform]"
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File scripts\r1_side_by_side.ps1
+```
+
+The transform suite passed 43 assertions across all eight cases. The comparison
+script generated a fresh 50-drone/36-obstacle fixture, started a 120-second CPU
+WebSocket run, served the retired Vite viewer on port 5173, enabled its realistic
+mode through the existing dependency-free DevTools automation, and captured:
+
+- `out/r1-native.png` from `drone-view --camera fixed:viewer-default --frames 60`
+- `out/r1-browser.png` from the retired viewer's default camera
+
+The visual comparison passed the R1 transform criteria for all five calibrated
+variants:
+
+| Variant | Ground contact | Relative scale / offset | Yaw |
+|:---|:---:|:---:|:---:|
+| tree 0 (`scale 1.08`, sink 4.0 m) | Match | Match | Match |
+| tree 1 (`scale 1.95`, sink 5.9 m) | Match | Match | Match |
+| tree 2 (`scale 1.52`, sink 6.95 m) | Match | Match | Match |
+| house 0 (`scale 0.96`) | Match | Match | Match |
+| house 1 (`scale 1.78`, tuned offset) | Match | Match | Match |
+
+No manifest calibration was changed. The browser capture includes embedded GLB
+material textures that the R1 native material path does not yet upload, so
+surface appearance differs even though geometry and transforms match. The
+native terrain also has a darker tone response. Those differences are recorded
+as appearance limitations; they do not change the explicit R1 acceptance axes
+of ground contact, relative scale, and yaw. Both renderers show the five model
+variants at their corresponding stable obstacle positions, and neither native
+house variant contains the filtered floating-stairs artefact.
