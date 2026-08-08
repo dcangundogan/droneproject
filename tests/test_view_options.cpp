@@ -72,3 +72,17 @@ TEST_CASE("fixed camera mode is selectable by name", "[r0][cli]") {
     const auto options = drone::parse_view_options(3, argv);
     REQUIRE(options.camera == drone::render::CameraMode::fixed_viewer_default);
 }
+
+TEST_CASE("R3 live source options select backend and drone count", "[r3][cli]") {
+    const char* argv[] = {
+        "drone-view", "--live", "--backend", "gpu", "--drones", "10000"};
+    const auto options = drone::parse_view_options(6, argv);
+    REQUIRE(options.live);
+    REQUIRE(options.backend == drone::ViewBackend::cuda);
+    REQUIRE(options.drones == 10000);
+}
+
+TEST_CASE("live and replay sources are mutually exclusive", "[r3][cli]") {
+    const char* argv[] = {"drone-view", "--live", "--replay", "state.jsonl"};
+    REQUIRE_THROWS_AS(drone::parse_view_options(4, argv), std::invalid_argument);
+}

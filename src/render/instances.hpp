@@ -20,12 +20,16 @@ public:
     // Allocates triple-buffered persistent storage once; subsequent calls
     // retain it unless the requested capacity grows.
     void reset(std::size_t capacity);
+    // Allocates one unmapped VBO suitable for CUDA graphics registration.
+    // Switching storage modes recreates the buffer even at equal capacity.
+    void reset_device(std::size_t capacity);
     [[nodiscard]] std::size_t capacity() const noexcept { return capacity_; }
 
     // Waits for the current ring slot, then exposes its mapped memory for
     // direct in-place packing. No allocation occurs on this path.
     [[nodiscard]] std::span<Instance> begin_write() noexcept;
     void end_write(std::size_t count) noexcept;
+    void publish_device_count(std::size_t count) noexcept;
 
     // Must be called after the draw which consumes the published slot. The
     // fence belongs after that draw, never between packing and drawing.
@@ -45,6 +49,7 @@ private:
     std::size_t count_ = 0;
     std::size_t slot_ = 0;
     bool writing_ = false;
+    bool device_storage_ = false;
     std::array<GLsync, ring_depth_> fences_{};
 };
 

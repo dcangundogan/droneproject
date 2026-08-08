@@ -150,6 +150,7 @@ add_library(
     src/render/coords.cpp
     src/render/drone_lod.cpp
     src/render/drone_mesh.cpp
+    src/render/live/source.cpp
     src/render/replay/source.cpp
     src/render/profiler.cpp
 )
@@ -212,6 +213,14 @@ if(DRONE_ENABLE_CUDA)
         CUDA_STANDARD_REQUIRED ON
     )
 
+    target_sources(render_gl PRIVATE src/render/cuda/instance_packer.cu)
+    set_target_properties(
+        render_gl PROPERTIES
+        CUDA_ARCHITECTURES "${DRONE_CUDA_ARCHITECTURES}"
+        CUDA_STANDARD 20
+        CUDA_STANDARD_REQUIRED ON
+    )
+
     add_executable(swarm-benchmark bench/backend_benchmark.cpp)
     target_link_libraries(swarm-benchmark PRIVATE swarm_core)
     drone_enable_warnings(swarm-benchmark)
@@ -262,6 +271,7 @@ if(DRONE_BUILD_TESTS)
         tests/test_obstacle_transform.cpp
         tests/test_view_options.cpp
         tests/test_instances.cpp
+        tests/test_live_source.cpp
     )
     if(DRONE_ENABLE_CUDA)
         target_sources(swarm_tests PRIVATE tests/test_cuda_kernels.cpp)

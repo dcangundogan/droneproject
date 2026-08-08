@@ -37,6 +37,20 @@ bool cuda_available() {
     return cudaGetDeviceCount(&count) == cudaSuccess && count > 0;
 }
 
+TEST_CASE("CUDA backend exposes device state and bounded telemetry", "[cuda][r3]") {
+    if (!cuda_available()) SKIP("CUDA runtime/device unavailable");
+    drone::SimulationConfig config;
+    config.num_drones = 25;
+    auto backend = drone::make_backend(drone::BackendKind::cuda, config);
+    const auto device = backend->device_state();
+    REQUIRE(device.has_value());
+    REQUIRE(device->positions_xyz != nullptr);
+    REQUIRE(device->velocities_xyz != nullptr);
+    REQUIRE(device->count == 25);
+    REQUIRE(backend->read_drone(0).has_value());
+    REQUIRE_FALSE(backend->read_drone(25).has_value());
+}
+
 std::vector<float> make_positions(std::size_t count) {
     std::vector<float> result(count * 3U);
     for (std::size_t i = 0; i < count; ++i) {

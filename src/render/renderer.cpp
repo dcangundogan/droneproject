@@ -5,6 +5,7 @@
 #include "render/profiler.hpp"
 #include "render/obstacle_renderer.hpp"
 #include "render/replay/source.hpp"
+#include "render/live/source.hpp"
 #include "render/sky.hpp"
 #include "render/terrain.hpp"
 #include "render/window.hpp"
@@ -46,9 +47,23 @@ Renderer::~Renderer() = default;
 
 void Renderer::set_source(ReplaySource* source) {
     source_ = source;
+    live_source_ = nullptr;
     if (source_ != nullptr) {
         drones_->reset(source_->current().count);
         obstacles_->set_obstacles(source_->obstacles());
+    } else {
+        obstacles_->set_obstacles({});
+    }
+}
+
+void Renderer::set_live_source(LiveSource* source) {
+    live_source_ = source;
+    source_ = nullptr;
+    if (live_source_ != nullptr) {
+        obstacles_->set_obstacles(live_source_->obstacles());
+        if (!live_source_->device_state().has_value()) {
+            drones_->reset(live_source_->count());
+        }
     } else {
         obstacles_->set_obstacles({});
     }
@@ -60,6 +75,7 @@ void Renderer::draw(Camera& camera, std::uint64_t frame_index,
     {
         ScopedCpuTimer timer(profiler_, Stage::replay);
         if (source_ != nullptr) frame = source_->current();
+        else if (live_source_ != nullptr) frame = live_source_->current();
     }
 
     const int width = window_.width();
@@ -71,8 +87,18 @@ void Renderer::draw(Camera& camera, std::uint64_t frame_index,
     animation_time_seconds_ += std::max(delta_seconds, 0.0F);
     {
         ScopedCpuTimer timer(profiler_, Stage::pack);
-        static_cast<void>(drones_->pack(
-            frame, projection * view, camera.position(), realistic_));
+#ifdef DRONE_HAS_CUDA
+        const auto device = live_source_ != nullptr
+            ? live_source_->device_state() : std::nullopt;
+        if (device.has_value()) {
+            static_cast<void>(drones_->pack_device(
+                *device, projection * view, camera.position(), realistic_));
+        } else
+#endif
+        {
+            static_cast<void>(drones_->pack(
+                frame, projection * view, camera.position(), realistic_));
+        }
     }
 
     {

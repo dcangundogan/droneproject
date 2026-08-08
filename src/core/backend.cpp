@@ -43,6 +43,17 @@ std::optional<BackendKind> parse_backend_override(const char* value) {
 
 }  // namespace
 
+std::optional<DroneTelemetry> ISwarmBackend::read_drone(
+    std::size_t index) const noexcept {
+    const SwarmState& state = read_state();
+    if (index >= state.size()) return std::nullopt;
+    return DroneTelemetry{
+        state.x[index], state.y[index], state.z[index],
+        state.vx[index], state.vy[index], state.vz[index], state.yaw[index],
+        state.battery[index], state.health[index], state.armed[index] != 0,
+        state.crashed[index] != 0};
+}
+
 BackendKind pick_backend(std::size_t count, bool cuda_available) {
 #ifdef _WIN32
     char* environment_value = nullptr;

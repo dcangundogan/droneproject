@@ -13,6 +13,7 @@ class DroneRenderer;
 class ObstacleRenderer;
 class Profiler;
 class ReplaySource;
+class LiveSource;
 class Sky;
 class Terrain;
 class Window;
@@ -29,6 +30,7 @@ public:
     // Preallocates instance storage for the source outside the profiled frame
     // loop. A later source with more drones may still grow it in draw().
     void set_source(ReplaySource* source);
+    void set_live_source(LiveSource* source);
     void draw(Camera& camera, std::uint64_t frame_index, float delta_seconds);
     [[nodiscard]] bool realistic() const noexcept { return realistic_; }
     void set_realistic(bool value) noexcept { realistic_ = value; }
@@ -41,6 +43,7 @@ private:
     GpuTimer shadow_gpu_timer_;
     GpuTimer opaque_gpu_timer_;
     ReplaySource* source_ = nullptr;
+    LiveSource* live_source_ = nullptr;
     std::unique_ptr<Sky> sky_;
     std::unique_ptr<Terrain> terrain_;
     std::unique_ptr<ObstacleRenderer> obstacles_;

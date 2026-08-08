@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -22,6 +23,29 @@ enum class NeighborSearch {
     all_pairs,
 };
 
+// Borrowed device-resident state exposed by GPU backends. The renderer treats
+// the pointers as opaque unless DRONE_HAS_CUDA is enabled; keeping CUDA headers
+// out of this public contract preserves CPU-only builds.
+struct DeviceSwarmView {
+    const float* positions_xyz = nullptr;
+    const float* velocities_xyz = nullptr;
+    std::size_t count = 0;
+};
+
+struct DroneTelemetry {
+    float x = 0.0F;
+    float y = 0.0F;
+    float z = 0.0F;
+    float vx = 0.0F;
+    float vy = 0.0F;
+    float vz = 0.0F;
+    float yaw = 0.0F;
+    float battery = 1.0F;
+    float health = 1.0F;
+    bool armed = true;
+    bool crashed = false;
+};
+
 [[nodiscard]] BackendKind pick_backend(
     std::size_t count, bool cuda_available
 );
@@ -36,6 +60,11 @@ public:
     virtual void compute_control(float dt) = 0;
     virtual void integrate(float dt) = 0;
     [[nodiscard]] virtual const SwarmState& read_state() const noexcept = 0;
+    [[nodiscard]] virtual std::optional<DeviceSwarmView> device_state() const noexcept {
+        return std::nullopt;
+    }
+    [[nodiscard]] virtual std::optional<DroneTelemetry> read_drone(
+        std::size_t index) const noexcept;
 };
 
 [[nodiscard]] std::unique_ptr<ISwarmBackend> make_backend(

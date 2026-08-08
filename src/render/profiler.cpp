@@ -230,6 +230,7 @@ void Profiler::write_csv(const std::filesystem::path& path) const {
 const char* Profiler::stage_name(Stage stage) noexcept {
     switch (stage) {
         case Stage::frame:   return "frame";
+        case Stage::sim:     return "sim";
         case Stage::replay:  return "replay";
         case Stage::pack:    return "pack";
         case Stage::shadow:  return "shadow";

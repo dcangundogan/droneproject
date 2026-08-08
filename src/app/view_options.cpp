@@ -38,6 +38,13 @@ bool parse_on_off(std::string_view value, std::string_view option) {
     throw std::invalid_argument(std::string(option) + " must be on or off");
 }
 
+ViewBackend parse_backend(std::string_view value) {
+    if (value == "auto") return ViewBackend::automatic;
+    if (value == "cpu") return ViewBackend::cpu;
+    if (value == "gpu") return ViewBackend::cuda;
+    throw std::invalid_argument("--backend must be auto, cpu, or gpu");
+}
+
 }  // namespace
 
 ViewOptions parse_view_options(int argc, const char* const* argv) {
@@ -56,6 +63,13 @@ ViewOptions parse_view_options(int argc, const char* const* argv) {
             options.shadows = parse_on_off(require_value(i, argc, argv), arg);
         } else if (arg == "--replay") {
             options.replay = std::filesystem::path(require_value(i, argc, argv));
+        } else if (arg == "--live") {
+            options.live = true;
+        } else if (arg == "--backend") {
+            options.backend = parse_backend(require_value(i, argc, argv));
+        } else if (arg == "--drones") {
+            options.drones = parse_integer<std::size_t>(require_value(i, argc, argv), arg);
+            if (options.drones == 0) throw std::invalid_argument("--drones must be positive");
         } else if (arg == "--camera") {
             options.camera = parse_camera(require_value(i, argc, argv));
         } else if (arg == "--frames") {
@@ -76,6 +90,9 @@ ViewOptions parse_view_options(int argc, const char* const* argv) {
             throw std::invalid_argument("unknown option: " + std::string(arg));
         }
     }
+    if (options.live && options.replay.has_value()) {
+        throw std::invalid_argument("--live and --replay are mutually exclusive");
+    }
     return options;
 }
 
@@ -83,6 +100,9 @@ std::string view_usage() {
     return
         "Usage: drone-view [options]\n"
         "  --replay PATH             Load a protocol-v1 JSONL recording\n"
+        "  --live                    Run the native engine in this process\n"
+        "  --backend auto|cpu|gpu    Live engine backend (default auto)\n"
+        "  --drones N                Live drone count (default 10000)\n"
         "  --loop                    Loop replay playback\n"
         "  --camera MODE             orbit, path:orbit, or fixed:viewer-default\n"
         "  --frames N                Exit after N rendered frames; 0 runs until closed\n"

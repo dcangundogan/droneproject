@@ -1,6 +1,7 @@
 #pragma once
 
 #include "render/drone_lod.hpp"
+#include "core/backend.hpp"
 
 #include <cstddef>
 #include <filesystem>
@@ -24,6 +25,11 @@ public:
     [[nodiscard]] PackedDroneCounts pack(
         const FrameView& frame, const glm::mat4& view_projection,
         glm::vec3 camera_position, bool realistic);
+#ifdef DRONE_HAS_CUDA
+    [[nodiscard]] PackedDroneCounts pack_device(
+        DeviceSwarmView state, const glm::mat4& view_projection,
+        glm::vec3 camera_position, bool realistic);
+#endif
 
     void draw_shadow(bool enabled);
     void draw_opaque(const glm::mat4& view, const glm::mat4& projection,

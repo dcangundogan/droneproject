@@ -6,7 +6,7 @@
 
 namespace drone::render {
 
-enum class Stage { frame, replay, pack, shadow, opaque, ui, present, count_ };
+enum class Stage { frame, sim, replay, pack, shadow, opaque, ui, present, count_ };
 
 class Profiler {
 public:

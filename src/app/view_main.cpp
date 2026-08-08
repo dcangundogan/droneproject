@@ -4,6 +4,7 @@
 #include "render/profiler.hpp"
 #include "render/renderer.hpp"
 #include "render/replay/source.hpp"
+#include "render/live/source.hpp"
 #include "render/window.hpp"
 
 #include <algorithm>
@@ -29,6 +30,7 @@ int main(int argc, char** argv) {
         drone::render::Window window(
             {options.width, options.height, "Drone Swarm", options.vsync});
         std::unique_ptr<drone::render::ReplaySource> source;
+        std::unique_ptr<drone::render::LiveSource> live_source;
         std::string replay_error;
         if (options.replay.has_value()) {
             try {
@@ -40,6 +42,17 @@ int main(int argc, char** argv) {
                 if (options.frames != 0) throw;
                 replay_error = error.what();
             }
+        }
+        if (options.live) {
+            drone::BackendKind backend = drone::BackendKind::cpu_parallel;
+            if (options.backend == drone::ViewBackend::cuda) {
+                backend = drone::BackendKind::cuda;
+            } else if (options.backend == drone::ViewBackend::automatic) {
+                backend = drone::pick_backend(
+                    options.drones, drone::cuda_runtime_available());
+            }
+            live_source = std::make_unique<drone::render::LiveSource>(
+                options.drones, backend);
         }
 
         if (options.frames > static_cast<std::uint64_t>(
@@ -53,6 +66,7 @@ int main(int argc, char** argv) {
             window, profiler, std::filesystem::path(DRONE_ASSET_DIR),
             options.realistic, options.shadows);
         renderer.set_source(source.get());
+        if (live_source != nullptr) renderer.set_live_source(live_source.get());
         drone::render::Hud hud(window, profiler);
         drone::render::Camera camera;
         camera.set_mode(options.camera);
@@ -69,11 +83,17 @@ int main(int argc, char** argv) {
                 drone::render::ScopedCpuTimer timer(profiler, drone::render::Stage::frame);
                 window.poll();
                 if (source != nullptr) source->advance(delta.count());
+                if (live_source != nullptr) {
+                    drone::render::ScopedCpuTimer sim_timer(
+                        profiler, drone::render::Stage::sim);
+                    live_source->advance(delta.count());
+                }
                 renderer.draw(camera, frame, static_cast<float>(delta.count()));
                 {
                     drone::render::ScopedCpuTimer ui_timer(
                         profiler, drone::render::Stage::ui);
-                    hud.draw(profiler, source.get(), renderer, replay_error, frame);
+                    hud.draw(profiler, source.get(), live_source.get(), renderer,
+                             camera, replay_error, frame);
                 }
             }
             {

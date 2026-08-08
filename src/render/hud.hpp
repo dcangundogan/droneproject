@@ -3,13 +3,17 @@
 #include "render/gl/gpu_timer.hpp"
 
 #include <cstdint>
+#include <array>
+#include <optional>
 #include <string_view>
 
 namespace drone::render {
 
 class Profiler;
 class ReplaySource;
+class LiveSource;
 class Renderer;
+class Camera;
 class Window;
 
 class Hud {
@@ -22,11 +26,15 @@ public:
     // `source` may be null. A non-empty error is rendered prominently while
     // leaving the empty scene and controls responsive.
     void draw(const Profiler& profiler, ReplaySource* source,
-              Renderer& renderer, std::string_view error,
+              LiveSource* live_source, Renderer& renderer, Camera& camera,
+              std::string_view error,
               std::uint64_t frame_index);
 
 private:
     GpuTimer ui_gpu_timer_;
+    std::optional<std::size_t> selected_drone_;
+    bool follow_selected_ = false;
+    std::array<char, 32> drone_filter_{};
 };
 
 }  // namespace drone::render

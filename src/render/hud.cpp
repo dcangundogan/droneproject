@@ -2,7 +2,9 @@
 
 #include "render/profiler.hpp"
 #include "render/replay/source.hpp"
+#include "render/live/source.hpp"
 #include "render/renderer.hpp"
+#include "render/camera.hpp"
 #include "render/window.hpp"
 
 #include <imgui.h>
@@ -14,6 +16,9 @@
 #include <cmath>
 #include <cstddef>
 #include <stdexcept>
+#include <charconv>
+#include <limits>
+#include <string>
 
 namespace drone::render {
 namespace {
@@ -123,6 +128,92 @@ void draw_render_settings(Renderer& renderer) {
     ImGui::End();
 }
 
+std::optional<std::size_t> parse_drone_filter(const std::array<char, 32>& text) {
+    if (text[0] == '\0') return std::nullopt;
+    std::size_t value = 0;
+    const char* begin = text.data();
+    const char* end = begin;
+    while (*end >= '0' && *end <= '9') ++end;
+    if (end == begin || *end != '\0') return std::nullopt;
+    const auto result = std::from_chars(begin, end, value);
+    return result.ec == std::errc{} ? std::optional<std::size_t>{value}
+                                    : std::nullopt;
+}
+
+void draw_drone_panels(
+    ReplaySource* replay, LiveSource* live, Camera& camera,
+    std::optional<std::size_t>& selected, bool& follow,
+    std::array<char, 32>& filter) {
+    const FrameView frame = replay != nullptr
+        ? replay->current() : (live != nullptr ? live->current() : FrameView{});
+    if (selected.has_value() && *selected >= frame.count) selected.reset();
+
+    ImGui::SetNextWindowSize(ImVec2(330.0F, 430.0F), ImGuiCond_FirstUseEver);
+    // The list is available immediately but starts collapsed: formatting even
+    // the clipped visible slice is editor/UI work and must not consume the
+    // normal 10k render-path budget until the operator opens the panel.
+    ImGui::SetNextWindowCollapsed(true, ImGuiCond_FirstUseEver);
+    if (ImGui::Begin("Drones")) {
+        ImGui::InputTextWithHint("##drone-search", "Drone ID", filter.data(), filter.size());
+        const auto exact = parse_drone_filter(filter);
+        ImGui::BeginChild("drone-list", ImVec2(0.0F, 0.0F), ImGuiChildFlags_Borders);
+        if (exact.has_value()) {
+            if (*exact < frame.count) {
+                const std::string label = "Drone " + std::to_string(*exact);
+                if (ImGui::Selectable(label.c_str(), selected == exact)) selected = exact;
+            } else {
+                ImGui::TextDisabled("No matching drone");
+            }
+        } else if (filter[0] == '\0') {
+            ImGuiListClipper clipper;
+            clipper.Begin(static_cast<int>(std::min<std::size_t>(
+                frame.count, static_cast<std::size_t>(std::numeric_limits<int>::max()))));
+            while (clipper.Step()) {
+                for (int id = clipper.DisplayStart; id < clipper.DisplayEnd; ++id) {
+                    const std::string label = "Drone " + std::to_string(id);
+                    if (ImGui::Selectable(
+                            label.c_str(), selected == static_cast<std::size_t>(id))) {
+                        selected = static_cast<std::size_t>(id);
+                    }
+                }
+            }
+        } else {
+            ImGui::TextDisabled("Enter a numeric drone ID");
+        }
+        ImGui::EndChild();
+    }
+    ImGui::End();
+
+    if (!selected.has_value()) return;
+    std::optional<DroneTelemetry> telemetry;
+    if (live != nullptr) {
+        telemetry = live->drone(*selected);
+    } else if (replay != nullptr && *selected < frame.count) {
+        telemetry = DroneTelemetry{
+            frame.x[*selected], frame.y[*selected], frame.z[*selected],
+            0.0F, 0.0F, 0.0F, frame.yaw[*selected], 1.0F, 1.0F,
+            frame.armed[*selected] != 0, frame.crashed[*selected] != 0};
+    }
+    if (!telemetry.has_value()) return;
+
+    if (follow) camera.focus({telemetry->x, telemetry->y, telemetry->z});
+    if (ImGui::Begin("Drone Detail")) {
+        ImGui::Text("Drone %zu", *selected);
+        ImGui::Checkbox("Camera follow", &follow);
+        ImGui::Separator();
+        ImGui::Text("Position  %.3f  %.3f  %.3f",
+                    telemetry->x, telemetry->y, telemetry->z);
+        ImGui::Text("Velocity  %.3f  %.3f  %.3f",
+                    telemetry->vx, telemetry->vy, telemetry->vz);
+        ImGui::Text("Yaw %.3f rad", telemetry->yaw);
+        ImGui::Text("Battery %.1f%%   Health %.1f%%",
+                    telemetry->battery * 100.0F, telemetry->health * 100.0F);
+        ImGui::Text("%s%s", telemetry->armed ? "Armed" : "Disarmed",
+                    telemetry->crashed ? " / Crashed" : "");
+    }
+    ImGui::End();
+}
+
 }  // namespace
 
 Hud::Hud(Window& window, Profiler& profiler)
@@ -159,7 +250,8 @@ Hud::~Hud() {
 }
 
 void Hud::draw(const Profiler& profiler, ReplaySource* source,
-               Renderer& renderer, std::string_view error,
+               LiveSource* live_source, Renderer& renderer, Camera& camera,
+               std::string_view error,
                std::uint64_t frame_index) {
     ScopedGpuTimer gpu_timer(ui_gpu_timer_);
     ImGui_ImplOpenGL3_NewFrame();
@@ -189,7 +281,13 @@ void Hud::draw(const Profiler& profiler, ReplaySource* source,
         ImGui::Text("Frame %llu   Dropped %llu",
                     static_cast<unsigned long long>(frame_index),
                     static_cast<unsigned long long>(profiler.dropped()));
-        ImGui::TextUnformatted("Backend replay");
+        if (live_source != nullptr) {
+            ImGui::Text("Backend %.*s (live)",
+                        static_cast<int>(live_source->backend_label().size()),
+                        live_source->backend_label().data());
+        } else {
+            ImGui::TextUnformatted("Backend replay");
+        }
 
         if (source != nullptr) {
             const FrameView frame = source->current();
@@ -201,6 +299,10 @@ void Hud::draw(const Profiler& profiler, ReplaySource* source,
                                    "Skipped replay lines: %zu",
                                    source->stats().skipped_lines);
             }
+        } else if (live_source != nullptr) {
+            ImGui::Text("Drones %zu   Mission %.2f s",
+                        live_source->count(), live_source->time());
+            ImGui::TextUnformatted("Scenario none");
         } else {
             ImGui::TextUnformatted("Drones 0   Mission 0.00 s");
             ImGui::TextUnformatted("Scenario none");
@@ -212,6 +314,8 @@ void Hud::draw(const Profiler& profiler, ReplaySource* source,
 
     draw_replay_controls(source);
     draw_render_settings(renderer);
+    draw_drone_panels(source, live_source, camera, selected_drone_,
+                      follow_selected_, drone_filter_);
 
     ImGui::Render();
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());

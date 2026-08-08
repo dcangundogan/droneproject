@@ -5,6 +5,9 @@
 #include "render/gl/shader.hpp"
 #include "render/instances.hpp"
 #include "render/sky.hpp"
+#ifdef DRONE_HAS_CUDA
+#include "render/cuda/instance_packer.hpp"
+#endif
 
 #include <glad/gl.h>
 
@@ -360,10 +363,24 @@ void draw_mesh(const GpuMesh& mesh, const InstanceBuffer& instances) {
         checked_count(instances.count(), "drone instance count"));
 }
 
+#ifdef DRONE_HAS_CUDA
+void draw_mesh_indirect(
+    const GpuMesh& mesh, const InstanceBuffer& instances,
+    GLuint indirect_buffer, std::size_t command_offset) {
+    bind_instances(mesh.vao, instances);
+    glBindVertexArray(mesh.vao);
+    glBindBuffer(GL_DRAW_INDIRECT_BUFFER, indirect_buffer);
+    glDrawElementsIndirect(
+        GL_TRIANGLES, GL_UNSIGNED_INT,
+        reinterpret_cast<const void*>(command_offset));
+}
+#endif
+
 }  // namespace
 
 struct DroneRenderer::Impl {
-    DronePacker packer;
+    DroneLodConfig lod_config;
+    DronePacker packer{lod_config};
     InstanceBuffer l0_instances;
     InstanceBuffer l1_instances;
     InstanceBuffer l2_instances;
@@ -378,6 +395,12 @@ struct DroneRenderer::Impl {
     GLuint billboard_vao = 0;
     GLuint shadow_texture = 0;
     GLuint shadow_framebuffer = 0;
+    GLuint cuda_count_buffer = 0;
+    bool device_packed = false;
+#ifdef DRONE_HAS_CUDA
+    std::unique_ptr<CudaInstancePacker> cuda_packer;
+    std::size_t cuda_capacity = 0;
+#endif
     glm::mat4 light_view_projection{1.0F};
 
     explicit Impl(const std::filesystem::path& asset_dir) {
@@ -404,6 +427,14 @@ struct DroneRenderer::Impl {
 
         glCreateVertexArrays(1, &billboard_vao);
         configure_instances(billboard_vao);
+        glCreateBuffers(1, &cuda_count_buffer);
+#ifdef DRONE_HAS_CUDA
+        glNamedBufferStorage(cuda_count_buffer, CudaDrawLayout::bytes, nullptr,
+                             GL_DYNAMIC_STORAGE_BIT);
+#else
+        glNamedBufferStorage(cuda_count_buffer, 4 * sizeof(std::uint32_t), nullptr,
+                             GL_DYNAMIC_STORAGE_BIT);
+#endif
 
         glCreateTextures(GL_TEXTURE_2D, 1, &shadow_texture);
         glTextureStorage2D(shadow_texture, 1, GL_DEPTH_COMPONENT24,
@@ -437,6 +468,10 @@ struct DroneRenderer::Impl {
     }
 
     ~Impl() {
+#ifdef DRONE_HAS_CUDA
+        cuda_packer.reset();
+#endif
+        if (cuda_count_buffer != 0) glDeleteBuffers(1, &cuda_count_buffer);
         if (shadow_framebuffer != 0) glDeleteFramebuffers(1, &shadow_framebuffer);
         if (shadow_texture != 0) glDeleteTextures(1, &shadow_texture);
         if (billboard_vao != 0) glDeleteVertexArrays(1, &billboard_vao);
@@ -461,11 +496,40 @@ struct DroneRenderer::Impl {
         l0_instances.end_write(packed.l0);
         l1_instances.end_write(packed.l1);
         l2_instances.end_write(packed.l2);
+        device_packed = false;
         return packed;
     }
 
+#ifdef DRONE_HAS_CUDA
+    PackedDroneCounts pack_device(
+        DeviceSwarmView state, const glm::mat4& view_projection,
+        glm::vec3 camera_position, bool realistic) {
+        if (cuda_packer == nullptr) {
+            cuda_packer = std::make_unique<CudaInstancePacker>();
+        }
+        if (state.count > cuda_capacity) {
+            cuda_packer->release();
+            l0_instances.reset_device(state.count);
+            l1_instances.reset_device(state.count);
+            l2_instances.reset_device(state.count);
+            cuda_packer->reset(
+                l0_instances.buffer(), l1_instances.buffer(), l2_instances.buffer(),
+                cuda_count_buffer, state.count);
+            cuda_capacity = state.count;
+        }
+        static_cast<void>(cuda_packer->pack(
+            state, glm::value_ptr(view_projection), glm::value_ptr(camera_position),
+            realistic, lod_config, static_cast<unsigned int>(l0_mesh.index_count),
+            static_cast<unsigned int>(l1_mesh.index_count),
+            static_cast<unsigned int>(rotor_mesh.index_count)));
+        packed = {};
+        device_packed = true;
+        return packed;
+    }
+#endif
+
     void shadow(bool enabled) {
-        if (!enabled || (packed.l0 == 0 && packed.l1 == 0)) return;
+        if (!enabled || (!device_packed && packed.l0 == 0 && packed.l1 == 0)) return;
         glBindFramebuffer(GL_FRAMEBUFFER, shadow_framebuffer);
         glViewport(0, 0, shadow_size, shadow_size);
         glClear(GL_DEPTH_BUFFER_BIT);
@@ -475,8 +539,18 @@ struct DroneRenderer::Impl {
         glUniformMatrix4fv(shadow_program.uniform("uLightViewProjection"),
                            1, GL_FALSE, glm::value_ptr(light_view_projection));
         // Near L0 bodies cast with L1 geometry; rotors are intentionally absent.
-        draw_mesh(l1_mesh, l0_instances);
-        draw_mesh(l1_mesh, l1_instances);
+#ifdef DRONE_HAS_CUDA
+        if (device_packed) {
+            draw_mesh_indirect(l1_mesh, l0_instances, cuda_count_buffer,
+                               CudaDrawLayout::l0_shadow);
+            draw_mesh_indirect(l1_mesh, l1_instances, cuda_count_buffer,
+                               CudaDrawLayout::l1_shadow);
+        } else
+#endif
+        {
+            draw_mesh(l1_mesh, l0_instances);
+            draw_mesh(l1_mesh, l1_instances);
+        }
         glDisable(GL_POLYGON_OFFSET_FILL);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }
@@ -508,17 +582,35 @@ struct DroneRenderer::Impl {
         const Sky& sky, float time_seconds, bool shadows_enabled) {
         body_program.use();
         set_surface_uniforms(body_program, view, projection, sky, shadows_enabled);
-        draw_mesh(l0_mesh, l0_instances);
-        draw_mesh(l1_mesh, l1_instances);
+#ifdef DRONE_HAS_CUDA
+        if (device_packed) {
+            draw_mesh_indirect(l0_mesh, l0_instances, cuda_count_buffer,
+                               CudaDrawLayout::l0_body);
+            draw_mesh_indirect(l1_mesh, l1_instances, cuda_count_buffer,
+                               CudaDrawLayout::l1_body);
+        } else
+#endif
+        {
+            draw_mesh(l0_mesh, l0_instances);
+            draw_mesh(l1_mesh, l1_instances);
+        }
 
-        if (l0_instances.count() != 0) {
+        if (device_packed || l0_instances.count() != 0) {
             rotor_program.use();
             set_surface_uniforms(rotor_program, view, projection, sky, shadows_enabled);
             glUniform1f(rotor_program.uniform("uTimeSeconds"), time_seconds);
-            draw_mesh(rotor_mesh, l0_instances);
+#ifdef DRONE_HAS_CUDA
+            if (device_packed) {
+                draw_mesh_indirect(rotor_mesh, l0_instances, cuda_count_buffer,
+                                   CudaDrawLayout::rotors);
+            } else
+#endif
+            {
+                draw_mesh(rotor_mesh, l0_instances);
+            }
         }
 
-        if (l2_instances.count() != 0) {
+        if (device_packed || l2_instances.count() != 0) {
             billboard_program.use();
             glUniformMatrix4fv(billboard_program.uniform("uView"), 1, GL_FALSE,
                                glm::value_ptr(view));
@@ -527,9 +619,19 @@ struct DroneRenderer::Impl {
             bind_instances(billboard_vao, l2_instances);
             glBindVertexArray(billboard_vao);
             glEnable(GL_PROGRAM_POINT_SIZE);
-            glDrawArraysInstanced(
-                GL_POINTS, 0, 1,
-                checked_count(l2_instances.count(), "billboard instance count"));
+#ifdef DRONE_HAS_CUDA
+            if (device_packed) {
+                glBindBuffer(GL_DRAW_INDIRECT_BUFFER, cuda_count_buffer);
+                glDrawArraysIndirect(
+                    GL_POINTS,
+                    reinterpret_cast<const void*>(CudaDrawLayout::billboards));
+            } else
+#endif
+            {
+                glDrawArraysInstanced(
+                    GL_POINTS, 0, 1,
+                    checked_count(l2_instances.count(), "billboard instance count"));
+            }
         }
 
         l0_instances.mark_draw_complete();
@@ -547,6 +649,13 @@ PackedDroneCounts DroneRenderer::pack(
     glm::vec3 camera_position, bool realistic) {
     return impl_->pack_frame(frame, view_projection, camera_position, realistic);
 }
+#ifdef DRONE_HAS_CUDA
+PackedDroneCounts DroneRenderer::pack_device(
+    DeviceSwarmView state, const glm::mat4& view_projection,
+    glm::vec3 camera_position, bool realistic) {
+    return impl_->pack_device(state, view_projection, camera_position, realistic);
+}
+#endif
 void DroneRenderer::draw_shadow(bool enabled) { impl_->shadow(enabled); }
 void DroneRenderer::draw_opaque(
     const glm::mat4& view, const glm::mat4& projection,

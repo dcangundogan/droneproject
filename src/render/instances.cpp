@@ -22,10 +22,11 @@ void InstanceBuffer::destroy() noexcept {
     count_ = 0;
     slot_ = 0;
     writing_ = false;
+    device_storage_ = false;
 }
 
 void InstanceBuffer::reset(std::size_t capacity) {
-    if (capacity <= capacity_) return;
+    if (!device_storage_ && capacity <= capacity_) return;
     constexpr std::size_t bytes_per_slot = sizeof(Instance);
     constexpr std::size_t multiplier = ring_depth_ * bytes_per_slot;
     if (capacity > static_cast<std::size_t>(std::numeric_limits<GLsizeiptr>::max()) /
@@ -48,6 +49,20 @@ void InstanceBuffer::reset(std::size_t capacity) {
     capacity_ = capacity;
 }
 
+void InstanceBuffer::reset_device(std::size_t capacity) {
+    if (device_storage_ && capacity <= capacity_) return;
+    if (capacity > static_cast<std::size_t>(
+                       std::numeric_limits<GLsizeiptr>::max()) / sizeof(Instance)) {
+        throw std::length_error("instance buffer capacity is too large");
+    }
+    destroy();
+    const auto bytes = static_cast<GLsizeiptr>(capacity * sizeof(Instance));
+    glCreateBuffers(1, &buffer_);
+    glNamedBufferStorage(buffer_, bytes, nullptr, GL_DYNAMIC_STORAGE_BIT);
+    capacity_ = capacity;
+    device_storage_ = true;
+}
+
 std::span<Instance> InstanceBuffer::begin_write() noexcept {
     if (mapped_ == nullptr || capacity_ == 0) return {};
     GLsync& fence = fences_[slot_];
@@ -67,13 +82,18 @@ void InstanceBuffer::end_write(std::size_t count) noexcept {
     writing_ = false;
 }
 
+void InstanceBuffer::publish_device_count(std::size_t count) noexcept {
+    count_ = device_storage_ ? std::min(count, capacity_) : 0;
+}
+
 void InstanceBuffer::mark_draw_complete() noexcept {
+    if (device_storage_) return;
     if (count_ != 0) fences_[slot_] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
     slot_ = (slot_ + 1) % ring_depth_;
 }
 
 std::size_t InstanceBuffer::slot_offset_bytes() const noexcept {
-    return slot_ * capacity_ * sizeof(Instance);
+    return device_storage_ ? 0 : slot_ * capacity_ * sizeof(Instance);
 }
 
 }  // namespace drone::render

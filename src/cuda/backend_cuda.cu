@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -189,6 +190,29 @@ public:
             host_state_.vz[i] = host_aos_[i * 3U + 2U];
         }
         return host_state_;
+    }
+
+    [[nodiscard]] std::optional<DeviceSwarmView> device_state() const noexcept override {
+        return DeviceSwarmView{
+            device_positions_, device_velocities_, config_.num_drones};
+    }
+
+    [[nodiscard]] std::optional<DroneTelemetry> read_drone(
+        std::size_t index) const noexcept override {
+        if (index >= config_.num_drones) return std::nullopt;
+        float position[3]{};
+        float velocity[3]{};
+        if (cudaMemcpy(position, device_positions_ + index * 3U,
+                       sizeof(position), cudaMemcpyDeviceToHost) != cudaSuccess ||
+            cudaMemcpy(velocity, device_velocities_ + index * 3U,
+                       sizeof(velocity), cudaMemcpyDeviceToHost) != cudaSuccess) {
+            return std::nullopt;
+        }
+        return DroneTelemetry{
+            position[0], position[1], position[2],
+            velocity[0], velocity[1], velocity[2],
+            std::atan2(velocity[1], velocity[0]),
+            1.0F, 1.0F, true, false};
     }
 
 private:

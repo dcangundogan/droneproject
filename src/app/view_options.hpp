@@ -9,8 +9,13 @@
 
 namespace drone {
 
+enum class ViewBackend { automatic, cpu, cuda };
+
 struct ViewOptions {
     std::optional<std::filesystem::path> replay;
+    bool live = false;
+    ViewBackend backend = ViewBackend::automatic;
+    std::size_t drones = 10000;
     render::CameraMode camera = render::CameraMode::orbit;
     std::uint64_t frames = 0;
     std::optional<std::filesystem::path> profile;
