@@ -11,7 +11,7 @@ search is a uniform spatial grid; `--all-pairs` retains the deterministic O(N²)
 reference path. Backend auto-selection uses the measured native crossover of
 1,250 drones on an RTX 4070 Laptop.
 
-The native renderer is complete through R7. `drone-view` provides replay and
+The native renderer is complete through R8. `drone-view` provides replay and
 in-process live-engine sources, real drone and world assets, three compacted
 LODs, mipmapped anisotropic terrain, PCF shadows, runtime MSAA,
 CUDA–OpenGL zero-copy instance and selection-marker packing, z-up camera modes,
@@ -21,10 +21,16 @@ asynchronously swappable environment packs, and a live environment editor. The
 editor supports GPU picking, ImGuizmo transforms, obstacle placement/deletion,
 independent visual and collision-shape editing, terrain parameters, save/save-as,
 and a 50-operation undo/redo history. Edits use the simulation's normal obstacle
-update path, so drones react immediately. The browser viewer reads the same pack
+update path, so drones react immediately. Press `G` to open the Ground Control
+Station: it provides all/group/selection/single-drone targeting, group CRUD,
+bounded command history, live pause/speed, and real queued commands for takeoff,
+land, hold, move, altitude, speed, return-home, and formations. State-changing
+GCS commands are intentionally CPU-live-only in R8; CUDA live mode keeps GCS
+inspection, selection, groups, timing controls, and history available while
+disabling command buttons explicitly. The browser viewer reads the same pack
 tree and can run alongside the native window.
 
-Simulation port phases 0–7 and native-renderer phases R0–R7 are complete.
+Simulation port phases 0–7 and native-renderer phases R0–R8 are complete.
 
 ## Requirements
 
@@ -278,6 +284,21 @@ gate records five interleaved 600-frame trials per AA level under
 `out/r7-acceptance`, preserves each level's best profile in `docs/evidence`,
 reports the no-AA control, and applies the 10% R6 frame-p99 limit.
 
+Run the R8 command-layer and Ground Control Station gate with:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File .\scripts\r8_acceptance.ps1 `
+  -BuildDir .\out\build\windows-cuda\Release
+```
+
+R8 verifies command lifecycle and target snapshots, group management and shared
+selection, subset-safe simulation controls, live pause/speed, responsive GCS
+layout, and a source guard against direct UI writes to drone position or
+velocity. It also runs a real CPU command through the queue to completion,
+captures the 2,000-drone CUDA inspection UI, and compares five 600-frame GCS
+trials at 2x MSAA with the committed R7 frame-p99 baseline.
+
 ## Benchmark and plot
 
 The CUDA preset builds the native benchmark. It reports median and p99 control
@@ -324,6 +345,6 @@ recording comparison utility are development/provenance tools only.
 - `benchmark`: plotting-only post-processing
 - `scripts`: golden-trace provenance and recording comparison tools
 
-Simulation port phases 0–7 and native-renderer phases R0–R7 are complete.
+Simulation port phases 0–7 and native-renderer phases R0–R8 are complete.
 Detailed parity results, benchmark measurements, known source-behavior
 conflicts, and acceptance evidence are preserved in `docs/cpp-port-notes.md`.
