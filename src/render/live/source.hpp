@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/backend.hpp"
+#include "control/command_center.hpp"
 #include "render/replay/source.hpp"
 
 #include <cstddef>
@@ -28,6 +29,22 @@ public:
     [[nodiscard]] const std::vector<Obstacle>& obstacles() const noexcept;
     void set_obstacles(std::vector<Obstacle> obstacles);
     void set_default_altitude(float altitude);
+    void set_paused(bool paused) noexcept;
+    void set_speed(double speed) noexcept;
+    [[nodiscard]] bool paused() const noexcept { return paused_; }
+    [[nodiscard]] double speed() const noexcept { return speed_; }
+    [[nodiscard]] bool commands_available() const noexcept {
+        return simulation_ != nullptr;
+    }
+    [[nodiscard]] std::optional<std::uint64_t> issue_command(
+        const CommandRequest& request,
+        std::span<const std::size_t> selection);
+    [[nodiscard]] CommandCenter& command_center() noexcept {
+        return command_center_;
+    }
+    [[nodiscard]] const CommandCenter& command_center() const noexcept {
+        return command_center_;
+    }
     [[nodiscard]] std::uint64_t obstacle_generation() const noexcept {
         return obstacle_generation_;
     }
@@ -48,6 +65,9 @@ private:
     double sim_time_ = 0.0;
     std::uint64_t steps_ = 0;
     float default_altitude_ = 8.0F;
+    CommandCenter command_center_;
+    bool paused_ = false;
+    double speed_ = 1.0;
 };
 
 }  // namespace drone::render

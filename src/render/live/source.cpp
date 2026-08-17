@@ -29,7 +29,11 @@ LiveSource::LiveSource(std::size_t count, BackendKind backend)
 LiveSource::~LiveSource() = default;
 
 void LiveSource::advance(double wall_delta_seconds) {
-    accumulator_ += std::clamp(wall_delta_seconds, 0.0, 0.25);
+    if (paused_) {
+        accumulator_ = 0.0;
+        return;
+    }
+    accumulator_ += std::clamp(wall_delta_seconds * speed_, 0.0, 0.25);
     int frame_steps = 0;
     while (accumulator_ >= physics_dt && frame_steps < maximum_steps_per_frame) {
         if (simulation_ != nullptr) {
@@ -37,6 +41,7 @@ void LiveSource::advance(double wall_delta_seconds) {
             // advances five physics substeps per 20 ms control tick.
             if (accumulator_ < control_dt ||
                 frame_steps + 5 > maximum_steps_per_frame) break;
+            command_center_.tick(*simulation_, sim_time_);
             simulation_->step();
             accumulator_ -= control_dt;
             sim_time_ += control_dt;
@@ -112,6 +117,22 @@ void LiveSource::set_default_altitude(float altitude) {
     if (simulation_ != nullptr && steps_ != 0) {
         simulation_->takeoff(default_altitude_);
     }
+}
+
+void LiveSource::set_paused(bool paused) noexcept {
+    paused_ = paused;
+    accumulator_ = 0.0;
+}
+
+void LiveSource::set_speed(double speed) noexcept {
+    speed_ = std::clamp(speed, 0.25, 4.0);
+}
+
+std::optional<std::uint64_t> LiveSource::issue_command(
+    const CommandRequest& request,
+    std::span<const std::size_t> selection) {
+    if (!commands_available()) return std::nullopt;
+    return command_center_.issue(request, selection, count_, sim_time_);
 }
 
 std::string_view LiveSource::backend_label() const noexcept {
