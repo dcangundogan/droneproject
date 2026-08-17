@@ -75,6 +75,13 @@ ViewOptions parse_view_options(int argc, const char* const* argv) {
         } else if (arg == "--select-drone") {
             options.selected_drone = parse_integer<std::size_t>(
                 require_value(i, argc, argv), arg);
+        } else if (arg == "--gcs") {
+            options.gcs = parse_on_off(require_value(i, argc, argv), arg);
+        } else if (arg == "--gcs-command") {
+            options.gcs_command = std::string(require_value(i, argc, argv));
+            if (*options.gcs_command != "hold") {
+                throw std::invalid_argument("--gcs-command currently supports hold");
+            }
         } else if (arg == "--environment") {
             options.environment = std::string(require_value(i, argc, argv));
             if (options.environment.empty()) {
@@ -146,6 +153,8 @@ std::string view_usage() {
         "  --shadows on|off          Enable R2 near-cascade shadows (default on)\n"
         "  --msaa off|0|2|4|8        Multisample AA (default 2 interactive, off scripted)\n"
         "  --select-drone N          Select drone N for scripted visual checks\n"
+        "  --gcs on|off              Show the Ground Control Station (default off)\n"
+        "  --gcs-command hold        Issue a scripted command for acceptance\n"
         "  --environment ID          Initial environment pack (default default)\n"
         "  --switch-environment ID   Script a hot swap for acceptance runs\n"
         "  --switch-frame N          Frame that requests the scripted swap (default 120)\n";

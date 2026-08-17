@@ -1,5 +1,6 @@
 #include "control/command_center.hpp"
 #include "control/group_registry.hpp"
+#include "render/selection_state.hpp"
 #include "sim/simulation.hpp"
 
 #include <catch2/catch_approx.hpp>
@@ -23,6 +24,24 @@ TEST_CASE("R8 groups are bounded index sets with stable identity", "[r8][groups]
     REQUIRE(groups.find(*alpha)->indices.empty());
     REQUIRE(groups.erase(*alpha));
     REQUIRE(groups.find(*alpha) == nullptr);
+}
+
+TEST_CASE("R8 selecting a group synchronizes the shared selection", "[r8][groups]") {
+    drone::GroupRegistry groups;
+    const auto id = groups.create("Inspection");
+    REQUIRE(id.has_value());
+    REQUIRE(groups.assign(*id, std::array<std::size_t, 4>{7, 2, 5, 2}, 10));
+
+    drone::render::SelectionState selection;
+    const auto revision = selection.revision();
+    selection.set(groups.find(*id)->indices);
+
+    REQUIRE(selection.indices().size() == 3);
+    REQUIRE(selection.indices()[0] == 2);
+    REQUIRE(selection.indices()[1] == 5);
+    REQUIRE(selection.indices()[2] == 7);
+    REQUIRE(selection.primary() == 7);
+    REQUIRE(selection.revision() == revision + 1);
 }
 
 TEST_CASE("R8 command queue preserves lifecycle and serial ordering",

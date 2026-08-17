@@ -124,3 +124,18 @@ TEST_CASE("R7 scripted drone selection parses", "[r7][cli]") {
     const auto options = drone::parse_view_options(3, argv);
     REQUIRE(options.selected_drone == 17);
 }
+
+TEST_CASE("R8 GCS visibility is scriptable", "[r8][cli]") {
+    const char* on_argv[] = {"drone-view", "--gcs", "on"};
+    REQUIRE(drone::parse_view_options(3, on_argv).gcs);
+    const char* off_argv[] = {"drone-view", "--gcs", "off"};
+    REQUIRE_FALSE(drone::parse_view_options(3, off_argv).gcs);
+}
+
+TEST_CASE("R8 scripted command validation is explicit", "[r8][cli]") {
+    const char* hold_argv[] = {"drone-view", "--gcs-command", "hold"};
+    REQUIRE(drone::parse_view_options(3, hold_argv).gcs_command == "hold");
+    const char* bad_argv[] = {"drone-view", "--gcs-command", "teleport"};
+    REQUIRE_THROWS_AS(
+        drone::parse_view_options(3, bad_argv), std::invalid_argument);
+}

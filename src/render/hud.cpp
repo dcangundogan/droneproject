@@ -203,6 +203,7 @@ void format_drone_label(char (&label)[32], std::size_t index) noexcept {
 std::optional<glm::vec3> draw_drone_panels(
     ReplaySource* replay, LiveSource* live, Camera& camera,
     SelectionState& selection, bool& follow,
+    GcsPanel& gcs_panel,
     std::array<char, 32>& filter, const HudLayout& layout,
     const ImVec2& origin) {
     const FrameView frame = replay != nullptr
@@ -315,9 +316,15 @@ std::optional<glm::vec3> draw_drone_panels(
         ImGui::Separator();
         ImGui::Text("Position  %.3f  %.3f  %.3f",
                     telemetry->x, telemetry->y, telemetry->z);
+        const float scalar_speed = std::sqrt(
+            telemetry->vx * telemetry->vx + telemetry->vy * telemetry->vy +
+            telemetry->vz * telemetry->vz);
+        ImGui::Text("Altitude %.3f m   Speed %.3f m/s",
+                    telemetry->z, scalar_speed);
         ImGui::Text("Velocity  %.3f  %.3f  %.3f",
                     telemetry->vx, telemetry->vy, telemetry->vz);
-        ImGui::Text("Yaw %.3f rad", telemetry->yaw);
+        ImGui::Text("Heading %.3f rad", telemetry->yaw);
+        gcs_panel.draw_memberships(live, *selected);
         if (telemetry->battery_health_available) {
             ImGui::Text("Battery %.1f%%   Health %.1f%%",
                         telemetry->battery, telemetry->health);
@@ -326,6 +333,7 @@ std::optional<glm::vec3> draw_drone_panels(
         }
         ImGui::Text("%s%s", telemetry->armed ? "Armed" : "Disarmed",
                     telemetry->crashed ? " / Crashed" : "");
+        gcs_panel.draw_drone_controls(live, selection, *selected);
     }
     ImGui::End();
     return glm::vec3{telemetry->x, telemetry->y, telemetry->z};
@@ -549,8 +557,10 @@ void Hud::draw_editor(Renderer& renderer, Camera& camera, const HudLayout& layou
     }
 }
 
-Hud::Hud(Window& window, Profiler& profiler, SelectionState& selection)
+Hud::Hud(Window& window, Profiler& profiler, SelectionState& selection,
+         bool gcs_visible)
     : ui_gpu_timer_(profiler, Stage::ui), selection_(selection),
+      gcs_visible_(gcs_visible),
       content_scale_(window.content_scale()) {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -597,8 +607,15 @@ void Hud::draw(const Profiler& profiler, ReplaySource* source,
     ImGui::NewFrame();
 
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
+
+    if (!ImGui::GetIO().WantTextInput &&
+        ImGui::IsKeyPressed(ImGuiKey_G, false)) {
+        gcs_visible_ = !gcs_visible_;
+        gcs_layout_changed_ = true;
+    }
     const HudLayout layout = compute_hud_layout(
-        viewport->WorkSize.x, viewport->WorkSize.y, content_scale_);
+        viewport->WorkSize.x, viewport->WorkSize.y, content_scale_,
+        gcs_visible_);
 
     if (ImGui::IsKeyPressed(ImGuiKey_F3, false)) {
         performance_visible_ = !performance_visible_;
@@ -696,6 +713,7 @@ void Hud::draw(const Profiler& profiler, ReplaySource* source,
             ImGui::BulletText("R: reset orbit camera");
             ImGui::BulletText("F1: toggle this help");
             ImGui::BulletText("F3: toggle performance HUD");
+            ImGui::BulletText("G: toggle Ground Control Station");
             ImGui::BulletText("Escape: collapse drone list");
             ImGui::BulletText("Arrows/PageUp/PageDown: navigate drone list");
         }
@@ -704,9 +722,28 @@ void Hud::draw(const Profiler& profiler, ReplaySource* source,
 
     draw_replay_controls(source, layout, viewport->WorkPos);
     draw_render_settings(renderer, layout, viewport->WorkPos);
+    const bool gcs_before_draw = gcs_visible_;
+    if (gcs_visible_) {
+        gcs_panel_.draw(live_source, source, selection_, layout.gcs,
+                        viewport->WorkPos.x, viewport->WorkPos.y, gcs_visible_);
+    }
+    if (gcs_before_draw != gcs_visible_) gcs_layout_changed_ = true;
     const auto focus_target = draw_drone_panels(
-        source, live_source, camera, selection_, follow_selected_, drone_filter_,
-        layout, viewport->WorkPos);
+        source, live_source, camera, selection_, follow_selected_, gcs_panel_,
+        drone_filter_, layout, viewport->WorkPos);
+    if (gcs_layout_changed_) {
+        const HudLayout next_layout = compute_hud_layout(
+            viewport->WorkSize.x, viewport->WorkSize.y, content_scale_,
+            gcs_visible_);
+        ImGui::SetWindowPos(
+            "Environment Editor",
+            ImVec2(viewport->WorkPos.x + next_layout.editor.x,
+                   viewport->WorkPos.y + next_layout.editor.y));
+        ImGui::SetWindowSize(
+            "Environment Editor",
+            ImVec2(next_layout.editor.width, next_layout.editor.height));
+        gcs_layout_changed_ = false;
+    }
     draw_editor(renderer, camera, layout);
 
     ImGuiIO& io = ImGui::GetIO();

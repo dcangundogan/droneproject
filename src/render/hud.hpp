@@ -1,6 +1,7 @@
 #pragma once
 
 #include "render/gl/gpu_timer.hpp"
+#include "render/gcs_panel.hpp"
 
 #include <cstdint>
 #include <cstddef>
@@ -21,7 +22,8 @@ struct HudLayout;
 
 class Hud {
 public:
-    Hud(Window& window, Profiler& profiler, SelectionState& selection);
+    Hud(Window& window, Profiler& profiler, SelectionState& selection,
+        bool gcs_visible = false);
     ~Hud();
     Hud(const Hud&) = delete;
     Hud& operator=(const Hud&) = delete;
@@ -37,10 +39,13 @@ private:
     void draw_editor(Renderer& renderer, Camera& camera, const HudLayout& layout);
 
     GpuTimer ui_gpu_timer_;
+    GcsPanel gcs_panel_;
     SelectionState& selection_;
     bool follow_selected_ = false;
     bool performance_visible_ = true;
     bool help_visible_ = false;
+    bool gcs_visible_ = false;
+    bool gcs_layout_changed_ = false;
     float content_scale_ = 1.0F;
     std::array<char, 32> drone_filter_{};
     std::array<char, 48> save_as_id_{};

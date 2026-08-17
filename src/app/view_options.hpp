@@ -28,6 +28,8 @@ struct ViewOptions {
     bool shadows = true;
     std::optional<int> msaa;
     std::optional<std::size_t> selected_drone;
+    bool gcs = false;
+    std::optional<std::string> gcs_command;
     std::string environment = "default";
     std::optional<std::string> switch_environment;
     std::uint64_t switch_frame = 120;

@@ -12,6 +12,7 @@ struct HudRect {
 };
 
 struct HudLayout {
+    HudRect gcs;
     HudRect performance;
     HudRect help;
     HudRect render_settings;
@@ -27,7 +28,8 @@ struct FramebufferPoint {
 };
 
 [[nodiscard]] HudLayout compute_hud_layout(
-    float viewport_width, float viewport_height, float content_scale) noexcept;
+    float viewport_width, float viewport_height, float content_scale,
+    bool gcs_visible = false) noexcept;
 
 [[nodiscard]] inline FramebufferPoint framebuffer_mouse_position(
     float mouse_x, float mouse_y, float framebuffer_scale_x,

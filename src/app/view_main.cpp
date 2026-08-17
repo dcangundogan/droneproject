@@ -67,13 +67,26 @@ int main(int argc, char** argv) {
         if (options.selected_drone.has_value()) {
             selection.select_only(*options.selected_drone);
         }
+        if (options.gcs_command.has_value()) {
+            if (live_source == nullptr) {
+                throw std::invalid_argument("--gcs-command requires --live");
+            }
+            drone::CommandRequest request;
+            request.type = drone::CommandType::hold;
+            request.target.kind = options.selected_drone.has_value()
+                ? drone::CommandTargetKind::selection
+                : drone::CommandTargetKind::all;
+            if (!live_source->issue_command(request, selection.indices()).has_value()) {
+                throw std::runtime_error("could not queue scripted GCS command");
+            }
+        }
         drone::render::Renderer renderer(
             window, profiler, selection, std::filesystem::path(DRONE_ASSET_DIR),
             options.realistic, options.shadows, options.environment,
             drone::effective_msaa_samples(options));
         renderer.set_source(source.get());
         if (live_source != nullptr) renderer.set_live_source(live_source.get());
-        drone::render::Hud hud(window, profiler, selection);
+        drone::render::Hud hud(window, profiler, selection, options.gcs);
         drone::render::Camera camera;
         camera.set_mode(options.camera);
 
@@ -142,6 +155,17 @@ int main(int argc, char** argv) {
                 *options.switch_environment) {
                 throw std::runtime_error("scripted environment switch did not complete");
             }
+        }
+        if (options.gcs_command.has_value()) {
+            const auto& history = live_source->command_center().history();
+            if (history.empty() ||
+                history.back().status != drone::CommandStatus::completed) {
+                throw std::runtime_error("scripted GCS command did not complete");
+            }
+            std::cout << "gcs_command id=" << history.back().id
+                      << " status="
+                      << drone::CommandCenter::status_name(history.back().status)
+                      << " target=" << history.back().target_label << '\n';
         }
         return 0;
     } catch (const std::exception& error) {
