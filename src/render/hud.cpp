@@ -720,7 +720,12 @@ void Hud::draw(const Profiler& profiler, ReplaySource* source,
         ImGui::End();
     }
 
-    draw_replay_controls(source, layout, viewport->WorkPos);
+    // A live source has its own time controls in the GCS. Keeping an inert
+    // "No replay loaded" window on that path wastes draw work and obscures
+    // the primary 3D view.
+    if (source != nullptr || live_source == nullptr) {
+        draw_replay_controls(source, layout, viewport->WorkPos);
+    }
     draw_render_settings(renderer, layout, viewport->WorkPos);
     const bool gcs_before_draw = gcs_visible_;
     if (gcs_visible_) {

@@ -47,6 +47,7 @@ private:
     float speed_limit_ = 5.0F;
     float formation_parameter_ = 0.0F;
     int formation_index_ = 0;
+    int section_index_ = 0;
     std::size_t color_index_ = 0;
     std::array<char, 96> message_{};
 };

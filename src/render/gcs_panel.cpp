@@ -326,42 +326,41 @@ void GcsPanel::draw(
         ImGui::End();
         return;
     }
-    if (ImGui::BeginTabBar("gcs-sections")) {
-        if (ImGui::BeginTabItem("OVERVIEW")) {
-            ImGui::Text("Backend %s", live != nullptr
-                ? live->backend_label().data() : (replay != nullptr ? "replay" : "none"));
-            ImGui::Text("Drones %zu", live != nullptr ? live->count() : 0U);
-            ImGui::Text("Mission time %.2f s", live != nullptr ? live->time() : 0.0);
-            ImGui::Text("Selected %zu", selection.indices().size());
-            ImGui::Text("Pending commands %zu", live != nullptr
-                ? live->command_center().pending_count() : 0U);
+    constexpr const char* section_labels[] = {
+        "OVERVIEW", "SWARM", "DRONES", "MISSION", "TELEMETRY", "EVENTS"};
+    ImGui::SetNextItemWidth(150.0F);
+    ImGui::Combo("Section", &section_index_, section_labels, 6);
+    ImGui::Separator();
+    switch (section_index_) {
+        case 0:
+            ImGui::Text("Backend %s | Drones %zu", live != nullptr
+                ? live->backend_label().data() : (replay != nullptr ? "replay" : "none"),
+                live != nullptr ? live->count() : 0U);
+            ImGui::Text("Mission %.2f s | Selected %zu | Pending %zu",
+                live != nullptr ? live->time() : 0.0, selection.indices().size(),
+                live != nullptr ? live->command_center().pending_count() : 0U);
             draw_global_controls(live, replay);
-            draw_target_picker(live, selection);
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("SWARM")) {
+            break;
+        case 1:
             draw_target_picker(live, selection);
             draw_swarm_commands(live, selection, active_target());
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("DRONES")) {
+            break;
+        case 2:
             ImGui::Text("Selection %zu", selection.indices().size());
             draw_groups(live, selection);
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("MISSION")) {
+            break;
+        case 3:
             draw_history(live);
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("TELEMETRY")) {
+            break;
+        case 4:
             ImGui::TextDisabled("Telemetry aggregation arrives in R10.");
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("EVENTS")) {
+            break;
+        case 5:
             ImGui::TextDisabled("Event stream and recording arrive in R10.");
-            ImGui::EndTabItem();
-        }
-        ImGui::EndTabBar();
+            break;
+        default:
+            section_index_ = 0;
+            break;
     }
     ImGui::End();
 }
