@@ -123,6 +123,9 @@ add_library(
     swarm_core
     src/app/options.cpp
     src/app/scenario.cpp
+    src/control/command_center.cpp
+    src/control/completion_gate.cpp
+    src/control/group_registry.cpp
     src/cpu/backend_cpu.cpp
     src/core/backend.cpp
     src/net/frame_recorder.cpp
@@ -135,6 +138,7 @@ add_library(
     src/sim/physics.cpp
     src/sim/simulation.cpp
     src/sim/spatial_grid.cpp
+    src/sim/subset_control.cpp
     src/sim/transitions.cpp
 )
 target_include_directories(swarm_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
@@ -293,6 +297,7 @@ if(DRONE_BUILD_TESTS)
         tests/test_replay_source.cpp
         tests/test_camera.cpp
         tests/test_camera_input.cpp
+        tests/test_command_center.cpp
         tests/test_selection_state.cpp
         tests/test_selection_marker.cpp
         tests/test_hud_layout.cpp

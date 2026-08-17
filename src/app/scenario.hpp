@@ -43,6 +43,7 @@ private:
     std::string name_;
     bool loop_;
     std::vector<Step> steps_;
+    std::vector<std::size_t> all_indices_;
     std::size_t index_ = 0;
     Phase phase_ = Phase::idle;
     double phase_time_ = 0.0;

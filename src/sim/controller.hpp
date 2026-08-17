@@ -23,7 +23,8 @@ public:
         std::max(config.avoidance_radius, config.collision_radius * 2.0F)
     ) {}
 
-    void compute(const SwarmState& state, VelocityCommands& output, float dt) const;
+    void compute(const SwarmState& state, VelocityCommands& output, float dt,
+                 std::span<const float> speed_limits = {}) const;
     void set_obstacles(std::span<const Obstacle> obstacles);
     [[nodiscard]] const std::vector<Obstacle>& obstacles() const noexcept {
         return obstacles_;

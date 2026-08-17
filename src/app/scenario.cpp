@@ -1,6 +1,9 @@
 #include "app/scenario.hpp"
 
+#include "control/completion_gate.hpp"
+
 #include <cmath>
+#include <numeric>
 #include <stdexcept>
 
 namespace drone {
@@ -18,6 +21,8 @@ std::string_view ScenarioRunner::names() noexcept {
 ScenarioRunner::ScenarioRunner(Simulation& simulation, std::string name, bool loop)
     : simulation_(simulation), name_(std::move(name)), loop_(loop) {
     if (!valid_name(name_)) throw std::invalid_argument("unknown scenario: " + name_);
+    all_indices_.resize(simulation_.state().size());
+    std::iota(all_indices_.begin(), all_indices_.end(), std::size_t{0});
     build();
 }
 
@@ -71,26 +76,19 @@ void ScenarioRunner::tick() {
 }
 
 bool ScenarioRunner::gate_reached(const Step& step) const {
-    const auto& state = simulation_.state();
-    bool saw_active = false;
-    for (std::size_t i = 0; i < state.size(); ++i) {
-        if (state.crashed[i] != 0U) continue;
-        if (!step.include_unarmed && state.armed[i] == 0U) continue;
-        saw_active = true;
-        if (step.gate == Gate::altitude) {
-            if (std::abs(state.z[i] - step.z) > step.altitude_tolerance) return false;
-            continue;
-        }
-        const float dx = state.target_x[i] - state.x[i];
-        const float dy = state.target_y[i] - state.y[i];
-        if (std::sqrt(dx * dx + dy * dy) > step.position_tolerance ||
-            std::abs(state.target_z[i] - state.z[i]) > step.altitude_tolerance) {
-            return false;
-        }
-    }
-    if (step.gate == Gate::transition &&
-        simulation_.transition_phase() != Simulation::TransitionPhase::none) return false;
-    return saw_active;
+    CompletionGate gate;
+    gate.kind = step.gate == Gate::altitude
+        ? CompletionGateKind::altitude
+        : (step.gate == Gate::transition
+            ? CompletionGateKind::transition
+            : CompletionGateKind::targets);
+    gate.altitude = step.z;
+    gate.position_tolerance = step.position_tolerance;
+    gate.altitude_tolerance = step.altitude_tolerance;
+    gate.include_unarmed = step.include_unarmed;
+    return completion_reached(
+        simulation_.state(), all_indices_, gate,
+        simulation_.transition_phase() != Simulation::TransitionPhase::none).reached;
 }
 
 void ScenarioRunner::build() {

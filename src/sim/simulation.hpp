@@ -18,6 +18,8 @@ namespace drone {
 
 class Simulation {
 public:
+    enum class FormationKind { grid, circle, v, column, arrow, helix, rings };
+
     enum class TransitionPhase {
         none,
         elevate,
@@ -42,6 +44,17 @@ public:
     void formation_arrow(float spacing = 0.0F);
     void formation_helix();
     void formation_rings(float spacing = 0.0F);
+    void takeoff(std::span<const std::size_t> indices, float altitude);
+    void land(std::span<const std::size_t> indices);
+    void hold_position(std::span<const std::size_t> indices);
+    void set_waypoint(
+        std::span<const std::size_t> indices, float x, float y, float z);
+    void set_altitude(std::span<const std::size_t> indices, float altitude);
+    void set_speed_limit(std::span<const std::size_t> indices, float speed);
+    void return_home(std::span<const std::size_t> indices);
+    void set_formation(
+        std::span<const std::size_t> indices, FormationKind formation,
+        float parameter = 0.0F);
     void detect_crashes() noexcept;
     void step();
 
@@ -57,10 +70,19 @@ public:
     [[nodiscard]] std::uint64_t obstacle_generation() const noexcept {
         return obstacle_generation_;
     }
+    [[nodiscard]] float speed_limit(std::size_t index) const noexcept {
+        return index < speed_limit_.size() ? speed_limit_[index] : 0.0F;
+    }
 
 private:
     void install_transition(std::span<const Vec3> slots);
+    void install_transition(
+        std::span<const Vec3> slots,
+        std::span<const std::size_t> indices);
     void install_helix_transition(std::span<const Vec3> slots);
+    void install_helix_transition(
+        std::span<const Vec3> slots,
+        std::span<const std::size_t> indices);
     void advance_transition() noexcept;
     [[nodiscard]] bool spawn_blocked(float x, float y) const noexcept;
 
@@ -82,6 +104,12 @@ private:
     StateBuffer<float> final_z_;
     StateBuffer<unsigned char> transition_layer_;
     StateBuffer<unsigned char> crash_candidate_;
+    StateBuffer<float> cruise_altitudes_;
+    StateBuffer<float> speed_limit_;
+    StateBuffer<float> home_x_;
+    StateBuffer<float> home_y_;
+    StateBuffer<float> home_z_;
+    std::vector<std::size_t> transition_indices_;
     std::array<float, 4> layer_z_{};
     TransitionPhase transition_phase_ = TransitionPhase::none;
     float formation_center_x_ = 0.0F;

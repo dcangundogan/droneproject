@@ -33,6 +33,11 @@ Simulation::Simulation(std::size_t count, NeighborSearch neighbor_search)
     final_z_.resize(count);
     transition_layer_.resize(count);
     crash_candidate_.resize(count);
+    cruise_altitudes_.resize(count);
+    speed_limit_.resize(count);
+    home_x_.resize(count);
+    home_y_.resize(count);
+    home_z_.resize(count);
     reset();
 }
 
@@ -89,8 +94,14 @@ void Simulation::reset() {
         offset_x_[i] = state.x[i] - formation_center_x_;
         offset_y_[i] = state.y[i] - formation_center_y_;
         offset_z_[i] = 0.0F;
+        cruise_altitudes_[i] = state.z[i];
+        speed_limit_[i] = config_.max_velocity_xy;
+        home_x_[i] = state.x[i];
+        home_y_[i] = state.y[i];
+        home_z_[i] = state.z[i];
     }
     transition_phase_ = TransitionPhase::none;
+    transition_indices_.clear();
     time_ = 0.0F;
 }
 
@@ -99,6 +110,7 @@ void Simulation::takeoff(float altitude) {
     for (std::size_t i = 0; i < state.size(); ++i) {
         state.armed[i] = state.crashed[i] == 0U ? 1U : 0U;
         state.target_z[i] = altitude;
+        cruise_altitudes_[i] = altitude;
     }
     cruise_altitude_ = altitude;
 }
@@ -108,6 +120,7 @@ void Simulation::land() {
     auto& state = physics_.state();
     for (std::size_t i = 0; i < state.size(); ++i) {
         if (state.crashed[i] == 0U) state.target_z[i] = 0.1F;
+        cruise_altitudes_[i] = 0.1F;
     }
     cruise_altitude_ = 0.1F;
 }
@@ -130,6 +143,7 @@ void Simulation::set_waypoint(float x, float y, float z) {
         state.target_x[i] = x + offset_x_[i];
         state.target_y[i] = y + offset_y_[i];
         state.target_z[i] = z + offset_z_[i];
+        cruise_altitudes_[i] = z;
     }
     formation_center_x_ = x;
     formation_center_y_ = y;
@@ -137,7 +151,11 @@ void Simulation::set_waypoint(float x, float y, float z) {
 }
 
 void Simulation::step() {
-    controller_.compute(physics_.state(), physics_.velocity_commands(), control_dt_);
+    controller_.compute(
+        physics_.state(), physics_.velocity_commands(), control_dt_,
+        speed_limit_.empty()
+            ? std::span<const float>{}
+            : std::span<const float>{speed_limit_.data(), speed_limit_.size()});
     constexpr std::size_t substeps = 5;
     for (std::size_t substep = 0; substep < substeps; ++substep) {
         physics_.step(config_.physics_dt);

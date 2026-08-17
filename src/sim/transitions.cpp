@@ -21,13 +21,23 @@ float wrapped_angle(float y, float x) noexcept {
 }  // namespace
 
 void Simulation::install_transition(std::span<const Vec3> slots) {
+    install_transition(slots, {});
+}
+
+void Simulation::install_transition(
+    std::span<const Vec3> slots,
+    std::span<const std::size_t> indices) {
     auto& state = physics_.state();
-    const std::size_t count = state.size();
+    const std::size_t count = indices.empty() ? state.size() : indices.size();
+    const auto drone_index = [&](std::size_t local) {
+        return indices.empty() ? local : indices[local];
+    };
     std::vector<float> costs(count * count);
     for (std::size_t drone = 0; drone < count; ++drone) {
+        const std::size_t global_drone = drone_index(drone);
         for (std::size_t slot = 0; slot < count; ++slot) {
-            const float dx = state.x[drone] - slots[slot].x;
-            const float dy = state.y[drone] - slots[slot].y;
+            const float dx = state.x[global_drone] - slots[slot].x;
+            const float dy = state.y[global_drone] - slots[slot].y;
             costs[drone * count + slot] = std::sqrt(dx * dx + dy * dy);
         }
     }
@@ -94,10 +104,11 @@ void Simulation::install_transition(std::span<const Vec3> slots) {
     std::vector<std::size_t> travel_order(count);
     std::iota(travel_order.begin(), travel_order.end(), std::size_t{0});
     for (std::size_t i = 0; i < count; ++i) {
+        const std::size_t drone = drone_index(i);
         const auto& target = slots[assignment[i]];
-        final_x_[i] = target.x;
-        final_y_[i] = target.y;
-        final_z_[i] = target.z;
+        final_x_[drone] = target.x;
+        final_y_[drone] = target.y;
+        final_z_[drone] = target.z;
         mean_x += target.x;
         mean_y += target.y;
         mean_z += target.z;
@@ -123,64 +134,89 @@ void Simulation::install_transition(std::span<const Vec3> slots) {
             ? begin + chunk
             : count;
         for (std::size_t order = begin; order < end; ++order) {
-            transition_layer_[travel_order[order]] =
+            transition_layer_[drone_index(travel_order[order])] =
                 static_cast<unsigned char>(layer);
         }
     }
 
     for (std::size_t i = 0; i < count; ++i) {
-        const float layer_altitude = layer_z_[transition_layer_[i]];
-        phase2_x_[i] = final_x_[i];
-        phase2_y_[i] = final_y_[i];
-        phase2_z_[i] = layer_altitude;
-        state.target_x[i] = state.x[i];
-        state.target_y[i] = state.y[i];
-        state.target_z[i] = layer_altitude;
-        offset_x_[i] = final_x_[i] - mean_x;
-        offset_y_[i] = final_y_[i] - mean_y;
-        offset_z_[i] = final_z_[i];
+        const std::size_t drone = drone_index(i);
+        const float layer_altitude = layer_z_[transition_layer_[drone]];
+        phase2_x_[drone] = final_x_[drone];
+        phase2_y_[drone] = final_y_[drone];
+        phase2_z_[drone] = layer_altitude;
+        state.target_x[drone] = state.x[drone];
+        state.target_y[drone] = state.y[drone];
+        state.target_z[drone] = layer_altitude;
+        offset_x_[drone] = final_x_[drone] - mean_x;
+        offset_y_[drone] = final_y_[drone] - mean_y;
+        offset_z_[drone] = final_z_[drone];
     }
     formation_center_x_ = mean_x;
     formation_center_y_ = mean_y;
     formation_center_z_ = mean_z;
+    transition_indices_.assign(indices.begin(), indices.end());
     transition_phase_ = TransitionPhase::elevate;
 }
 
 void Simulation::install_helix_transition(std::span<const Vec3> slots) {
+    install_helix_transition(slots, {});
+}
+
+void Simulation::install_helix_transition(
+    std::span<const Vec3> slots,
+    std::span<const std::size_t> indices) {
     auto& state = physics_.state();
-    const std::size_t count = state.size();
+    const std::size_t count = indices.empty() ? state.size() : indices.size();
+    const auto drone_index = [&](std::size_t local) {
+        return indices.empty() ? local : indices[local];
+    };
+    float center_x = formation_center_x_;
+    float center_y = formation_center_y_;
+    if (!indices.empty()) {
+        center_x = 0.0F;
+        center_y = 0.0F;
+        for (const Vec3& slot : slots) {
+            center_x += slot.x;
+            center_y += slot.y;
+        }
+        const float inverse = 1.0F / static_cast<float>(slots.size());
+        center_x *= inverse;
+        center_y *= inverse;
+    }
     std::vector<std::size_t> drone_order(count);
     std::vector<std::size_t> slot_order(count);
     std::iota(drone_order.begin(), drone_order.end(), std::size_t{0});
     std::iota(slot_order.begin(), slot_order.end(), std::size_t{0});
     std::stable_sort(
         drone_order.begin(), drone_order.end(),
-        [&state, this](std::size_t left, std::size_t right) {
+        [&state, &drone_index, center_x, center_y](
+            std::size_t left, std::size_t right) {
             return wrapped_angle(
-                state.y[left] - formation_center_y_,
-                state.x[left] - formation_center_x_
+                state.y[drone_index(left)] - center_y,
+                state.x[drone_index(left)] - center_x
             ) < wrapped_angle(
-                state.y[right] - formation_center_y_,
-                state.x[right] - formation_center_x_
+                state.y[drone_index(right)] - center_y,
+                state.x[drone_index(right)] - center_x
             );
         }
     );
     std::stable_sort(
         slot_order.begin(), slot_order.end(),
-        [&slots, this](std::size_t left, std::size_t right) {
+        [&slots, center_x, center_y](std::size_t left, std::size_t right) {
             return wrapped_angle(
-                slots[left].y - formation_center_y_,
-                slots[left].x - formation_center_x_
+                slots[left].y - center_y,
+                slots[left].x - center_x
             ) < wrapped_angle(
-                slots[right].y - formation_center_y_,
-                slots[right].x - formation_center_x_
+                slots[right].y - center_y,
+                slots[right].x - center_x
             );
         }
     );
 
     float highest = -std::numeric_limits<float>::infinity();
     for (std::size_t order = 0; order < count; ++order) {
-        const std::size_t drone = drone_order[order];
+        const std::size_t drone = drone_index(drone_order[order]);
         const auto& target = slots[slot_order[order]];
         final_x_[drone] = target.x;
         final_y_[drone] = target.y;
@@ -193,17 +229,19 @@ void Simulation::install_helix_transition(std::span<const Vec3> slots) {
     layer_z_[2] = elevated;
     layer_z_[3] = elevated;
     for (std::size_t i = 0; i < count; ++i) {
-        transition_layer_[i] = 1U;
-        phase2_x_[i] = final_x_[i];
-        phase2_y_[i] = final_y_[i];
-        phase2_z_[i] = final_z_[i];
-        state.target_x[i] = state.x[i];
-        state.target_y[i] = state.y[i];
-        state.target_z[i] = elevated;
-        offset_x_[i] = final_x_[i] - formation_center_x_;
-        offset_y_[i] = final_y_[i] - formation_center_y_;
-        offset_z_[i] = final_z_[i];
+        const std::size_t drone = drone_index(i);
+        transition_layer_[drone] = 1U;
+        phase2_x_[drone] = final_x_[drone];
+        phase2_y_[drone] = final_y_[drone];
+        phase2_z_[drone] = final_z_[drone];
+        state.target_x[drone] = state.x[drone];
+        state.target_y[drone] = state.y[drone];
+        state.target_z[drone] = elevated;
+        offset_x_[drone] = final_x_[drone] - center_x;
+        offset_y_[drone] = final_y_[drone] - center_y;
+        offset_z_[drone] = final_z_[drone];
     }
+    transition_indices_.assign(indices.begin(), indices.end());
     transition_phase_ = TransitionPhase::elevate;
 }
 
@@ -212,47 +250,59 @@ void Simulation::advance_transition() noexcept {
         return;
     }
     auto& state = physics_.state();
+    const std::size_t active_count = transition_indices_.empty()
+        ? state.size() : transition_indices_.size();
+    const auto drone_index = [&](std::size_t local) {
+        return transition_indices_.empty() ? local : transition_indices_[local];
+    };
     if (transition_phase_ == TransitionPhase::elevate) {
-        for (std::size_t i = 0; i < state.size(); ++i) {
-            if (transition_layer_[i] > 0U && state.crashed[i] == 0U &&
-                std::abs(state.z[i] - layer_z_[transition_layer_[i]]) > 2.0F) {
+        for (std::size_t i = 0; i < active_count; ++i) {
+            const std::size_t drone = drone_index(i);
+            if (transition_layer_[drone] > 0U && state.crashed[drone] == 0U &&
+                std::abs(state.z[drone] -
+                         layer_z_[transition_layer_[drone]]) > 2.0F) {
                 return;
             }
         }
-        for (std::size_t i = 0; i < state.size(); ++i) {
-            state.target_x[i] = phase2_x_[i];
-            state.target_y[i] = phase2_y_[i];
-            state.target_z[i] = phase2_z_[i];
+        for (std::size_t i = 0; i < active_count; ++i) {
+            const std::size_t drone = drone_index(i);
+            state.target_x[drone] = phase2_x_[drone];
+            state.target_y[drone] = phase2_y_[drone];
+            state.target_z[drone] = phase2_z_[drone];
         }
         transition_phase_ = TransitionPhase::move;
         return;
     }
     if (transition_phase_ == TransitionPhase::move) {
-        for (std::size_t i = 0; i < state.size(); ++i) {
-            if (state.crashed[i] != 0U) {
+        for (std::size_t i = 0; i < active_count; ++i) {
+            const std::size_t drone = drone_index(i);
+            if (state.crashed[drone] != 0U) {
                 continue;
             }
-            const float dx = state.x[i] - state.target_x[i];
-            const float dy = state.y[i] - state.target_y[i];
+            const float dx = state.x[drone] - state.target_x[drone];
+            const float dy = state.y[drone] - state.target_y[drone];
             if (std::sqrt(dx * dx + dy * dy) > 2.5F) {
                 return;
             }
         }
-        for (std::size_t i = 0; i < state.size(); ++i) {
-            state.target_x[i] = final_x_[i];
-            state.target_y[i] = final_y_[i];
-            state.target_z[i] = final_z_[i];
+        for (std::size_t i = 0; i < active_count; ++i) {
+            const std::size_t drone = drone_index(i);
+            state.target_x[drone] = final_x_[drone];
+            state.target_y[drone] = final_y_[drone];
+            state.target_z[drone] = final_z_[drone];
         }
         transition_phase_ = TransitionPhase::descend;
         return;
     }
-    for (std::size_t i = 0; i < state.size(); ++i) {
-        if (transition_layer_[i] > 0U && state.crashed[i] == 0U &&
-            std::abs(state.z[i] - final_z_[i]) > 1.5F) {
+    for (std::size_t i = 0; i < active_count; ++i) {
+        const std::size_t drone = drone_index(i);
+        if (transition_layer_[drone] > 0U && state.crashed[drone] == 0U &&
+            std::abs(state.z[drone] - final_z_[drone]) > 1.5F) {
             return;
         }
     }
     transition_phase_ = TransitionPhase::none;
+    transition_indices_.clear();
 }
 
 }  // namespace drone

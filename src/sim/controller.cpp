@@ -10,7 +10,8 @@ void ControllerCpu::set_obstacles(std::span<const Obstacle> obstacles) {
 }
 
 void ControllerCpu::compute(
-    const SwarmState& state, VelocityCommands& output, float dt
+    const SwarmState& state, VelocityCommands& output, float dt,
+    std::span<const float> speed_limits
 ) const {
     (void)dt;
     const float vmax = config_.max_velocity_xy;
@@ -244,9 +245,11 @@ void ControllerCpu::compute(
         float command_y = base_y + obstacle_y;
         float command_z = base_z + obstacle_z;
         const float xy_speed = std::sqrt(command_x * command_x + command_y * command_y);
+        const float drone_speed_limit = speed_limits.size() == state.size()
+            ? std::clamp(speed_limits[i], 0.1F, config_.max_velocity_xy)
+            : config_.max_velocity_xy;
         const float xy_scale = std::min(
-            1.0F, config_.max_velocity_xy / (xy_speed + 0.001F)
-        );
+            1.0F, drone_speed_limit / (xy_speed + 0.001F));
         command_x *= xy_scale;
         command_y *= xy_scale;
         command_z = std::clamp(
