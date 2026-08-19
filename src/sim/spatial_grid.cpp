@@ -15,6 +15,8 @@ void SpatialGridCpu::reset(std::size_t count, float cell_size) {
     offsets_.assign(bucket_count_ + 1U, 0U);
     cursors_.assign(bucket_count_, 0U);
     indices_.assign(count, 0U);
+    visit_stamps_.assign(bucket_count_, 0U);
+    visit_epoch_ = 0U;
 }
 
 int SpatialGridCpu::cell_coordinate(float value, float cell_size) const noexcept {
@@ -46,6 +48,27 @@ void SpatialGridCpu::build(const SwarmState& state) noexcept {
 #ifdef _OPENMP
 #pragma omp atomic
 #endif
+        ++counts_[bucket];
+    }
+    offsets_[0] = 0U;
+    for (std::size_t bucket = 0; bucket < bucket_count_; ++bucket) {
+        offsets_[bucket + 1U] = offsets_[bucket] + counts_[bucket];
+        cursors_[bucket] = offsets_[bucket];
+    }
+    for (std::size_t i = 0; i < state.size(); ++i) {
+        const std::uint32_t bucket = particle_buckets_[i];
+        indices_[cursors_[bucket]++] = static_cast<std::uint32_t>(i);
+    }
+}
+
+void SpatialGridCpu::build_serial(const SwarmState& state) noexcept {
+    std::fill(counts_.begin(), counts_.end(), 0U);
+    for (std::size_t i = 0; i < state.size(); ++i) {
+        const std::uint32_t bucket = hash_cell(
+            cell_coordinate(state.x[i], cell_size_),
+            cell_coordinate(state.y[i], cell_size_),
+            cell_coordinate(state.z[i], cell_size_));
+        particle_buckets_[i] = bucket;
         ++counts_[bucket];
     }
     offsets_[0] = 0U;

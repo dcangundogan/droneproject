@@ -14,6 +14,7 @@ namespace drone::render {
 
 class LiveSource;
 class ReplaySource;
+class Camera;
 class SelectionState;
 class TacticalMapRenderer;
 
@@ -25,7 +26,7 @@ public:
     void draw(LiveSource* live, ReplaySource* replay,
               SelectionState& selection, const HudRect& rect,
               float origin_x, float origin_y, TacticalMapRenderer& tactical_map,
-              float world_size,
+              float world_size, Camera& camera,
               bool& visible);
     void draw_drone_controls(
         LiveSource* live, SelectionState& selection, std::size_t drone_index);
@@ -44,6 +45,9 @@ private:
     void draw_mission(LiveSource* live, ReplaySource* replay,
                       SelectionState& selection,
                       TacticalMapRenderer& tactical_map, float world_size);
+    void draw_telemetry(const LiveSource* live);
+    void draw_events(LiveSource* live, SelectionState& selection,
+                     Camera& camera);
     void issue(LiveSource* live, const SelectionState& selection,
                CommandTarget target, CommandType type,
                CommandParameters parameters = {});
@@ -62,6 +66,12 @@ private:
     int section_index_ = 0;
     std::size_t color_index_ = 0;
     std::array<char, 96> message_{};
+    std::array<char, 160> command_sidecar_path_{
+        'c','o','m','m','a','n','d','-','s','e','s','s','i','o','n','.',
+        'j','s','o','n','l','\0'};
+    std::array<std::array<char, 96>, 10> telemetry_lines_{};
+    double telemetry_cache_timestamp_ = -1.0;
+    bool telemetry_cache_warning_ = false;
     MissionPlan mission_;
     TacticalMapView map_view_;
     std::vector<std::uint64_t> mission_command_ids_;

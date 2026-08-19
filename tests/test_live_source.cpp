@@ -59,3 +59,18 @@ TEST_CASE("R8 LiveSource owns the CPU command boundary", "[r8][live]") {
             drone::CommandStatus::completed);
     REQUIRE(source.command_center().history().back().affected_count == 1);
 }
+
+TEST_CASE("R10 live operations refresh at a fixed lower rate", "[r10][live]") {
+    drone::render::LiveSource source(16, drone::BackendKind::cpu_parallel);
+    REQUIRE(source.operations_due());
+    source.refresh_operations();
+    REQUIRE_FALSE(source.operations_due());
+    REQUIRE(source.telemetry().total_count == 16);
+    source.advance(0.12);
+    source.advance(0.12);
+    REQUIRE_FALSE(source.operations_due());
+    source.advance(0.04);
+    REQUIRE(source.operations_due());
+    source.refresh_operations();
+    REQUIRE(source.telemetry().timestamp == Catch::Approx(source.time()));
+}

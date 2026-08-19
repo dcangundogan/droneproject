@@ -20,6 +20,8 @@ struct ViewOptions {
     std::uint64_t frames = 0;
     std::optional<std::filesystem::path> profile;
     std::optional<std::filesystem::path> screenshot;
+    std::optional<std::filesystem::path> command_recording;
+    std::optional<std::filesystem::path> command_playback;
     bool loop = false;
     int width = 1600;
     int height = 900;

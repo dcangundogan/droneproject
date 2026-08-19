@@ -124,9 +124,11 @@ add_library(
     src/app/options.cpp
     src/app/scenario.cpp
     src/control/command_center.cpp
+    src/control/command_recording.cpp
     src/control/completion_gate.cpp
     src/control/group_registry.cpp
     src/control/mission_plan.cpp
+    src/control/operations_monitor.cpp
     src/cpu/backend_cpu.cpp
     src/core/backend.cpp
     src/net/frame_recorder.cpp
@@ -142,7 +144,11 @@ add_library(
     src/sim/subset_control.cpp
     src/sim/transitions.cpp
 )
-target_include_directories(swarm_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_include_directories(
+    swarm_core
+    PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    PRIVATE "${picojson_SOURCE_DIR}"
+)
 target_link_libraries(swarm_core PUBLIC ixwebsocket::ixwebsocket)
 drone_enable_warnings(swarm_core)
 drone_enable_sanitizers(swarm_core)
@@ -302,6 +308,7 @@ if(DRONE_BUILD_TESTS)
         tests/test_camera.cpp
         tests/test_camera_input.cpp
         tests/test_command_center.cpp
+        tests/test_command_recording.cpp
         tests/test_selection_state.cpp
         tests/test_selection_marker.cpp
         tests/test_hud_layout.cpp
@@ -314,6 +321,7 @@ if(DRONE_BUILD_TESTS)
         tests/test_live_source.cpp
         tests/test_mission_plan.cpp
         tests/test_tactical_map.cpp
+        tests/test_operations_monitor.cpp
     )
     if(DRONE_ENABLE_CUDA)
         target_sources(swarm_tests PRIVATE tests/test_cuda_kernels.cpp)

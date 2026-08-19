@@ -62,6 +62,16 @@ public:
     virtual void compute_control(float dt) = 0;
     virtual void integrate(float dt) = 0;
     [[nodiscard]] virtual const SwarmState& read_state() const noexcept = 0;
+    // Optional non-blocking state readback used by low-rate operational
+    // telemetry. CPU backends are immediately ready; GPU backends can stage
+    // device copies without stalling the render frame.
+    virtual void begin_state_readback() const noexcept {}
+    [[nodiscard]] virtual bool state_readback_ready() const noexcept {
+        return true;
+    }
+    [[nodiscard]] virtual const SwarmState& finish_state_readback() const noexcept {
+        return read_state();
+    }
     [[nodiscard]] virtual std::optional<DeviceSwarmView> device_state() const noexcept {
         return std::nullopt;
     }

@@ -157,9 +157,11 @@ TEST_CASE("csv frame numbers are chronological and exact", "[r0][profiler]") {
     // Skip header
     std::getline(iss, line);
 
-    // Read data rows (7 stages per frame * 4 frames = 28 rows + summary)
+    // Read every live stage row for the four retained frames, then stop before
+    // the summary. Keep this derived from the enum as profiler stages evolve.
+    const int expected_rows = 4 * static_cast<int>(drone::render::Stage::count_);
     int row_count = 0;
-    while (std::getline(iss, line) && row_count < 28) {
+    while (std::getline(iss, line) && row_count < expected_rows) {
         if (line.empty() || line[0] == '#') break;
 
         // Parse frame number from line
@@ -172,7 +174,7 @@ TEST_CASE("csv frame numbers are chronological and exact", "[r0][profiler]") {
     }
 
     // The ring has 4 entries, we wrote 6 frames, so CSV has frames 2-5
-    // With 7 stages per frame, we have 4*7=28 rows
+    // Every registered stage contributes one row per retained frame.
     // Extract unique frame numbers in order
     std::vector<std::uint64_t> unique_frames;
     for (auto f : csv_frames) {
@@ -263,6 +265,21 @@ TEST_CASE("stage names are stable and complete", "[r0][profiler]") {
         REQUIRE(name != nullptr);
         REQUIRE(std::string(name).size() > 0);
     }
+}
+
+TEST_CASE("R10 telemetry is an independent sparse profiler stage",
+          "[r10][profiler]") {
+    drone::render::Profiler profiler(8);
+    profiler.begin_frame();
+    profiler.add_cpu_sample(drone::render::Stage::frame, 4.0);
+    profiler.add_cpu_sample(drone::render::Stage::telemetry, 0.4);
+    profiler.end_frame();
+    profiler.begin_frame();
+    profiler.add_cpu_sample(drone::render::Stage::frame, 5.0);
+    profiler.end_frame();
+    REQUIRE(profiler.mean_cpu(drone::render::Stage::telemetry) == 0.4);
+    REQUIRE(std::string(drone::render::Profiler::stage_name(
+                drone::render::Stage::telemetry)) == "telemetry");
 }
 
 TEST_CASE("HUD percentile queries reuse preallocated scratch", "[r6][allocation][profiler]") {

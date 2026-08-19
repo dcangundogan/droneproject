@@ -1,6 +1,7 @@
 #include "render/gcs_panel.hpp"
 
 #include "render/live/source.hpp"
+#include "render/camera.hpp"
 #include "render/replay/source.hpp"
 #include "render/selection_state.hpp"
 #include "render/tactical_map_renderer.hpp"
@@ -526,10 +527,164 @@ void GcsPanel::draw_mission(
     if (message_[0] != '\0') ImGui::TextDisabled("%s", message_.data());
 }
 
+void GcsPanel::draw_telemetry(const LiveSource* live) {
+    if (live == nullptr) {
+        ImGui::TextDisabled("Live telemetry requires a live source.");
+        ImGui::TextDisabled("Replay protocol-v1 has no target or velocity fields in memory.");
+        return;
+    }
+    const TelemetrySnapshot& telemetry = live->telemetry();
+    if (telemetry.timestamp != telemetry_cache_timestamp_) {
+        telemetry_cache_timestamp_ = telemetry.timestamp;
+        telemetry_cache_warning_ = telemetry.separation_warning_pairs != 0U;
+        std::snprintf(telemetry_lines_[0].data(), telemetry_lines_[0].size(),
+                      "Updated at simulation t=%.2f s (4 Hz)", telemetry.timestamp);
+        std::snprintf(telemetry_lines_[1].data(), telemetry_lines_[1].size(),
+                      "Drones                 %zu active / %zu total",
+                      telemetry.active_count, telemetry.total_count);
+        std::snprintf(telemetry_lines_[2].data(), telemetry_lines_[2].size(),
+                      "Average altitude       %.2f m", telemetry.average_altitude);
+        std::snprintf(telemetry_lines_[3].data(), telemetry_lines_[3].size(),
+                      "Average speed          %.2f m/s", telemetry.average_speed);
+        std::snprintf(telemetry_lines_[4].data(), telemetry_lines_[4].size(),
+                      "Swarm centre           %.2f, %.2f, %.2f m",
+                      telemetry.center_x, telemetry.center_y, telemetry.center_z);
+        std::snprintf(telemetry_lines_[5].data(), telemetry_lines_[5].size(),
+                      "Swarm radius           %.2f m", telemetry.swarm_radius);
+        if (telemetry.minimum_separation_exact) {
+            std::snprintf(telemetry_lines_[6].data(), telemetry_lines_[6].size(),
+                          "Minimum separation     %.3f m",
+                          telemetry.minimum_separation);
+        } else {
+            std::snprintf(telemetry_lines_[6].data(), telemetry_lines_[6].size(),
+                          "Minimum separation     >= %.1f m",
+                          OperationsMonitor::separation_search_distance);
+        }
+        std::snprintf(telemetry_lines_[7].data(), telemetry_lines_[7].size(),
+                      "Formation error        %.2f m average",
+                      telemetry.average_formation_error);
+        std::snprintf(telemetry_lines_[8].data(), telemetry_lines_[8].size(),
+                      "Separation warnings    %zu pairs",
+                      telemetry.separation_warning_pairs);
+        std::snprintf(telemetry_lines_[9].data(), telemetry_lines_[9].size(),
+                      "%zu pairs are closer than %.1f m",
+                      telemetry.separation_warning_pairs,
+                      OperationsMonitor::separation_warning_distance);
+    }
+    ImGui::TextUnformatted(telemetry_lines_[0].data());
+    ImGui::SeparatorText("Swarm state");
+    for (std::size_t index = 1; index <= 8; ++index) {
+        ImGui::TextUnformatted(telemetry_lines_[index].data());
+    }
+    if (telemetry_cache_warning_) {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0F, 0.45F, 0.25F, 1.0F));
+        ImGui::TextUnformatted(telemetry_lines_[9].data());
+        ImGui::PopStyleColor();
+    }
+    ImGui::TextDisabled("CSV profiler stage: telemetry.");
+}
+
+void GcsPanel::draw_events(
+    LiveSource* live, SelectionState& selection, Camera& camera) {
+    if (live == nullptr) {
+        ImGui::TextDisabled("The live event stream requires a live source.");
+        return;
+    }
+    ImGui::SeparatorText("Command sidecar");
+    ImGui::InputText("Path", command_sidecar_path_.data(),
+                     command_sidecar_path_.size());
+    if (!live->command_recording()) {
+        if (ImGui::Button("Start recording")) {
+            if (!live->start_command_recording(command_sidecar_path_.data())) {
+                std::snprintf(message_.data(), message_.size(), "%s",
+                              live->command_io_error().c_str());
+            }
+        }
+    } else {
+        if (ImGui::Button("Stop recording")) live->stop_command_recording();
+        ImGui::SameLine();
+        ImGui::Text("Recording | dropped %zu",
+                    live->command_recording_dropped());
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Replay sidecar")) {
+        if (!live->load_command_playback(command_sidecar_path_.data())) {
+            std::snprintf(message_.data(), message_.size(), "%s",
+                          live->command_io_error().c_str());
+        }
+    }
+    if (live->command_playback_remaining() != 0U) {
+        ImGui::TextDisabled("Playback commands remaining: %zu",
+                            live->command_playback_remaining());
+    }
+    if (message_[0] != '\0') ImGui::TextDisabled("%s", message_.data());
+
+    ImGui::SeparatorText("Operational events");
+    const BoundedEventLog& events = live->events();
+    ImGui::Text("Bounded stream %zu / %zu", events.size(),
+                BoundedEventLog::maximum_events);
+    ImGui::BeginChild("event-stream", ImVec2(0.0F, 0.0F),
+                      ImGuiChildFlags_Borders);
+    ImGuiListClipper clipper;
+    clipper.Begin(static_cast<int>(events.size()));
+    while (clipper.Step()) {
+        for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
+            const OperationEvent* event = events.newest(
+                static_cast<std::size_t>(row));
+            if (event == nullptr) continue;
+            ImGui::PushID(static_cast<int>(event->sequence));
+            const bool warning =
+                event->kind == OperationEventKind::command_failed ||
+                event->kind == OperationEventKind::command_timeout ||
+                event->kind == OperationEventKind::crash ||
+                event->kind == OperationEventKind::crash_batch ||
+                event->kind == OperationEventKind::separation_warning;
+            ImGui::TextColored(
+                warning ? ImVec4(1.0F, 0.48F, 0.30F, 1.0F)
+                        : ImVec4(0.35F, 0.82F, 0.62F, 1.0F),
+                "%.2f  %s", event->timestamp, operation_event_name(event->kind));
+            if (event->kind == OperationEventKind::separation_warning) {
+                ImGui::TextDisabled("%zu violating pairs | minimum %.3f m",
+                                    event->count, event->value);
+            } else if (event->kind == OperationEventKind::crash_batch) {
+                ImGui::TextDisabled("%zu drones (aggregated)", event->count);
+            } else if (event->kind == OperationEventKind::transition_phase) {
+                constexpr const char* phases[]{"none", "elevate", "move", "descend"};
+                const std::size_t phase = std::min<std::size_t>(event->subject_id, 3U);
+                ImGui::TextDisabled("Phase %s", phases[phase]);
+            } else if (event->subject_kind == EventSubjectKind::group) {
+                ImGui::TextDisabled("Group %llu | %zu drones",
+                    static_cast<unsigned long long>(event->subject_id), event->count);
+            } else if (event->subject_kind == EventSubjectKind::command) {
+                ImGui::TextDisabled("Command %llu | %zu drones",
+                    static_cast<unsigned long long>(event->subject_id), event->count);
+            }
+            if (event->subject_kind == EventSubjectKind::drone &&
+                event->subject_id < live->count()) {
+                const std::size_t drone = static_cast<std::size_t>(event->subject_id);
+                if (ImGui::Selectable("Select drone", selection.contains(drone))) {
+                    selection.select_only(drone);
+                }
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Focus")) {
+                    selection.select_only(drone);
+                    const auto telemetry = live->drone(drone);
+                    if (telemetry.has_value()) {
+                        camera.focus({telemetry->x, telemetry->y, telemetry->z});
+                    }
+                }
+            }
+            ImGui::Separator();
+            ImGui::PopID();
+        }
+    }
+    ImGui::EndChild();
+}
+
 void GcsPanel::draw(
     LiveSource* live, ReplaySource* replay, SelectionState& selection,
     const HudRect& rect, float origin_x, float origin_y,
-    TacticalMapRenderer& tactical_map, float world_size,
+    TacticalMapRenderer& tactical_map, float world_size, Camera& camera,
     bool& visible) {
     ImGui::SetNextWindowPos(
         ImVec2(origin_x + rect.x, origin_y + rect.y), ImGuiCond_FirstUseEver);
@@ -568,10 +723,10 @@ void GcsPanel::draw(
             draw_mission(live, replay, selection, tactical_map, world_size);
             break;
         case 4:
-            ImGui::TextDisabled("Telemetry aggregation arrives in R10.");
+            draw_telemetry(live);
             break;
         case 5:
-            ImGui::TextDisabled("Event stream and recording arrive in R10.");
+            draw_events(live, selection, camera);
             break;
         default:
             section_index_ = 0;

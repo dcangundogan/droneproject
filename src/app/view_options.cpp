@@ -125,6 +125,12 @@ ViewOptions parse_view_options(int argc, const char* const* argv) {
             options.profile = std::filesystem::path(require_value(i, argc, argv));
         } else if (arg == "--screenshot") {
             options.screenshot = std::filesystem::path(require_value(i, argc, argv));
+        } else if (arg == "--command-record") {
+            options.command_recording =
+                std::filesystem::path(require_value(i, argc, argv));
+        } else if (arg == "--command-replay") {
+            options.command_playback =
+                std::filesystem::path(require_value(i, argc, argv));
         } else if (arg == "--width") {
             options.width = parse_integer<int>(require_value(i, argc, argv), arg);
             if (options.width <= 0) throw std::invalid_argument("--width must be positive");
@@ -139,6 +145,11 @@ ViewOptions parse_view_options(int argc, const char* const* argv) {
     }
     if (options.live && options.replay.has_value()) {
         throw std::invalid_argument("--live and --replay are mutually exclusive");
+    }
+    if ((options.command_recording.has_value() ||
+         options.command_playback.has_value()) && !options.live) {
+        throw std::invalid_argument(
+            "--command-record and --command-replay require --live");
     }
     return options;
 }
@@ -160,6 +171,8 @@ std::string view_usage() {
         "  --frames N                Exit after N rendered frames; 0 runs until closed\n"
         "  --profile PATH            Write frame timing CSV\n"
         "  --screenshot PATH         Save the final frame as PNG\n"
+        "  --command-record PATH     Record issued commands to a JSONL sidecar\n"
+        "  --command-replay PATH     Reissue a command JSONL sidecar by sim time\n"
         "  --width N --height N      Window dimensions (default 1600x900)\n"
         "  --vsync on|off            Enable or disable VSync (default on)\n"
         "  --realistic | --debug     Select initial visual mode\n"

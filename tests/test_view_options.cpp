@@ -148,3 +148,19 @@ TEST_CASE("R9 tactical map section is scriptable", "[r9][cli]") {
     const char* bad[] = {"drone-view", "--gcs-section", "radar"};
     REQUIRE_THROWS_AS(drone::parse_view_options(3, bad), std::invalid_argument);
 }
+
+TEST_CASE("R10 command sidecars require a live source", "[r10][cli]") {
+    const char* argv[] = {
+        "drone-view", "--live", "--command-record", "commands.jsonl",
+        "--command-replay", "input.commands.jsonl", "--gcs-section", "telemetry"};
+    const auto options = drone::parse_view_options(
+        static_cast<int>(std::size(argv)), argv);
+    REQUIRE(options.command_recording->filename() == "commands.jsonl");
+    REQUIRE(options.command_playback->filename() == "input.commands.jsonl");
+    REQUIRE(options.gcs_section == 4);
+
+    const char* invalid[] = {
+        "drone-view", "--command-record", "commands.jsonl"};
+    REQUIRE_THROWS_AS(
+        drone::parse_view_options(3, invalid), std::invalid_argument);
+}

@@ -2,10 +2,13 @@
 
 #include "core/backend.hpp"
 #include "control/command_center.hpp"
+#include "control/command_recording.hpp"
 #include "control/mission_plan.hpp"
+#include "control/operations_monitor.hpp"
 #include "render/replay/source.hpp"
 
 #include <cstddef>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -57,6 +60,31 @@ public:
     [[nodiscard]] BackendKind backend() const noexcept { return backend_kind_; }
     [[nodiscard]] std::string_view backend_label() const noexcept;
     [[nodiscard]] std::uint64_t steps() const noexcept { return steps_; }
+    [[nodiscard]] bool operations_due() const noexcept;
+    [[nodiscard]] bool operations_prepared() const noexcept {
+        return operations_state_ != nullptr;
+    }
+    void prepare_operations() noexcept;
+    void refresh_operations() noexcept;
+    [[nodiscard]] const TelemetrySnapshot& telemetry() const noexcept {
+        return operations_.telemetry();
+    }
+    [[nodiscard]] const BoundedEventLog& events() const noexcept {
+        return operations_.events();
+    }
+    [[nodiscard]] bool start_command_recording(
+        const std::filesystem::path& path) noexcept;
+    void stop_command_recording() noexcept;
+    [[nodiscard]] bool command_recording() const noexcept {
+        return command_recorder_ != nullptr;
+    }
+    [[nodiscard]] std::size_t command_recording_dropped() const noexcept;
+    [[nodiscard]] bool load_command_playback(
+        const std::filesystem::path& path) noexcept;
+    [[nodiscard]] std::size_t command_playback_remaining() const noexcept;
+    [[nodiscard]] const std::string& command_io_error() const noexcept {
+        return command_io_error_;
+    }
 
 private:
     std::unique_ptr<ISwarmBackend> backend_;
@@ -70,6 +98,14 @@ private:
     std::uint64_t steps_ = 0;
     float default_altitude_ = 8.0F;
     CommandCenter command_center_;
+    OperationsMonitor operations_;
+    std::unique_ptr<CommandSidecarRecorder> command_recorder_;
+    std::unique_ptr<CommandSidecarPlayback> command_playback_;
+    std::string command_io_error_;
+    double next_operations_time_ = 0.0;
+    bool operations_initialized_ = false;
+    const SwarmState* operations_state_ = nullptr;
+    bool operations_readback_pending_ = false;
     bool paused_ = false;
     double speed_ = 1.0;
 };

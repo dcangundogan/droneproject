@@ -36,19 +36,39 @@ public:
     }
 
     ~CudaSwarmBackend() override {
+        if (telemetry_readback_pending_ && telemetry_readback_event_ != nullptr) {
+            cudaEventSynchronize(telemetry_readback_event_);
+        }
         cudaFree(device_positions_);
         cudaFree(device_velocities_);
         cudaFree(device_new_velocities_);
+        cudaFreeHost(host_read_positions_);
+        cudaFreeHost(host_read_velocities_);
+        if (telemetry_readback_event_ != nullptr) {
+            cudaEventDestroy(telemetry_readback_event_);
+        }
         release_grid();
     }
 
     void reset(std::size_t count) override {
+        if (telemetry_readback_pending_ && telemetry_readback_event_ != nullptr) {
+            cudaEventSynchronize(telemetry_readback_event_);
+        }
         cudaFree(device_positions_);
         cudaFree(device_velocities_);
         cudaFree(device_new_velocities_);
         device_positions_ = nullptr;
         device_velocities_ = nullptr;
         device_new_velocities_ = nullptr;
+        cudaFreeHost(host_read_positions_);
+        cudaFreeHost(host_read_velocities_);
+        host_read_positions_ = nullptr;
+        host_read_velocities_ = nullptr;
+        if (telemetry_readback_event_ != nullptr) {
+            cudaEventDestroy(telemetry_readback_event_);
+        }
+        telemetry_readback_event_ = nullptr;
+        telemetry_readback_pending_ = false;
         release_grid();
         if (count > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
             throw std::length_error("CUDA backend supports at most INT_MAX drones");
@@ -59,6 +79,17 @@ public:
         host_aos_.assign(count * 3U, 0.0F);
         initialize_benchmark_workload(host_state_);
         const std::size_t bytes = host_aos_.size() * sizeof(float);
+        if (bytes != 0U) {
+            check_cuda(cudaMallocHost(
+                reinterpret_cast<void**>(&host_read_positions_), bytes),
+                "cudaMallocHost telemetry positions");
+            check_cuda(cudaMallocHost(
+                reinterpret_cast<void**>(&host_read_velocities_), bytes),
+                "cudaMallocHost telemetry velocities");
+            check_cuda(cudaEventCreateWithFlags(
+                &telemetry_readback_event_, cudaEventDisableTiming),
+                "cudaEventCreate telemetry readback");
+        }
         check_cuda(cudaMalloc(
             reinterpret_cast<void**>(&device_positions_), bytes
         ), "cudaMalloc positions");
@@ -169,28 +200,63 @@ public:
     }
 
     [[nodiscard]] const SwarmState& read_state() const noexcept override {
-        const std::size_t bytes = host_aos_.size() * sizeof(float);
-        if (cudaDeviceSynchronize() != cudaSuccess) return host_state_;
-        if (cudaMemcpy(
-                host_aos_.data(), device_positions_, bytes,
-                cudaMemcpyDeviceToHost
-            ) != cudaSuccess) return host_state_;
-        for (std::size_t i = 0; i < config_.num_drones; ++i) {
-            host_state_.x[i] = host_aos_[i * 3U];
-            host_state_.y[i] = host_aos_[i * 3U + 1U];
-            host_state_.z[i] = host_aos_[i * 3U + 2U];
+        begin_state_readback();
+        if (!telemetry_readback_pending_) return host_state_;
+        if (cudaEventSynchronize(telemetry_readback_event_) != cudaSuccess) {
+            telemetry_readback_pending_ = false;
+            return host_state_;
         }
-        if (cudaMemcpy(
-                host_aos_.data(), device_velocities_, bytes,
-                cudaMemcpyDeviceToHost
-            ) != cudaSuccess) return host_state_;
-        for (std::size_t i = 0; i < config_.num_drones; ++i) {
-            host_state_.vx[i] = host_aos_[i * 3U];
-            host_state_.vy[i] = host_aos_[i * 3U + 1U];
-            host_state_.vz[i] = host_aos_[i * 3U + 2U];
-        }
+        unpack_state_readback();
+        telemetry_readback_pending_ = false;
         return host_state_;
     }
+
+    void begin_state_readback() const noexcept override {
+        if (telemetry_readback_pending_) return;
+        const std::size_t bytes = host_aos_.size() * sizeof(float);
+        if (bytes == 0U || telemetry_readback_event_ == nullptr) return;
+        if (cudaMemcpyAsync(
+                host_read_positions_, device_positions_, bytes,
+                cudaMemcpyDeviceToHost, nullptr) != cudaSuccess ||
+            cudaMemcpyAsync(
+                host_read_velocities_, device_velocities_, bytes,
+                cudaMemcpyDeviceToHost, nullptr) != cudaSuccess ||
+            cudaEventRecord(telemetry_readback_event_, nullptr) != cudaSuccess) {
+            telemetry_readback_pending_ = false;
+            return;
+        }
+        telemetry_readback_pending_ = true;
+    }
+
+    [[nodiscard]] bool state_readback_ready() const noexcept override {
+        if (!telemetry_readback_pending_) return true;
+        const cudaError_t status = cudaEventQuery(telemetry_readback_event_);
+        if (status == cudaSuccess) return true;
+        if (status == cudaErrorNotReady) return false;
+        telemetry_readback_pending_ = false;
+        return true;
+    }
+
+    [[nodiscard]] const SwarmState& finish_state_readback() const noexcept override {
+        if (!state_readback_ready()) return host_state_;
+        if (telemetry_readback_pending_) unpack_state_readback();
+        telemetry_readback_pending_ = false;
+        return host_state_;
+    }
+
+private:
+    void unpack_state_readback() const noexcept {
+        for (std::size_t i = 0; i < config_.num_drones; ++i) {
+            host_state_.x[i] = host_read_positions_[i * 3U];
+            host_state_.y[i] = host_read_positions_[i * 3U + 1U];
+            host_state_.z[i] = host_read_positions_[i * 3U + 2U];
+            host_state_.vx[i] = host_read_velocities_[i * 3U];
+            host_state_.vy[i] = host_read_velocities_[i * 3U + 1U];
+            host_state_.vz[i] = host_read_velocities_[i * 3U + 2U];
+        }
+    }
+
+public:
 
     [[nodiscard]] std::optional<DeviceSwarmView> device_state() const noexcept override {
         return DeviceSwarmView{
@@ -254,6 +320,10 @@ private:
     NeighborSearch neighbor_search_;
     mutable SwarmState host_state_;
     mutable StateBuffer<float> host_aos_;
+    mutable float* host_read_positions_ = nullptr;
+    mutable float* host_read_velocities_ = nullptr;
+    mutable cudaEvent_t telemetry_readback_event_ = nullptr;
+    mutable bool telemetry_readback_pending_ = false;
     float* device_positions_ = nullptr;
     float* device_velocities_ = nullptr;
     float* device_new_velocities_ = nullptr;

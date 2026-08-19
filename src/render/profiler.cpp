@@ -234,6 +234,8 @@ const char* Profiler::stage_name(Stage stage) noexcept {
     switch (stage) {
         case Stage::frame:   return "frame";
         case Stage::sim:     return "sim";
+        case Stage::telemetry_readback: return "telemetry_readback";
+        case Stage::telemetry: return "telemetry";
         case Stage::replay:  return "replay";
         case Stage::pack:    return "pack";
         case Stage::shadow:  return "shadow";

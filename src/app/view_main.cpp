@@ -67,6 +67,14 @@ int main(int argc, char** argv) {
         if (options.selected_drone.has_value()) {
             selection.select_only(*options.selected_drone);
         }
+        if (options.command_recording.has_value() &&
+            !live_source->start_command_recording(*options.command_recording)) {
+            throw std::runtime_error(live_source->command_io_error());
+        }
+        if (options.command_playback.has_value() &&
+            !live_source->load_command_playback(*options.command_playback)) {
+            throw std::runtime_error(live_source->command_io_error());
+        }
         if (options.gcs_command.has_value()) {
             if (live_source == nullptr) {
                 throw std::invalid_argument("--gcs-command requires --live");
@@ -115,6 +123,15 @@ int main(int argc, char** argv) {
                         profiler, drone::render::Stage::sim);
                     live_source->advance(delta.count());
                 }
+                if (live_source != nullptr && live_source->operations_prepared()) {
+                    drone::render::ScopedCpuTimer telemetry_timer(
+                        profiler, drone::render::Stage::telemetry);
+                    live_source->refresh_operations();
+                } else if (live_source != nullptr && live_source->operations_due()) {
+                    drone::render::ScopedCpuTimer readback_timer(
+                        profiler, drone::render::Stage::telemetry_readback);
+                    live_source->prepare_operations();
+                }
                 renderer.draw(camera, frame, static_cast<float>(delta.count()));
                 {
                     drone::render::ScopedCpuTimer ui_timer(
@@ -131,6 +148,7 @@ int main(int argc, char** argv) {
             ++frame;
         }
 
+        if (live_source != nullptr) live_source->stop_command_recording();
         if (options.screenshot.has_value() && !window.save_screenshot(*options.screenshot)) {
             throw std::runtime_error("could not write screenshot: " +
                                      options.screenshot->string());
@@ -167,6 +185,23 @@ int main(int argc, char** argv) {
                       << " status="
                       << drone::CommandCenter::status_name(history.back().status)
                       << " target=" << history.back().target_label << '\n';
+        }
+        if (options.command_playback.has_value() && options.frames != 0) {
+            if (live_source->command_playback_remaining() != 0U) {
+                throw std::runtime_error(
+                    "scripted command sidecar playback did not issue every command");
+            }
+            const auto& history = live_source->command_center().history();
+            const bool incomplete = std::any_of(
+                history.begin(), history.end(), [](const drone::CommandRecord& record) {
+                    return record.status == drone::CommandStatus::queued ||
+                           record.status == drone::CommandStatus::executing;
+                });
+            if (incomplete) {
+                throw std::runtime_error(
+                    "scripted command sidecar playback did not complete");
+            }
+            std::cout << "command_replay completed=" << history.size() << '\n';
         }
         return 0;
     } catch (const std::exception& error) {

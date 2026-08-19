@@ -60,6 +60,12 @@ void draw_timing_table(
     ImGui::TableHeadersRow();
     for (int i = 0; i < static_cast<int>(Stage::count_); ++i) {
         const auto stage = static_cast<Stage>(i);
+        // The asynchronous acquisition diagnostic remains available in profile
+        // CSVs. Keep the live HUD focused on operator-facing work and avoid
+        // percentile sorting for a low-level stage on the render thread.
+        if (stage == Stage::telemetry_readback || stage == Stage::telemetry) {
+            continue;
+        }
         ImGui::TableNextRow();
         ImGui::TableSetColumnIndex(0);
         ImGui::TextUnformatted(Profiler::stage_name(stage));
@@ -687,12 +693,19 @@ void Hud::draw(const Profiler& profiler, ReplaySource* source,
             if (now_seconds >= next_timing_refresh_seconds_) {
                 for (std::size_t index = 0; index < stage_count_; ++index) {
                     const auto stage = static_cast<Stage>(index);
+                    if (stage == Stage::telemetry_readback ||
+                        stage == Stage::telemetry) {
+                        continue;
+                    }
                     timing_cpu_mean_[index] = profiler.mean_cpu(stage);
                     timing_cpu_p99_[index] = profiler.p99_cpu(stage);
                     timing_gpu_mean_[index] = profiler.mean_gpu(stage);
                     timing_gpu_p99_[index] = profiler.p99_gpu(stage);
                 }
-                next_timing_refresh_seconds_ = now_seconds + 0.25;
+                // Percentiles sort each stage's live sample window. One update
+                // per second keeps the diagnostic readable without injecting
+                // four render-thread spikes per second into the measurement.
+                next_timing_refresh_seconds_ = now_seconds + 1.0;
             }
             draw_timing_table(
                 timing_cpu_mean_, timing_cpu_p99_, timing_gpu_mean_,
@@ -733,6 +746,7 @@ void Hud::draw(const Profiler& profiler, ReplaySource* source,
         gcs_panel_.draw(live_source, source, selection_, layout.gcs,
                         viewport->WorkPos.x, viewport->WorkPos.y,
                         renderer.tactical_map(), renderer.terrain_world_size(),
+                        camera,
                         gcs_visible_);
     }
     if (gcs_before_draw != gcs_visible_) gcs_layout_changed_ = true;
