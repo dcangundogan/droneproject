@@ -540,3 +540,28 @@ frame 241. The frame-boundary commit cost 0.064 ms; the complete frame including
 presentation cost 1.252 ms against the 16.667 ms gate, and obstacle generation
 advanced to 2. The developer and CUDA matrices passed 115 and 120 tests. The
 browser viewer passed its production TypeScript/Vite build and all 137 tests.
+
+## Phase R9 checkpoint
+
+R9 replaces the GCS MISSION history stub with a top-down tactical workspace.
+The map uses world x/y directly, renders all drone markers in one OpenGL point
+draw, overlays simulation bounds, obstacle footprints, group/selection colour,
+and planned waypoint paths, and uses an R32UI pass for click selection. CPU and
+replay sources stream borrowed `FrameView` positions into pre-sized storage.
+CUDA writes x/y into an optional fifth resource during the existing CUDA–GL
+instance pack, so the map requires no full-state host readback. Position data
+refreshes at 8 Hz while map pan, zoom, picking, and planner controls remain
+frame-rate responsive.
+
+The GL-free mission model supports bounded add/edit/remove/reorder operations.
+Execution atomically submits each waypoint as an existing R8 set-speed command
+followed by a completion-gated move command. Target indices are snapshotted at
+issue time, queue capacity is checked before mutation, and the existing serial
+command lifecycle prevents a later waypoint from starting before the current
+gate completes. UI code never writes position or velocity.
+
+Acceptance on 2026-08-19 passed ten `[r9]` cases and 123 assertions, captured a
+real 2,000-drone CUDA tactical map, and selected a best-of-ten 600-frame profile
+at 1600x900, 2x MSAA, VSync off. Frame p99 was 0.9624 ms versus the committed
+R8 baseline of 0.8795 ms: a 9.43% increase below the 10% limit. Detailed stage
+timings and artifacts are in `docs/evidence/r9-acceptance.md`.

@@ -11,7 +11,7 @@ search is a uniform spatial grid; `--all-pairs` retains the deterministic O(N²)
 reference path. Backend auto-selection uses the measured native crossover of
 1,250 drones on an RTX 4070 Laptop.
 
-The native renderer is complete through R8. `drone-view` provides replay and
+The native renderer is complete through R9. `drone-view` provides replay and
 in-process live-engine sources, real drone and world assets, three compacted
 LODs, mipmapped anisotropic terrain, PCF shadows, runtime MSAA,
 CUDA–OpenGL zero-copy instance and selection-marker packing, z-up camera modes,
@@ -25,12 +25,16 @@ update path, so drones react immediately. Press `G` to open the Ground Control
 Station: it provides all/group/selection/single-drone targeting, group CRUD,
 bounded command history, live pause/speed, and real queued commands for takeoff,
 land, hold, move, altitude, speed, return-home, and formations. State-changing
-GCS commands are intentionally CPU-live-only in R8; CUDA live mode keeps GCS
+GCS commands are intentionally CPU-live-only; CUDA live mode keeps GCS
 inspection, selection, groups, timing controls, and history available while
-disabling command buttons explicitly. The browser viewer reads the same pack
-tree and can run alongside the native window.
+disabling command buttons explicitly. The R9 mission workspace adds a batched
+top-down tactical map with pan, zoom, GPU picking, group/selection colours,
+obstacles, planned paths, and bounded editable waypoint missions. CUDA map
+positions remain device-resident and refresh at an operator-facing 8 Hz while
+map interaction stays frame-rate responsive. The browser viewer reads the same
+pack tree and can run alongside the native window.
 
-Simulation port phases 0–7 and native-renderer phases R0–R8 are complete.
+Simulation port phases 0–7 and native-renderer phases R0–R9 are complete.
 
 ## Requirements
 
@@ -299,6 +303,20 @@ velocity. It also runs a real CPU command through the queue to completion,
 captures the 2,000-drone CUDA inspection UI, and compares five 600-frame GCS
 trials at 2x MSAA with the committed R7 frame-p99 baseline.
 
+Run the R9 tactical-map and mission-planner gate with:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File .\scripts\r9_acceptance.ps1 `
+  -BuildDir .\out\build\windows-cuda\Release
+```
+
+R9 verifies bounded waypoint editing, atomic command-sequence submission,
+group mission gating without teleportation, allocation-free map transforms,
+map input priority, a real CUDA/OpenGL tactical-map capture, and the 2,000-drone
+frame-p99 limit against the committed R8 baseline. Use `--gcs-section mission`
+to open the tactical workspace directly in scripted runs.
+
 ## Benchmark and plot
 
 The CUDA preset builds the native benchmark. It reports median and p99 control
@@ -338,13 +356,14 @@ recording comparison utility are development/provenance tools only.
 - `src/cpu`, `src/cuda`: CPU/OpenMP and CUDA implementations
 - `src/net`: protocol-v1 serialization, WebSocket server, and recorder
 - `src/app`: native CLI and scenario runner
-- `src/render`: replay/live sources, native GL renderer, environment packs, and editor
+- `src/control`: runtime commands, groups, completion gates, and waypoint missions
+- `src/render`: replay/live sources, native GL renderer, tactical map, environment packs, and editor
 - `assets`: Git LFS-backed drone, terrain, sky, and obstacle assets
 - `tests`: native unit, parity, protocol, renderer, editor, and retirement tests
 - `bench`: native benchmark workload
 - `benchmark`: plotting-only post-processing
 - `scripts`: golden-trace provenance and recording comparison tools
 
-Simulation port phases 0–7 and native-renderer phases R0–R8 are complete.
+Simulation port phases 0–7 and native-renderer phases R0–R9 are complete.
 Detailed parity results, benchmark measurements, known source-behavior
 conflicts, and acceptance evidence are preserved in `docs/cpp-port-notes.md`.
