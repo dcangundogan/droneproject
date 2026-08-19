@@ -11,7 +11,7 @@ search is a uniform spatial grid; `--all-pairs` retains the deterministic O(N²)
 reference path. Backend auto-selection uses the measured native crossover of
 1,250 drones on an RTX 4070 Laptop.
 
-The native renderer is complete through R9. `drone-view` provides replay and
+The native renderer is complete through R10. `drone-view` provides replay and
 in-process live-engine sources, real drone and world assets, three compacted
 LODs, mipmapped anisotropic terrain, PCF shadows, runtime MSAA,
 CUDA–OpenGL zero-copy instance and selection-marker packing, z-up camera modes,
@@ -31,10 +31,12 @@ disabling command buttons explicitly. The R9 mission workspace adds a batched
 top-down tactical map with pan, zoom, GPU picking, group/selection colours,
 obstacles, planned paths, and bounded editable waypoint missions. CUDA map
 positions remain device-resident and refresh at an operator-facing 8 Hz while
-map interaction stays frame-rate responsive. The browser viewer reads the same
-pack tree and can run alongside the native window.
+map interaction stays frame-rate responsive. R10 adds allocation-free 4 Hz
+swarm telemetry, a bounded operational event stream, and protocol-safe JSONL
+command sidecars that replay through the normal gated command queue. The
+browser viewer reads the same pack tree and can run alongside the native window.
 
-Simulation port phases 0–7 and native-renderer phases R0–R9 are complete.
+Simulation port phases 0–7 and native-renderer phases R0–R10 are complete.
 
 ## Requirements
 
@@ -48,7 +50,8 @@ Simulation port phases 0–7 and native-renderer phases R0–R9 are complete.
 Dependencies are pinned and fetched through CPM. IXWebSocket is the production
 transport; the native renderer uses GLFW, glad, Dear ImGui, ImGuizmo, GLM,
 cgltf, and stb_image. Catch2 is test-only. Picojson is private to the renderer's
-cold-path asset manifest parser; the hot protocol decoder remains hand-rolled.
+cold-path asset manifest and command-sidecar parsers; the hot protocol decoder
+remains hand-rolled.
 CUDA builds target SM 8.6 and 8.9 by default.
 
 OpenGL was chosen over Vulkan because the swarm renderer is a small number of
@@ -162,6 +165,23 @@ schedule; it does not fix or suppress compositor jitter. `--realistic` and
 manifest's material factors without status tint, while debug mode applies the
 armed/crashed colors. `--shadows on|off` controls the 1024-square near-cascade
 shadow map; both settings are also live in the Render Settings panel.
+
+Live CPU sessions can record accepted GCS commands to a separate JSONL sidecar
+and replay them later without changing protocol-v1 recordings:
+
+```powershell
+.\out\build\windows-cuda\Release\drone-view.exe `
+  --live --backend cpu --drones 100 `
+  --command-record .\out\commands.jsonl
+.\out\build\windows-cuda\Release\drone-view.exe `
+  --live --backend cpu --drones 100 `
+  --command-replay .\out\commands.jsonl
+```
+
+The GCS TELEMETRY section reports active/total drones, altitude, speed, centre,
+radius, minimum separation, formation error, and separation warnings at 4 Hz.
+EVENTS exposes the bounded crash, transition, gate, failure/timeout, and
+separation stream; drone events can select or focus their subject.
 
 Environment packs live under `assets/environments/<id>/pack.json`. Select one at
 startup with `--environment default|meadow|dusk`, or use the Environment combo
@@ -317,6 +337,20 @@ map input priority, a real CUDA/OpenGL tactical-map capture, and the 2,000-drone
 frame-p99 limit against the committed R8 baseline. Use `--gcs-section mission`
 to open the tactical workspace directly in scripted runs.
 
+Run the R10 telemetry, events, and command-recording gate with:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File .\scripts\r10_acceptance.ps1 `
+  -BuildDir .\out\build\windows-cuda\Release
+```
+
+R10 verifies allocation-free fixed-rate aggregation through `SpatialGridCpu`,
+bounded and rate-limited real events, command-sidecar record/replay through the
+ordinary R8 queue, unchanged protocol-v1/replay behavior, real CPU and CUDA
+OpenGL captures, telemetry below 1 ms per sampled update, and the 2,000-drone
+frame-p99 limit against the committed R9 baseline.
+
 ## Benchmark and plot
 
 The CUDA preset builds the native benchmark. It reports median and p99 control
@@ -356,7 +390,7 @@ recording comparison utility are development/provenance tools only.
 - `src/cpu`, `src/cuda`: CPU/OpenMP and CUDA implementations
 - `src/net`: protocol-v1 serialization, WebSocket server, and recorder
 - `src/app`: native CLI and scenario runner
-- `src/control`: runtime commands, groups, completion gates, and waypoint missions
+- `src/control`: commands, groups, missions, operational telemetry/events, and sidecars
 - `src/render`: replay/live sources, native GL renderer, tactical map, environment packs, and editor
 - `assets`: Git LFS-backed drone, terrain, sky, and obstacle assets
 - `tests`: native unit, parity, protocol, renderer, editor, and retirement tests
@@ -364,6 +398,6 @@ recording comparison utility are development/provenance tools only.
 - `benchmark`: plotting-only post-processing
 - `scripts`: golden-trace provenance and recording comparison tools
 
-Simulation port phases 0–7 and native-renderer phases R0–R9 are complete.
+Simulation port phases 0–7 and native-renderer phases R0–R10 are complete.
 Detailed parity results, benchmark measurements, known source-behavior
 conflicts, and acceptance evidence are preserved in `docs/cpp-port-notes.md`.

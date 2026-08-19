@@ -565,3 +565,32 @@ real 2,000-drone CUDA tactical map, and selected a best-of-ten 600-frame profile
 at 1600x900, 2x MSAA, VSync off. Frame p99 was 0.9624 ms versus the committed
 R8 baseline of 0.8795 ms: a 9.43% increase below the 10% limit. Detailed stage
 timings and artifacts are in `docs/evidence/r9-acceptance.md`.
+
+## Phase R10 checkpoint
+
+R10 replaces the TELEMETRY and EVENTS stubs with operational views backed by a
+fixed-capacity monitor. At 4 Hz it aggregates active/total count, average
+altitude and speed, centre/radius, formation error, and separation state.
+`SpatialGridCpu` supplies unique nearby pairs from preallocated buckets and
+visit stamps; an adaptive 2 m/8 m search avoids an all-pairs scan while marking
+minimum separation as a lower bound when no exact nearby pair exists. CUDA
+position and velocity acquisition is pipelined through pinned buffers and an
+event, leaving device readback and CPU aggregation as separate profiler stages.
+
+The bounded 256-entry event log records real crash, transition, command gate,
+failure/timeout, and aggregated separation events. Separation warnings are
+rate-limited, large crash batches are summarized, and drone subjects can be
+selected or focused from the clipped event list. The monitor update is
+allocation-free after construction.
+
+Accepted CPU-live commands can also be recorded to a versioned JSONL sidecar.
+Selection and group targets are normalized to immutable sorted index snapshots,
+and playback submits due entries through the existing R8 command centre and its
+normal lifecycle gates. Protocol-v1 recording and replay were deliberately left
+unchanged; malformed, non-monotonic, non-finite, or out-of-range sidecars fail
+before playback begins.
+
+Acceptance on 2026-08-19 uses the Windows CUDA Release build, the committed R9
+2,000-drone profile, and the exact commands in `scripts/r10_acceptance.ps1`.
+Detailed contract results, stage timings, and captures are recorded in
+`docs/evidence/r10-acceptance.md`.
