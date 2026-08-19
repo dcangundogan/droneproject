@@ -31,12 +31,14 @@ public:
     void release() noexcept;
     void reset(unsigned int l0_buffer, unsigned int l1_buffer,
                unsigned int l2_buffer, unsigned int count_buffer,
-               std::size_t capacity);
+               std::size_t capacity,
+               unsigned int tactical_map_buffer = 0);
     [[nodiscard]] PackedDroneCounts pack(
         DeviceSwarmView state, const float* view_projection_column_major,
         const float* camera_position, bool realistic,
         const DroneLodConfig& config, unsigned int l0_index_count,
-        unsigned int l1_index_count, unsigned int rotor_index_count);
+        unsigned int l1_index_count, unsigned int rotor_index_count,
+        bool update_tactical_map = false);
 
 private:
     struct Impl;

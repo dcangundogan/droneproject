@@ -27,6 +27,7 @@ class Terrain;
 class Window;
 class MultisampleTarget;
 class SelectionState;
+class TacticalMapRenderer;
 
 class Renderer {
 public:
@@ -77,6 +78,10 @@ public:
     [[nodiscard]] std::optional<std::size_t> pick_obstacle(
         const Camera& camera, int x, int y);
     [[nodiscard]] float terrain_height_at(float x, float y) const noexcept;
+    [[nodiscard]] float terrain_world_size() const noexcept {
+        return environment_.terrain.world_size;
+    }
+    [[nodiscard]] TacticalMapRenderer& tactical_map() noexcept;
     [[nodiscard]] bool hitboxes_visible() const noexcept {
         return hitboxes_visible_;
     }
@@ -120,6 +125,9 @@ private:
     std::unique_ptr<Sky> sky_;
     std::unique_ptr<Terrain> terrain_;
     std::unique_ptr<ObstacleRenderer> obstacles_;
+    // Declared before DroneRenderer so CUDA unregisters the shared map buffer
+    // before the tactical map destroys it.
+    std::unique_ptr<TacticalMapRenderer> tactical_map_;
     std::unique_ptr<DroneRenderer> drones_;
     std::unique_ptr<MultisampleTarget> multisample_target_;
     bool realistic_ = true;

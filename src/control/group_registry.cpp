@@ -18,6 +18,7 @@ std::optional<GroupId> GroupRegistry::create(
     }
     const GroupId id = next_id_++;
     groups_.push_back({id, std::move(name), color, {}});
+    ++revision_;
     return id;
 }
 
@@ -25,6 +26,7 @@ bool GroupRegistry::rename(GroupId id, std::string name) {
     DroneGroup* group = find(id);
     if (group == nullptr || !valid_name(name, id)) return false;
     group->name = std::move(name);
+    ++revision_;
     return true;
 }
 
@@ -34,6 +36,7 @@ bool GroupRegistry::erase(GroupId id) noexcept {
         [id](const DroneGroup& group) { return group.id == id; });
     if (found == groups_.end()) return false;
     groups_.erase(found);
+    ++revision_;
     return true;
 }
 
@@ -42,6 +45,7 @@ bool GroupRegistry::assign(
     std::size_t drone_count) {
     DroneGroup* group = find(id);
     if (group == nullptr) return false;
+    const auto previous = group->indices;
     for (const std::size_t index : indices) {
         if (index < drone_count) group->indices.push_back(index);
     }
@@ -49,6 +53,7 @@ bool GroupRegistry::assign(
     group->indices.erase(
         std::unique(group->indices.begin(), group->indices.end()),
         group->indices.end());
+    if (group->indices != previous) ++revision_;
     return true;
 }
 
@@ -56,6 +61,7 @@ bool GroupRegistry::unassign(
     GroupId id, std::span<const std::size_t> indices) noexcept {
     DroneGroup* group = find(id);
     if (group == nullptr) return false;
+    const std::size_t previous_size = group->indices.size();
     for (const std::size_t index : indices) {
         const auto found = std::lower_bound(
             group->indices.begin(), group->indices.end(), index);
@@ -63,15 +69,19 @@ bool GroupRegistry::unassign(
             group->indices.erase(found);
         }
     }
+    if (group->indices.size() != previous_size) ++revision_;
     return true;
 }
 
 void GroupRegistry::trim(std::size_t drone_count) noexcept {
+    bool changed = false;
     for (DroneGroup& group : groups_) {
         const auto invalid = std::lower_bound(
             group.indices.begin(), group.indices.end(), drone_count);
+        changed = changed || invalid != group.indices.end();
         group.indices.erase(invalid, group.indices.end());
     }
+    if (changed) ++revision_;
 }
 
 DroneGroup* GroupRegistry::find(GroupId id) noexcept {

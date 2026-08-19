@@ -2,6 +2,7 @@
 
 #include "core/backend.hpp"
 #include "control/command_center.hpp"
+#include "control/mission_plan.hpp"
 #include "render/replay/source.hpp"
 
 #include <cstddef>
@@ -38,6 +39,9 @@ public:
     }
     [[nodiscard]] std::optional<std::uint64_t> issue_command(
         const CommandRequest& request,
+        std::span<const std::size_t> selection);
+    [[nodiscard]] std::optional<std::vector<std::uint64_t>> issue_mission(
+        MissionPlan& mission, CommandTarget target,
         std::span<const std::size_t> selection);
     [[nodiscard]] CommandCenter& command_center() noexcept {
         return command_center_;

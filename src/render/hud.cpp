@@ -558,10 +558,11 @@ void Hud::draw_editor(Renderer& renderer, Camera& camera, const HudLayout& layou
 }
 
 Hud::Hud(Window& window, Profiler& profiler, SelectionState& selection,
-         bool gcs_visible)
+         bool gcs_visible, int gcs_section)
     : ui_gpu_timer_(profiler, Stage::ui), selection_(selection),
       gcs_visible_(gcs_visible),
       content_scale_(window.content_scale()) {
+    gcs_panel_.set_section(gcs_section);
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
@@ -730,7 +731,9 @@ void Hud::draw(const Profiler& profiler, ReplaySource* source,
     const bool gcs_before_draw = gcs_visible_;
     if (gcs_visible_) {
         gcs_panel_.draw(live_source, source, selection_, layout.gcs,
-                        viewport->WorkPos.x, viewport->WorkPos.y, gcs_visible_);
+                        viewport->WorkPos.x, viewport->WorkPos.y,
+                        renderer.tactical_map(), renderer.terrain_world_size(),
+                        gcs_visible_);
     }
     if (gcs_before_draw != gcs_visible_) gcs_layout_changed_ = true;
     const auto focus_target = draw_drone_panels(

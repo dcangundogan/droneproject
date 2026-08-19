@@ -39,6 +39,7 @@ public:
     [[nodiscard]] const std::vector<DroneGroup>& groups() const noexcept {
         return groups_;
     }
+    [[nodiscard]] std::uint64_t revision() const noexcept { return revision_; }
     [[nodiscard]] std::vector<GroupId> memberships(std::size_t index) const;
 
 private:
@@ -47,6 +48,7 @@ private:
 
     std::vector<DroneGroup> groups_;
     GroupId next_id_ = 1;
+    std::uint64_t revision_ = 0;
 };
 
 }  // namespace drone

@@ -1,23 +1,32 @@
 #pragma once
 
 #include "control/command_center.hpp"
+#include "control/mission_plan.hpp"
 #include "render/hud_layout.hpp"
+#include "render/tactical_map_model.hpp"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace drone::render {
 
 class LiveSource;
 class ReplaySource;
 class SelectionState;
+class TacticalMapRenderer;
 
 class GcsPanel {
 public:
+    void set_section(int section) noexcept {
+        section_index_ = section >= 0 && section < 6 ? section : 0;
+    }
     void draw(LiveSource* live, ReplaySource* replay,
               SelectionState& selection, const HudRect& rect,
-              float origin_x, float origin_y, bool& visible);
+              float origin_x, float origin_y, TacticalMapRenderer& tactical_map,
+              float world_size,
+              bool& visible);
     void draw_drone_controls(
         LiveSource* live, SelectionState& selection, std::size_t drone_index);
     void draw_memberships(const LiveSource* live, std::size_t drone_index) const;
@@ -32,6 +41,9 @@ private:
                              CommandTarget target);
     void draw_groups(LiveSource* live, SelectionState& selection);
     void draw_history(const LiveSource* live) const;
+    void draw_mission(LiveSource* live, ReplaySource* replay,
+                      SelectionState& selection,
+                      TacticalMapRenderer& tactical_map, float world_size);
     void issue(LiveSource* live, const SelectionState& selection,
                CommandTarget target, CommandType type,
                CommandParameters parameters = {});
@@ -50,6 +62,13 @@ private:
     int section_index_ = 0;
     std::size_t color_index_ = 0;
     std::array<char, 96> message_{};
+    MissionPlan mission_;
+    TacticalMapView map_view_;
+    std::vector<std::uint64_t> mission_command_ids_;
+    float map_world_size_ = 0.0F;
+    float waypoint_altitude_ = 8.0F;
+    float waypoint_speed_ = 5.0F;
+    bool waypoint_add_mode_ = false;
 };
 
 }  // namespace drone::render

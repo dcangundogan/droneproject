@@ -117,23 +117,7 @@ std::optional<std::uint64_t> CommandCenter::issue(
     PendingCommand pending;
     pending.id = next_id_++;
     pending.indices = resolve(request.target, selection, drone_count);
-    if (request.type == CommandType::takeoff ||
-        request.type == CommandType::land) {
-        pending.gate.kind = CompletionGateKind::altitude;
-        pending.gate.altitude = request.type == CommandType::land
-            ? 0.1F : request.parameters.value;
-        pending.gate.altitude_tolerance = request.type == CommandType::land
-            ? 0.6F : 1.0F;
-        pending.gate.include_unarmed = request.type == CommandType::land;
-    } else if (request.type == CommandType::set_speed) {
-        pending.gate.kind = CompletionGateKind::immediate;
-    } else if (is_formation(request.type)) {
-        pending.gate.kind = CompletionGateKind::transition;
-        pending.timeout = 60.0;
-    } else {
-        pending.gate.kind = CompletionGateKind::targets;
-        pending.gate.include_unarmed = request.type == CommandType::hold;
-    }
+    configure_pending(pending, request.type, request.parameters);
 
     CommandRecord record;
     record.id = pending.id;
@@ -146,6 +130,75 @@ std::optional<std::uint64_t> CommandCenter::issue(
     history_.push_back(std::move(record));
     pending_.push_back(std::move(pending));
     return history_.back().id;
+}
+
+void CommandCenter::configure_pending(
+    PendingCommand& pending, CommandType type,
+    const CommandParameters& parameters) const noexcept {
+    if (type == CommandType::takeoff || type == CommandType::land) {
+        pending.gate.kind = CompletionGateKind::altitude;
+        pending.gate.altitude = type == CommandType::land
+            ? 0.1F : parameters.value;
+        pending.gate.altitude_tolerance = type == CommandType::land
+            ? 0.6F : 1.0F;
+        pending.gate.include_unarmed = type == CommandType::land;
+    } else if (type == CommandType::set_speed) {
+        pending.gate.kind = CompletionGateKind::immediate;
+    } else if (is_formation(type)) {
+        pending.gate.kind = CompletionGateKind::transition;
+        pending.timeout = 60.0;
+    } else {
+        pending.gate.kind = CompletionGateKind::targets;
+        pending.gate.include_unarmed = type == CommandType::hold;
+    }
+}
+
+std::optional<std::vector<std::uint64_t>> CommandCenter::issue_sequence(
+    std::span<const CommandRequest> requests,
+    std::span<const std::size_t> selection,
+    std::size_t drone_count, double simulation_time) {
+    if (requests.empty() || requests.size() > maximum_pending - pending_count()) {
+        return std::nullopt;
+    }
+    while (history_.size() + requests.size() > maximum_history &&
+           !history_.empty() && terminal(history_.front().status)) {
+        history_.pop_front();
+    }
+    if (history_.size() + requests.size() > maximum_history) {
+        return std::nullopt;
+    }
+
+    std::vector<PendingCommand> prepared;
+    std::vector<CommandRecord> records;
+    std::vector<std::uint64_t> ids;
+    prepared.reserve(requests.size());
+    records.reserve(requests.size());
+    ids.reserve(requests.size());
+    std::uint64_t id = next_id_;
+    for (const CommandRequest& request : requests) {
+        PendingCommand pending;
+        pending.id = id;
+        pending.indices = resolve(request.target, selection, drone_count);
+        configure_pending(pending, request.type, request.parameters);
+
+        CommandRecord record;
+        record.id = id;
+        record.issued_at = simulation_time;
+        record.type = request.type;
+        record.target = request.target;
+        record.parameters = request.parameters;
+        record.affected_count = pending.indices.size();
+        record.target_label = target_label(request.target);
+        prepared.push_back(std::move(pending));
+        records.push_back(std::move(record));
+        ids.push_back(id++);
+    }
+    for (std::size_t index = 0; index < prepared.size(); ++index) {
+        history_.push_back(std::move(records[index]));
+        pending_.push_back(std::move(prepared[index]));
+    }
+    next_id_ = id;
+    return ids;
 }
 
 CommandRecord* CommandCenter::find_record(std::uint64_t id) noexcept {

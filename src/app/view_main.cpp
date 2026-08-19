@@ -86,7 +86,8 @@ int main(int argc, char** argv) {
             drone::effective_msaa_samples(options));
         renderer.set_source(source.get());
         if (live_source != nullptr) renderer.set_live_source(live_source.get());
-        drone::render::Hud hud(window, profiler, selection, options.gcs);
+        drone::render::Hud hud(
+            window, profiler, selection, options.gcs, options.gcs_section);
         drone::render::Camera camera;
         camera.set_mode(options.camera);
 

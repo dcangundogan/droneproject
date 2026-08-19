@@ -126,6 +126,7 @@ add_library(
     src/control/command_center.cpp
     src/control/completion_gate.cpp
     src/control/group_registry.cpp
+    src/control/mission_plan.cpp
     src/cpu/backend_cpu.cpp
     src/core/backend.cpp
     src/net/frame_recorder.cpp
@@ -172,6 +173,7 @@ add_library(
     src/render/replay/source.cpp
     src/render/profiler.cpp
     src/render/selection_marker.cpp
+    src/render/tactical_map_model.cpp
     src/render/visual_quality.cpp
 )
 target_link_libraries(render_core PUBLIC swarm_core glm::glm)
@@ -201,6 +203,7 @@ add_library(render_gl
     src/render/renderer.cpp
     src/render/sky.cpp
     src/render/terrain.cpp
+    src/render/tactical_map_renderer.cpp
     src/render/window.cpp
 )
 target_link_libraries(render_gl PUBLIC render_core glad glfw imgui imguizmo)
@@ -309,6 +312,8 @@ if(DRONE_BUILD_TESTS)
         tests/test_visual_quality.cpp
         tests/test_instances.cpp
         tests/test_live_source.cpp
+        tests/test_mission_plan.cpp
+        tests/test_tactical_map.cpp
     )
     if(DRONE_ENABLE_CUDA)
         target_sources(swarm_tests PRIVATE tests/test_cuda_kernels.cpp)

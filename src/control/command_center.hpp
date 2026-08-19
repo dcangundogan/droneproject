@@ -78,6 +78,12 @@ public:
         const CommandRequest& request,
         std::span<const std::size_t> selection,
         std::size_t drone_count, double simulation_time);
+    // Atomically resolves and appends a command sequence. Either every request
+    // is queued, or the center remains unchanged.
+    [[nodiscard]] std::optional<std::vector<std::uint64_t>> issue_sequence(
+        std::span<const CommandRequest> requests,
+        std::span<const std::size_t> selection,
+        std::size_t drone_count, double simulation_time);
     void tick(Simulation& simulation, double simulation_time);
 
     [[nodiscard]] GroupRegistry& groups() noexcept { return groups_; }
@@ -107,6 +113,9 @@ private:
         std::size_t drone_count) const;
     [[nodiscard]] std::string target_label(const CommandTarget& target) const;
     [[nodiscard]] CommandRecord* find_record(std::uint64_t id) noexcept;
+    void configure_pending(PendingCommand& pending,
+                           CommandType type,
+                           const CommandParameters& parameters) const noexcept;
     void execute(Simulation& simulation, PendingCommand& pending,
                  CommandRecord& record);
     void finish(PendingCommand& pending, CommandStatus status,

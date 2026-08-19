@@ -490,6 +490,8 @@ struct DroneRenderer::Impl {
     std::unique_ptr<CudaSelectionPacker> cuda_selection_packer;
     std::size_t cuda_capacity = 0;
     std::size_t cuda_selection_capacity = 0;
+    unsigned int cuda_tactical_map_buffer = 0;
+    std::size_t cuda_tactical_map_capacity = 0;
 #endif
     glm::mat4 light_view_projection{1.0F};
 
@@ -612,7 +614,8 @@ struct DroneRenderer::Impl {
 #ifdef DRONE_HAS_CUDA
     PackedDroneCounts pack_device(
         DeviceSwarmView state, const glm::mat4& view_projection,
-        glm::vec3 camera_position, bool realistic) {
+        glm::vec3 camera_position, bool realistic,
+        bool update_tactical_map) {
         if (cuda_packer == nullptr) {
             cuda_packer = std::make_unique<CudaInstancePacker>();
         }
@@ -623,17 +626,29 @@ struct DroneRenderer::Impl {
             l2_instances.reset_device(state.count);
             cuda_packer->reset(
                 l0_instances.buffer(), l1_instances.buffer(), l2_instances.buffer(),
-                cuda_count_buffer, state.count);
+                cuda_count_buffer, state.count, cuda_tactical_map_buffer);
             cuda_capacity = state.count;
         }
         static_cast<void>(cuda_packer->pack(
             state, glm::value_ptr(view_projection), glm::value_ptr(camera_position),
             realistic, lod_config, static_cast<unsigned int>(l0_mesh.index_count),
             static_cast<unsigned int>(l1_mesh.index_count),
-            static_cast<unsigned int>(rotor_mesh.index_count)));
+            static_cast<unsigned int>(rotor_mesh.index_count),
+            update_tactical_map));
         packed = {};
         device_packed = true;
         return packed;
+    }
+
+    void set_tactical_map_buffer(unsigned int buffer, std::size_t capacity) {
+        if (buffer == cuda_tactical_map_buffer &&
+            capacity == cuda_tactical_map_capacity) {
+            return;
+        }
+        if (cuda_packer != nullptr) cuda_packer->release();
+        cuda_capacity = 0;
+        cuda_tactical_map_buffer = buffer;
+        cuda_tactical_map_capacity = capacity;
     }
 
     void pack_selection_device_frame(
@@ -836,10 +851,16 @@ void DroneRenderer::pack_selection(
     impl_->pack_selection_frame(frame, selection);
 }
 #ifdef DRONE_HAS_CUDA
+void DroneRenderer::set_tactical_map_buffer(
+    unsigned int buffer, std::size_t capacity) {
+    impl_->set_tactical_map_buffer(buffer, capacity);
+}
 PackedDroneCounts DroneRenderer::pack_device(
     DeviceSwarmView state, const glm::mat4& view_projection,
-    glm::vec3 camera_position, bool realistic) {
-    return impl_->pack_device(state, view_projection, camera_position, realistic);
+    glm::vec3 camera_position, bool realistic, bool update_tactical_map) {
+    return impl_->pack_device(
+        state, view_projection, camera_position, realistic,
+        update_tactical_map);
 }
 
 void DroneRenderer::pack_selection_device(

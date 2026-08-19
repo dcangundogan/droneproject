@@ -3,6 +3,8 @@
 #include "render/live/source.hpp"
 #include "render/replay/source.hpp"
 #include "render/selection_state.hpp"
+#include "render/tactical_map_renderer.hpp"
+#include "sim/obstacles.hpp"
 
 #include <imgui.h>
 
@@ -11,6 +13,7 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <optional>
 
 namespace drone::render {
 namespace {
@@ -313,9 +316,221 @@ void GcsPanel::draw_history(const LiveSource* live) const {
     ImGui::EndChild();
 }
 
+void GcsPanel::draw_mission(
+    LiveSource* live, ReplaySource* replay, SelectionState& selection,
+    TacticalMapRenderer& tactical_map, float world_size) {
+    draw_target_picker(live, selection);
+    if (map_world_size_ != world_size) {
+        map_world_size_ = world_size;
+        map_view_.reset(world_size);
+    }
+
+    ImGui::SeparatorText("Tactical map");
+    if (ImGui::Button(waypoint_add_mode_ ? "Adding waypoints" : "Select drones")) {
+        waypoint_add_mode_ = !waypoint_add_mode_;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Reset map")) map_view_.reset(world_size);
+    ImGui::SameLine();
+    ImGui::TextDisabled("RMB pan | wheel zoom");
+
+    const FrameView frame = replay != nullptr
+        ? replay->current() : (live != nullptr ? live->current() : FrameView{});
+    const std::optional<DeviceSwarmView> device = live != nullptr
+        ? live->device_state() : std::nullopt;
+    const GroupRegistry* groups = live != nullptr
+        ? &live->command_center().groups() : nullptr;
+    ImVec2 canvas = ImGui::GetContentRegionAvail();
+    canvas.y = std::clamp(canvas.y * 0.48F, 180.0F, 300.0F);
+    canvas.x = std::max(canvas.x, 1.0F);
+    const ImGuiIO& io = ImGui::GetIO();
+    tactical_map.render(
+        frame, device, groups, selection, map_view_,
+        std::max(1, static_cast<int>(canvas.x * io.DisplayFramebufferScale.x)),
+        std::max(1, static_cast<int>(canvas.y * io.DisplayFramebufferScale.y)),
+        std::max(1, static_cast<int>(io.DisplaySize.x * io.DisplayFramebufferScale.x)),
+        std::max(1, static_cast<int>(io.DisplaySize.y * io.DisplayFramebufferScale.y)),
+        ImGui::GetTime());
+    ImGui::Image(
+        static_cast<ImTextureID>(tactical_map.texture()), canvas,
+        ImVec2(0.0F, 1.0F), ImVec2(1.0F, 0.0F));
+    const ImVec2 map_min = ImGui::GetItemRectMin();
+    const ImVec2 map_max = ImGui::GetItemRectMax();
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    draw->AddRect(map_min, map_max, IM_COL32(80, 120, 145, 255));
+
+    const auto map_point = [&](float x, float y) {
+        const glm::vec2 local = map_view_.world_to_screen({x, y}, {canvas.x, canvas.y});
+        return ImVec2(map_min.x + local.x, map_min.y + local.y);
+    };
+    const float half_world = world_size * 0.5F;
+    const ImVec2 bounds_min = map_point(-half_world, half_world);
+    const ImVec2 bounds_max = map_point(half_world, -half_world);
+    draw->AddRect(bounds_min, bounds_max, IM_COL32(100, 145, 165, 190));
+
+    const std::vector<Obstacle>* obstacles = live != nullptr
+        ? &live->obstacles() : (replay != nullptr ? &replay->obstacles() : nullptr);
+    if (obstacles != nullptr) {
+        const float pixels_per_meter = canvas.x / map_view_.visible_width();
+        for (const Obstacle& obstacle : *obstacles) {
+            const ImVec2 center = map_point(obstacle.center.x, obstacle.center.y);
+            if (obstacle.type == ObstacleType::box) {
+                const ImVec2 radius{
+                    obstacle.extents.x * pixels_per_meter,
+                    obstacle.extents.y * pixels_per_meter};
+                draw->AddRect(
+                    {center.x - radius.x, center.y - radius.y},
+                    {center.x + radius.x, center.y + radius.y},
+                    IM_COL32(235, 126, 80, 220), 0.0F, 0, 1.5F);
+            } else {
+                draw->AddCircle(
+                    center, std::max(obstacle.radius * pixels_per_meter, 2.0F),
+                    IM_COL32(235, 126, 80, 220), 12, 1.5F);
+            }
+        }
+    }
+    const auto waypoints = mission_.waypoints();
+    for (std::size_t index = 0; index < waypoints.size(); ++index) {
+        const ImVec2 point = map_point(waypoints[index].x, waypoints[index].y);
+        if (index != 0) {
+            const ImVec2 previous = map_point(
+                waypoints[index - 1].x, waypoints[index - 1].y);
+            draw->AddLine(previous, point, IM_COL32(86, 213, 255, 220), 2.0F);
+        }
+        draw->AddCircleFilled(point, 4.0F, IM_COL32(86, 213, 255, 255));
+        char label[16]{};
+        std::snprintf(label, sizeof(label), "%zu", index + 1U);
+        draw->AddText({point.x + 6.0F, point.y - 7.0F},
+                      IM_COL32(220, 245, 255, 255), label);
+    }
+
+    if (ImGui::IsItemHovered()) {
+        const ImVec2 mouse = ImGui::GetMousePos();
+        const glm::vec2 local{mouse.x - map_min.x, mouse.y - map_min.y};
+        if (io.MouseWheel != 0.0F) {
+            map_view_.zoom(io.MouseWheel, local, {canvas.x, canvas.y});
+        }
+        if (ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
+            map_view_.pan(io.MouseDelta.x, io.MouseDelta.y, canvas.x, canvas.y);
+        }
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            if (waypoint_add_mode_) {
+                const glm::vec2 world = map_view_.screen_to_world(
+                    local, {canvas.x, canvas.y});
+                if (!mission_.append({world.x, world.y,
+                                      waypoint_altitude_, waypoint_speed_})) {
+                    std::snprintf(message_.data(), message_.size(),
+                                  "Waypoint is invalid or mission is full");
+                }
+            } else {
+                const float normalized_x = local.x / canvas.x;
+                const float normalized_y = local.y / canvas.y;
+                const auto picked = tactical_map.pick(normalized_x, normalized_y);
+                if (picked.has_value()) selection.select_only(*picked);
+            }
+        }
+    }
+
+    if (groups != nullptr && !groups->groups().empty()) {
+        const DroneGroup* selected = groups->find(selected_group_);
+        if (ImGui::BeginCombo("Map group", selected != nullptr
+                                              ? selected->name.c_str() : "Select")) {
+            for (const DroneGroup& group : groups->groups()) {
+                const bool active = group.id == selected_group_;
+                if (ImGui::Selectable(group.name.c_str(), active)) {
+                    selected_group_ = group.id;
+                    target_group_ = group.id;
+                    selection.set(group.indices);
+                }
+            }
+            ImGui::EndCombo();
+        }
+    }
+
+    ImGui::SeparatorText("Waypoint mission");
+    ImGui::SetNextItemWidth(105.0F);
+    ImGui::InputFloat("Altitude##waypoint", &waypoint_altitude_, 0.5F, 2.0F, "%.1f m");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(105.0F);
+    ImGui::InputFloat("Speed##waypoint", &waypoint_speed_, 0.25F, 1.0F, "%.2f m/s");
+    std::optional<std::size_t> erase_waypoint;
+    std::optional<std::pair<std::size_t, std::size_t>> move_waypoint;
+    for (std::size_t index = 0; index < mission_.waypoints().size(); ++index) {
+        MissionWaypoint waypoint = mission_.waypoints()[index];
+        ImGui::PushID(static_cast<int>(index));
+        ImGui::SetNextItemWidth(std::max(120.0F, ImGui::GetContentRegionAvail().x - 118.0F));
+        float values[]{waypoint.x, waypoint.y, waypoint.altitude, waypoint.speed};
+        if (ImGui::InputFloat4("##waypoint", values, "%.1f")) {
+            static_cast<void>(mission_.update(
+                index, {values[0], values[1], values[2], values[3]}));
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Up") && index > 0) {
+            move_waypoint = {{index, index - 1U}};
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Down") && index + 1U < mission_.waypoints().size()) {
+            move_waypoint = {{index, index + 1U}};
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("X")) erase_waypoint = index;
+        ImGui::PopID();
+    }
+    if (move_waypoint.has_value()) {
+        static_cast<void>(mission_.move(
+            move_waypoint->first, move_waypoint->second));
+    }
+    if (erase_waypoint.has_value()) {
+        static_cast<void>(mission_.erase(*erase_waypoint));
+    }
+    if (ImGui::Button("Add waypoint at map centre")) {
+        const glm::vec2 center = map_view_.center();
+        static_cast<void>(mission_.append(
+            {center.x, center.y, waypoint_altitude_, waypoint_speed_}));
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Clear mission")) mission_.clear();
+
+    draw_target_banner(live, selection, active_target());
+    const bool can_execute = live != nullptr && live->commands_available() &&
+                             !mission_.waypoints().empty();
+    ImGui::BeginDisabled(!can_execute);
+    if (ImGui::Button("EXECUTE MISSION")) {
+        auto ids = live->issue_mission(mission_, active_target(), selection.indices());
+        if (ids.has_value()) {
+            mission_command_ids_ = std::move(*ids);
+            std::snprintf(message_.data(), message_.size(),
+                          "Queued %zu waypoints as %zu gated commands",
+                          mission_.waypoints().size(), mission_command_ids_.size());
+        } else {
+            std::snprintf(message_.data(), message_.size(),
+                          "Mission queue has insufficient capacity");
+        }
+    }
+    ImGui::EndDisabled();
+    if (!can_execute && live != nullptr && !live->commands_available()) {
+        ImGui::TextDisabled("CPU live backend required for mission execution");
+    }
+    if (!mission_command_ids_.empty() && live != nullptr) {
+        std::size_t completed = 0;
+        for (const CommandRecord& record : live->command_center().history()) {
+            if (std::find(mission_command_ids_.begin(), mission_command_ids_.end(),
+                          record.id) != mission_command_ids_.end() &&
+                record.status == CommandStatus::completed) {
+                ++completed;
+            }
+        }
+        ImGui::Text("Mission progress %zu / %zu commands", completed,
+                    mission_command_ids_.size());
+    }
+    if (message_[0] != '\0') ImGui::TextDisabled("%s", message_.data());
+}
+
 void GcsPanel::draw(
     LiveSource* live, ReplaySource* replay, SelectionState& selection,
-    const HudRect& rect, float origin_x, float origin_y, bool& visible) {
+    const HudRect& rect, float origin_x, float origin_y,
+    TacticalMapRenderer& tactical_map, float world_size,
+    bool& visible) {
     ImGui::SetNextWindowPos(
         ImVec2(origin_x + rect.x, origin_y + rect.y), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSize(ImVec2(rect.width, rect.height), ImGuiCond_FirstUseEver);
@@ -350,7 +565,7 @@ void GcsPanel::draw(
             draw_groups(live, selection);
             break;
         case 3:
-            draw_history(live);
+            draw_mission(live, replay, selection, tactical_map, world_size);
             break;
         case 4:
             ImGui::TextDisabled("Telemetry aggregation arrives in R10.");

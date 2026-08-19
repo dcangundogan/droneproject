@@ -135,6 +135,14 @@ std::optional<std::uint64_t> LiveSource::issue_command(
     return command_center_.issue(request, selection, count_, sim_time_);
 }
 
+std::optional<std::vector<std::uint64_t>> LiveSource::issue_mission(
+    MissionPlan& mission, CommandTarget target,
+    std::span<const std::size_t> selection) {
+    if (!commands_available()) return std::nullopt;
+    return mission.execute(
+        command_center_, target, selection, count_, sim_time_);
+}
+
 std::string_view LiveSource::backend_label() const noexcept {
     return backend_name(backend_kind_);
 }

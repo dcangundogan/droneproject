@@ -10,6 +10,7 @@
 #include "render/live/source.hpp"
 #include "render/sky.hpp"
 #include "render/terrain.hpp"
+#include "render/tactical_map_renderer.hpp"
 #include "render/multisample_target.hpp"
 #include "render/selection_state.hpp"
 #include "render/window.hpp"
@@ -79,6 +80,7 @@ Renderer::Renderer(Window& window, Profiler& profiler, SelectionState& selection
       shadow_gpu_timer_(profiler, Stage::shadow),
       opaque_gpu_timer_(profiler, Stage::opaque),
       environment_loader_(std::make_unique<EnvironmentLoader>()),
+      tactical_map_(std::make_unique<TacticalMapRenderer>()),
       drones_(std::make_unique<DroneRenderer>(asset_dir)),
       multisample_target_(std::make_unique<MultisampleTarget>(msaa_samples)),
       realistic_(realistic), shadows_enabled_(shadows_enabled) {
@@ -117,6 +119,10 @@ Renderer::Renderer(Window& window, Profiler& profiler, SelectionState& selection
 }
 
 Renderer::~Renderer() = default;
+
+TacticalMapRenderer& Renderer::tactical_map() noexcept {
+    return *tactical_map_;
+}
 
 int Renderer::msaa_samples() const noexcept {
     return multisample_target_->samples();
@@ -335,8 +341,16 @@ void Renderer::draw(Camera& camera, std::uint64_t frame_index,
         const auto device = live_source_ != nullptr
             ? live_source_->device_state() : std::nullopt;
         if (device.has_value()) {
+            drones_->set_tactical_map_buffer(
+                tactical_map_->position_buffer(), tactical_map_->capacity());
+            const bool update_map =
+                tactical_map_->consume_device_update_request();
             static_cast<void>(drones_->pack_device(
-                *device, projection * view, camera.position(), realistic_));
+                *device, projection * view, camera.position(), realistic_,
+                update_map));
+            if (update_map) {
+                tactical_map_->publish_device_positions(device->count);
+            }
             drones_->pack_selection_device(*device, selection_);
         } else
 #endif

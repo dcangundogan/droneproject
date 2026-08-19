@@ -29,6 +29,7 @@ struct ViewOptions {
     std::optional<int> msaa;
     std::optional<std::size_t> selected_drone;
     bool gcs = false;
+    int gcs_section = 0;
     std::optional<std::string> gcs_command;
     std::string environment = "default";
     std::optional<std::string> switch_environment;

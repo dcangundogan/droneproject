@@ -54,6 +54,17 @@ ViewBackend parse_backend(std::string_view value) {
     throw std::invalid_argument("--backend must be auto, cpu, or gpu");
 }
 
+int parse_gcs_section(std::string_view value) {
+    if (value == "overview") return 0;
+    if (value == "swarm") return 1;
+    if (value == "drones") return 2;
+    if (value == "mission") return 3;
+    if (value == "telemetry") return 4;
+    if (value == "events") return 5;
+    throw std::invalid_argument(
+        "--gcs-section must be overview, swarm, drones, mission, telemetry, or events");
+}
+
 }  // namespace
 
 ViewOptions parse_view_options(int argc, const char* const* argv) {
@@ -77,6 +88,8 @@ ViewOptions parse_view_options(int argc, const char* const* argv) {
                 require_value(i, argc, argv), arg);
         } else if (arg == "--gcs") {
             options.gcs = parse_on_off(require_value(i, argc, argv), arg);
+        } else if (arg == "--gcs-section") {
+            options.gcs_section = parse_gcs_section(require_value(i, argc, argv));
         } else if (arg == "--gcs-command") {
             options.gcs_command = std::string(require_value(i, argc, argv));
             if (*options.gcs_command != "hold") {
@@ -154,6 +167,7 @@ std::string view_usage() {
         "  --msaa off|0|2|4|8        Multisample AA (default 2 interactive, off scripted)\n"
         "  --select-drone N          Select drone N for scripted visual checks\n"
         "  --gcs on|off              Show the Ground Control Station (default off)\n"
+        "  --gcs-section NAME        Initial GCS section, including mission map\n"
         "  --gcs-command hold        Issue a scripted command for acceptance\n"
         "  --environment ID          Initial environment pack (default default)\n"
         "  --switch-environment ID   Script a hot swap for acceptance runs\n"

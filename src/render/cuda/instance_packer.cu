@@ -104,12 +104,16 @@ __global__ void pack_instances(
     const float* positions, const float* velocities, std::size_t count,
     unsigned int* selection,
     Instance* l0, Instance* l1, Instance* l2, unsigned int* counts,
-    DevicePackConfig config) {
+    float* tactical_map_positions, DevicePackConfig config) {
     const std::size_t index = blockIdx.x * blockDim.x + threadIdx.x;
     if (index >= count) return;
     const float x = positions[index * 3U];
     const float y = positions[index * 3U + 1U];
     const float z = positions[index * 3U + 2U];
+    if (tactical_map_positions != nullptr) {
+        tactical_map_positions[index * 2U] = x;
+        tactical_map_positions[index * 2U + 1U] = y;
+    }
     if (!visible(config.matrix, x, y, z, config.bounding_radius)) {
         atomicAdd(counts + 3, 1U);
         return;
@@ -183,7 +187,8 @@ __global__ void build_draw_commands(
 }  // namespace
 
 struct CudaInstancePacker::Impl {
-    std::array<cudaGraphicsResource*, 4> resources{};
+    std::array<cudaGraphicsResource*, 5> resources{};
+    std::size_t resource_count = 0;
     std::size_t capacity = 0;
     unsigned int* histogram = nullptr;
     unsigned int* selection = nullptr;
@@ -200,6 +205,7 @@ struct CudaInstancePacker::Impl {
         histogram = nullptr;
         selection = nullptr;
         capacity = 0;
+        resource_count = 0;
     }
 };
 
@@ -218,10 +224,13 @@ void CudaInstancePacker::release() noexcept { impl_->release(); }
 
 void CudaInstancePacker::reset(
     unsigned int l0_buffer, unsigned int l1_buffer, unsigned int l2_buffer,
-    unsigned int count_buffer, std::size_t capacity) {
+    unsigned int count_buffer, std::size_t capacity,
+    unsigned int tactical_map_buffer) {
     impl_->release();
-    const unsigned int buffers[] = {l0_buffer, l1_buffer, l2_buffer, count_buffer};
-    for (std::size_t i = 0; i < impl_->resources.size(); ++i) {
+    const unsigned int buffers[] = {
+        l0_buffer, l1_buffer, l2_buffer, count_buffer, tactical_map_buffer};
+    impl_->resource_count = tactical_map_buffer != 0 ? 5U : 4U;
+    for (std::size_t i = 0; i < impl_->resource_count; ++i) {
         check_cuda(cudaGraphicsGLRegisterBuffer(
             &impl_->resources[i], buffers[i], cudaGraphicsRegisterFlagsWriteDiscard),
             "register OpenGL instance buffer with CUDA");
@@ -239,17 +248,20 @@ PackedDroneCounts CudaInstancePacker::pack(
     DeviceSwarmView state, const float* matrix, const float* camera,
     bool realistic, const DroneLodConfig& config,
     unsigned int l0_index_count, unsigned int l1_index_count,
-    unsigned int rotor_index_count) {
+    unsigned int rotor_index_count, bool update_tactical_map) {
     if (state.count > impl_->capacity) {
         throw std::length_error("CUDA instance pack exceeds registered capacity");
     }
+    const std::size_t mapped_resource_count =
+        update_tactical_map ? impl_->resource_count
+                            : std::min<std::size_t>(impl_->resource_count, 4U);
     check_cuda(cudaGraphicsMapResources(
-        static_cast<int>(impl_->resources.size()), impl_->resources.data()),
+        static_cast<int>(mapped_resource_count), impl_->resources.data()),
         "map CUDA-OpenGL instance buffers");
 
-    std::array<void*, 4> pointers{};
-    std::array<std::size_t, 4> sizes{};
-    for (std::size_t i = 0; i < pointers.size(); ++i) {
+    std::array<void*, 5> pointers{};
+    std::array<std::size_t, 5> sizes{};
+    for (std::size_t i = 0; i < mapped_resource_count; ++i) {
         check_cuda(cudaGraphicsResourceGetMappedPointer(
             &pointers[i], &sizes[i], impl_->resources[i]),
             "get mapped CUDA-OpenGL buffer pointer");
@@ -288,7 +300,8 @@ PackedDroneCounts CudaInstancePacker::pack(
             static_cast<Instance*>(pointers[0]),
             static_cast<Instance*>(pointers[1]),
             static_cast<Instance*>(pointers[2]),
-            static_cast<unsigned int*>(pointers[3]), device_config);
+            static_cast<unsigned int*>(pointers[3]),
+            static_cast<float*>(pointers[4]), device_config);
         check_cuda(cudaGetLastError(), "launch CUDA instance pack");
     }
     build_draw_commands<<<1, 1>>>(
@@ -296,7 +309,7 @@ PackedDroneCounts CudaInstancePacker::pack(
         l1_index_count, rotor_index_count);
     check_cuda(cudaGetLastError(), "build CUDA indirect draw commands");
     check_cuda(cudaGraphicsUnmapResources(
-        static_cast<int>(impl_->resources.size()), impl_->resources.data()),
+        static_cast<int>(mapped_resource_count), impl_->resources.data()),
         "unmap CUDA-OpenGL instance buffers");
     return {};
 }

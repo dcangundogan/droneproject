@@ -23,7 +23,7 @@ struct HudLayout;
 class Hud {
 public:
     Hud(Window& window, Profiler& profiler, SelectionState& selection,
-        bool gcs_visible = false);
+        bool gcs_visible = false, int gcs_section = 0);
     ~Hud();
     Hud(const Hud&) = delete;
     Hud& operator=(const Hud&) = delete;

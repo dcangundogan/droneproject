@@ -139,3 +139,12 @@ TEST_CASE("R8 scripted command validation is explicit", "[r8][cli]") {
     REQUIRE_THROWS_AS(
         drone::parse_view_options(3, bad_argv), std::invalid_argument);
 }
+
+TEST_CASE("R9 tactical map section is scriptable", "[r9][cli]") {
+    const char* argv[] = {"drone-view", "--gcs", "on", "--gcs-section", "mission"};
+    const auto options = drone::parse_view_options(5, argv);
+    REQUIRE(options.gcs);
+    REQUIRE(options.gcs_section == 3);
+    const char* bad[] = {"drone-view", "--gcs-section", "radar"};
+    REQUIRE_THROWS_AS(drone::parse_view_options(3, bad), std::invalid_argument);
+}

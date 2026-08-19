@@ -24,6 +24,9 @@ public:
     DroneRenderer& operator=(const DroneRenderer&) = delete;
 
     void reset(std::size_t capacity);
+#ifdef DRONE_HAS_CUDA
+    void set_tactical_map_buffer(unsigned int buffer, std::size_t capacity);
+#endif
     [[nodiscard]] PackedDroneCounts pack(
         const FrameView& frame, const glm::mat4& view_projection,
         glm::vec3 camera_position, bool realistic);
@@ -31,7 +34,8 @@ public:
 #ifdef DRONE_HAS_CUDA
     [[nodiscard]] PackedDroneCounts pack_device(
         DeviceSwarmView state, const glm::mat4& view_projection,
-        glm::vec3 camera_position, bool realistic);
+        glm::vec3 camera_position, bool realistic,
+        bool update_tactical_map = false);
     void pack_selection_device(
         DeviceSwarmView state, const SelectionState& selection);
 #endif
