@@ -11,7 +11,7 @@ search is a uniform spatial grid; `--all-pairs` retains the deterministic O(N²)
 reference path. Backend auto-selection uses the measured native crossover of
 1,250 drones on an RTX 4070 Laptop.
 
-The native renderer is complete through R10. `drone-view` provides replay and
+The native renderer is complete through R11. `drone-view` provides replay and
 in-process live-engine sources, real drone and world assets, three compacted
 LODs, mipmapped anisotropic terrain, PCF shadows, runtime MSAA,
 CUDA–OpenGL zero-copy instance and selection-marker packing, z-up camera modes,
@@ -33,10 +33,15 @@ obstacles, planned paths, and bounded editable waypoint missions. CUDA map
 positions remain device-resident and refresh at an operator-facing 8 Hz while
 map interaction stays frame-rate responsive. R10 adds allocation-free 4 Hz
 swarm telemetry, a bounded operational event stream, and protocol-safe JSONL
-command sidecars that replay through the normal gated command queue. The
-browser viewer reads the same pack tree and can run alongside the native window.
+command sidecars that replay through the normal gated command queue. R11 adds
+layered terrain materials, varied building surfaces and windows, improved
+ground contact, and distance atmosphere. A single Low/Medium/High/Ultra preset
+controls R7 anti-aliasing, filtering, shadow kernels, and the R11 art treatment;
+Low is the exact R7 rendering contract. Use `--quality high` for scripted
+high-quality captures. The browser viewer reads the same pack tree and can run
+alongside the native window.
 
-Simulation port phases 0–7 and native-renderer phases R0–R10 are complete.
+Simulation port phases 0–7 and native-renderer phases R0–R11 are complete.
 
 ## Requirements
 
@@ -351,6 +356,20 @@ ordinary R8 queue, unchanged protocol-v1/replay behavior, real CPU and CUDA
 OpenGL captures, telemetry below 1 ms per sampled update, and the 2,000-drone
 frame-p99 limit against the committed R9 baseline.
 
+Run the R11 environment-art and unified-quality gate with:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File .\scripts\r11_acceptance.ps1 `
+  -BuildDir .\out\build\windows-cuda\Release
+```
+
+R11 verifies that Low is byte-identical to the legacy R7 render contract,
+terrain height sampling and obstacle transforms/collisions are unchanged, and
+High adds terrain, material, contact, and aerial-perspective treatment. It
+captures Low and High at 2,000 drones and compares the best of ten 600-frame
+High trials with the committed R10 frame-p99 baseline, allowing at most 15%.
+
 ## Benchmark and plot
 
 The CUDA preset builds the native benchmark. It reports median and p99 control
@@ -395,9 +414,10 @@ recording comparison utility are development/provenance tools only.
 - `assets`: Git LFS-backed drone, terrain, sky, and obstacle assets
 - `tests`: native unit, parity, protocol, renderer, editor, and retirement tests
 - `bench`: native benchmark workload
-- `benchmark`: plotting-only post-processing
+- ```````benchmark`: plotting-only post-processing
 - `scripts`: golden-trace provenance and recording comparison tools
 
-Simulation port phases 0–7 and native-renderer phases R0–R10 are complete.
+Simulation port phases 0–7 and native-renderer phases R0–R11 are complete.
 Detailed parity results, benchmark measurements, known source-behavior
 conflicts, and acceptance evidence are preserved in `docs/cpp-port-notes.md`.
+``````

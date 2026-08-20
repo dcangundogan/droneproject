@@ -42,6 +42,8 @@ uniform mat4 uInverseView;
 uniform mat4 uInverseProjection;
 uniform float uIntensity;
 uniform bool uFallback;
+uniform int uArtQuality;
+uniform vec3 uFogColor;
 
 vec3 neutralToneMap(vec3 color) {
     // Khronos PBR Neutral, matching Three NeutralToneMapping at exposure 1.0.
@@ -63,7 +65,12 @@ vec3 neutralToneMap(vec3 color) {
 
 void main() {
     if (uFallback) {
-        outColor = vec4(8.0 / 255.0, 8.0 / 255.0, 16.0 / 255.0, 1.0);
+        vec3 fallback = vec3(8.0 / 255.0, 8.0 / 255.0, 16.0 / 255.0);
+        if (uArtQuality > 0) {
+            float horizon = exp(-abs(vNdc.y) * 4.0);
+            fallback = mix(fallback, uFogColor * 1.8, horizon * 0.65);
+        }
+        outColor = vec4(fallback, 1.0);
         return;
     }
     vec4 view = uInverseProjection * vec4(vNdc, 1.0, 1.0);
@@ -71,6 +78,14 @@ void main() {
     float longitude = atan(direction.y, direction.x) / (2.0 * 3.14159265359) + 0.5;
     float latitude = acos(clamp(direction.z, -1.0, 1.0)) / 3.14159265359;
     vec3 radiance = texture(uEnvironment, vec2(longitude, latitude)).rgb;
+    if (uArtQuality > 0) {
+        float horizon = exp(-abs(direction.z) *
+                            mix(16.0, 9.0, float(uArtQuality - 1) / 2.0));
+        float lowerHemisphere = 1.0 - smoothstep(-0.28, 0.10, direction.z);
+        vec3 aerial = uFogColor * mix(1.35, 1.75,
+                                      float(uArtQuality) / 3.0);
+        radiance = mix(radiance, aerial, horizon * 0.34 + lowerHemisphere * 0.42);
+    }
     vec3 mapped = neutralToneMap(radiance * uIntensity);
     outColor = vec4(pow(max(mapped, vec3(0.0)), vec3(1.0 / 2.2)), 1.0);
 }
@@ -189,7 +204,9 @@ Sky::Sky(const std::filesystem::path& hdr_path, float exposure)
 Sky::~Sky() = default;
 
 void Sky::draw_background(const glm::mat4& view,
-                          const glm::mat4& projection) const {
+                          const glm::mat4& projection,
+                          QualityPreset quality,
+                          const std::array<float, 3>& fog_color) const {
     // R1 deliberately uses the equirect texture directly plus SH9 diffuse
     // irradiance. GGX-prefiltered specular waits for R2, when glossy
     // Paint_Gloss_* drone materials make it visible; R1 assets are roughness .95.
@@ -202,6 +219,9 @@ void Sky::draw_background(const glm::mat4& view,
                        glm::value_ptr(inverse_projection));
     glUniform1f(impl_->program.uniform("uIntensity"), intensity());
     glUniform1i(impl_->program.uniform("uFallback"), impl_->fallback ? 1 : 0);
+    glUniform1i(impl_->program.uniform("uArtQuality"),
+                quality_settings(quality).art_level);
+    glUniform3fv(impl_->program.uniform("uFogColor"), 1, fog_color.data());
     glUniform1i(impl_->program.uniform("uEnvironment"), 0);
     glBindTextureUnit(0, impl_->texture);
 

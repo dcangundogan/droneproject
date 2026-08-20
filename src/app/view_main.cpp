@@ -91,7 +91,8 @@ int main(int argc, char** argv) {
         drone::render::Renderer renderer(
             window, profiler, selection, std::filesystem::path(DRONE_ASSET_DIR),
             options.realistic, options.shadows, options.environment,
-            drone::effective_msaa_samples(options));
+            drone::effective_msaa_samples(options),
+            options.quality.value_or(drone::render::QualityPreset::low));
         renderer.set_source(source.get());
         if (live_source != nullptr) renderer.set_live_source(live_source.get());
         drone::render::Hud hud(

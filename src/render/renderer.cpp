@@ -75,7 +75,7 @@ bool same_sky_asset(const EnvironmentPack& a, const EnvironmentPack& b) {
 Renderer::Renderer(Window& window, Profiler& profiler, SelectionState& selection,
                    const std::filesystem::path& asset_dir, bool realistic,
                    bool shadows_enabled, std::string_view initial_environment,
-                   int msaa_samples)
+                   int msaa_samples, QualityPreset quality)
     : window_(window), profiler_(profiler), selection_(selection),
       shadow_gpu_timer_(profiler, Stage::shadow),
       opaque_gpu_timer_(profiler, Stage::opaque),
@@ -83,7 +83,7 @@ Renderer::Renderer(Window& window, Profiler& profiler, SelectionState& selection
       tactical_map_(std::make_unique<TacticalMapRenderer>()),
       drones_(std::make_unique<DroneRenderer>(asset_dir)),
       multisample_target_(std::make_unique<MultisampleTarget>(msaa_samples)),
-      realistic_(realistic), shadows_enabled_(shadows_enabled) {
+      realistic_(realistic), shadows_enabled_(shadows_enabled), quality_(quality) {
     const auto directories = discover_environment_packs(asset_dir / "environments");
     if (directories.empty()) {
         throw std::runtime_error("no environment packs found");
@@ -106,6 +106,7 @@ Renderer::Renderer(Window& window, Profiler& profiler, SelectionState& selection
         resolve_environment_asset(environment_, environment_.sky.hdr),
         environment_.sky.exposure);
     terrain_ = std::make_unique<Terrain>(environment_.directory, environment_.terrain);
+    terrain_->set_quality(quality_);
     obstacles_ = std::make_unique<ObstacleRenderer>(
         environment_.directory, environment_.obstacles);
     obstacles_->set_obstacles(environment_.obstacle_placements);
@@ -134,6 +135,14 @@ int Renderer::maximum_msaa_samples() const noexcept {
 
 void Renderer::set_msaa_samples(int samples) {
     multisample_target_->set_samples(samples);
+}
+
+void Renderer::set_quality(QualityPreset quality) {
+    const QualitySettings settings = quality_settings(quality);
+    multisample_target_->set_samples(settings.msaa_samples);
+    shadows_enabled_ = true;
+    quality_ = quality;
+    terrain_->set_quality(quality_);
 }
 
 void Renderer::set_source(ReplaySource* source) {
@@ -218,6 +227,7 @@ void Renderer::install_environment(EnvironmentPack pack) {
     else sky_->set_exposure(pack.sky.exposure);
     if (terrain) terrain_.swap(terrain);
     else terrain_->set_albedo_repeat(pack.terrain.albedo_repeat);
+    terrain_->set_quality(quality_);
     if (obstacles) obstacles_.swap(obstacles);
     else obstacles_->set_obstacles(pack.obstacle_placements);
 
@@ -242,6 +252,7 @@ void Renderer::apply_editor_pack(
     environment_ = pack;
     if (change == EditorChange::terrain || change == EditorChange::all) {
         terrain_ = std::make_unique<Terrain>(environment_.directory, environment_.terrain);
+        terrain_->set_quality(quality_);
     }
     if (change == EditorChange::obstacles || change == EditorChange::all) {
         obstacles_->set_obstacles(environment_.obstacle_placements);
@@ -379,19 +390,20 @@ void Renderer::draw(Camera& camera, std::uint64_t frame_index,
 
         sky_->advance(delta_seconds);
         if (realistic_) {
-            sky_->draw_background(view, projection);
+            sky_->draw_background(
+                view, projection, quality_, environment_.lighting.fog_color);
         }
         terrain_->draw(view, projection, realistic_, drones_->shadow_texture(),
                        drones_->light_view_projection(), shadows_enabled_,
                        environment_.sky, environment_.lighting);
         obstacles_->draw(view, projection, *sky_, realistic_, environment_.sky,
-                         environment_.lighting);
+                         environment_.lighting, quality_);
         if (hitboxes_visible_ && realistic_) {
             obstacles_->draw_hitboxes(view, projection);
         }
         drones_->draw_opaque(view, projection, *sky_, animation_time_seconds_,
                               shadows_enabled_, environment_.sky,
-                              environment_.lighting);
+                              environment_.lighting, quality_);
         drones_->draw_selection(view, projection, width, height);
     }
     multisample_target_->resolve(width, height);

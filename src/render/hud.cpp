@@ -140,24 +140,24 @@ void draw_render_settings(Renderer& renderer, const HudLayout& layout,
         if (ImGui::Checkbox("Realistic materials", &realistic)) {
             renderer.set_realistic(realistic);
         }
-        bool shadows = renderer.shadows_enabled();
-        if (ImGui::Checkbox("Near-cascade shadows", &shadows)) {
-            renderer.set_shadows_enabled(shadows);
-        }
-        constexpr int msaa_values[] = {0, 2, 4, 8};
-        constexpr const char* msaa_labels[] = {"Off", "2x", "4x", "8x"};
-        int msaa_index = 0;
-        for (int index = 0; index < 4; ++index) {
-            if (renderer.msaa_samples() == msaa_values[index]) msaa_index = index;
-        }
-        if (ImGui::Combo("MSAA", &msaa_index, msaa_labels, 4)) {
+        constexpr const char* quality_labels[] = {
+            "Low (R7 exact)", "Medium", "High", "Ultra"};
+        int quality_index = static_cast<int>(renderer.quality());
+        if (ImGui::Combo("Quality", &quality_index, quality_labels, 4)) {
             try {
-                renderer.set_msaa_samples(msaa_values[msaa_index]);
+                renderer.set_quality(
+                    static_cast<QualityPreset>(quality_index));
             } catch (const std::exception&) {
-                // Unsupported levels remain visible but do not disturb the
-                // current framebuffer; GL_MAX_SAMPLES is driver-dependent.
+                // Unsupported MSAA levels do not disturb the active preset;
+                // GL_MAX_SAMPLES is driver-dependent.
             }
         }
+        const QualitySettings quality = quality_settings(renderer.quality());
+        ImGui::TextDisabled("%dx MSAA | %dx%d PCF | %.0fx filtering",
+                            renderer.msaa_samples(),
+                            quality.shadow_kernel_radius * 2 + 1,
+                            quality.shadow_kernel_radius * 2 + 1,
+                            quality.anisotropy);
         ImGui::SeparatorText("Environment");
         const std::size_t active = renderer.active_environment_index();
         const auto active_name = renderer.environment_name(active);

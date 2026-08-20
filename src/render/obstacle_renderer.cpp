@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -24,6 +25,7 @@
 #include <vector>
 
 #include <glm/gtc/type_ptr.hpp>
+#include <glm/gtc/matrix_inverse.hpp>
 
 namespace drone::render {
 namespace {
@@ -44,12 +46,16 @@ layout(location = 2) in vec2 aUv;
 layout(location = 3) in vec3 iPosition;
 layout(location = 4) in float iYaw;
 layout(location = 5) in vec3 iScale;
+layout(location = 6) in uint iId;
 
 uniform mat4 uView;
 uniform mat4 uProjection;
 
 out vec3 vNormal;
 out vec2 vUv;
+out vec3 vWorldPosition;
+out float vObjectHeight;
+flat out uint vInstanceId;
 
 void main() {
     float c = cos(iYaw);
@@ -59,6 +65,9 @@ void main() {
     vec3 inverseScale = 1.0 / max(abs(iScale), vec3(1e-8));
     vNormal = normalize(yaw * (aNormal * inverseScale));
     vUv = aUv;
+    vWorldPosition = world;
+    vObjectHeight = max(world.z - iPosition.z, 0.0);
+    vInstanceId = iId;
     gl_Position = uProjection * uView * vec4(world, 1.0);
 }
 )glsl";
@@ -66,6 +75,9 @@ void main() {
 constexpr std::string_view model_fragment_shader = R"glsl(#version 450 core
 in vec3 vNormal;
 in vec2 vUv;
+in vec3 vWorldPosition;
+in float vObjectHeight;
+flat in uint vInstanceId;
 layout(location = 0) out vec4 outColor;
 
 uniform vec4 uBaseColor;
@@ -76,6 +88,15 @@ uniform vec3 uSunColor;
 uniform float uSunIntensity;
 uniform vec3 uAmbientColor;
 uniform float uAmbientIntensity;
+uniform vec3 uCameraPosition;
+uniform vec3 uFogColor;
+uniform float uFogDensity;
+uniform float uAmbientBoost;
+uniform float uMetallic;
+uniform float uRoughness;
+uniform bool uWindowMaterial;
+uniform bool uRoofMaterial;
+uniform int uArtQuality;
 
 vec3 neutralToneMap(vec3 color) {
     const float startCompression = 0.76;
@@ -117,7 +138,49 @@ void main() {
     vec3 environment = shIrradiance(normal) * uEnvironmentIntensity;
     vec3 light = uAmbientColor * uAmbientIntensity +
         uSunColor * uSunIntensity * direct + environment;
-    vec3 mapped = neutralToneMap(uBaseColor.rgb * light);
+    if (uArtQuality == 0) {
+        vec3 mapped = neutralToneMap(uBaseColor.rgb * light);
+        outColor = vec4(pow(max(mapped, vec3(0.0)), vec3(1.0 / 2.2)),
+                        uBaseColor.a);
+        return;
+    }
+
+    float seed = fract(sin(float(vInstanceId) * 12.9898) * 43758.5453);
+    vec3 base = uBaseColor.rgb * mix(0.93, 1.07, seed);
+    float roughness = clamp(uRoughness, 0.05, 1.0);
+    float metallic = clamp(uMetallic, 0.0, 1.0);
+    if (uRoofMaterial) {
+        float seam = smoothstep(0.0, 0.08, fract(vUv.y * 22.0));
+        base *= mix(0.72, 1.04, seam);
+        roughness = max(roughness, 0.72);
+    }
+    if (uWindowMaterial) {
+        float paneX = smoothstep(0.04, 0.12, fract(vUv.x * 8.0)) *
+                      (1.0 - smoothstep(0.88, 0.96, fract(vUv.x * 8.0)));
+        float paneY = smoothstep(0.04, 0.12, fract(vUv.y * 12.0)) *
+                      (1.0 - smoothstep(0.88, 0.96, fract(vUv.y * 12.0)));
+        base = mix(vec3(0.025, 0.055, 0.09),
+                   vec3(0.18, 0.32, 0.42), seed * 0.55);
+        base *= mix(0.28, 1.0, paneX * paneY);
+        roughness = 0.18;
+        metallic = 0.12;
+    }
+    vec3 viewDirection = normalize(uCameraPosition - vWorldPosition);
+    vec3 halfDirection = normalize(sun + viewDirection);
+    float specular = pow(max(dot(normal, halfDirection), 0.0),
+                         mix(128.0, 5.0, roughness));
+    vec3 directLight = uSunColor * uSunIntensity * direct;
+    vec3 artLight = uAmbientColor * uAmbientIntensity * uAmbientBoost +
+                    directLight + environment;
+    vec3 lit = base * artLight +
+        mix(vec3(0.04), base, metallic) * specular * directLight;
+    if (uWindowMaterial) lit += base * (0.10 + 0.08 * seed);
+    float contact = 1.0 - 0.24 * exp(-vObjectHeight * 0.85);
+    lit *= contact;
+    vec3 mapped = neutralToneMap(lit);
+    float distanceToCamera = length(uCameraPosition - vWorldPosition);
+    float fog = 1.0 - exp(-uFogDensity * distanceToCamera);
+    mapped = mix(mapped, uFogColor, clamp(fog, 0.0, 0.94));
     outColor = vec4(pow(max(mapped, vec3(0.0)), vec3(1.0 / 2.2)),
                     uBaseColor.a);
 }
@@ -221,11 +284,24 @@ struct MaterialGpu {
     GLsizei index_count = 0;
     GLsizei instance_count = 0;
     glm::vec4 base_color{1.0F};
+    float metallic = 1.0F;
+    float roughness = 1.0F;
+    bool window_material = false;
+    bool roof_material = false;
     std::vector<GpuInstance> pending;
 
     explicit MaterialGpu(const MaterialGroup& group)
         : index_count(checked_count(group.indices.size(), "obstacle index count")),
-          base_color(group.base_color) {
+          base_color(group.base_color), metallic(group.metallic),
+          roughness(group.roughness) {
+        std::string material_name = group.material_name;
+        std::transform(
+            material_name.begin(), material_name.end(), material_name.begin(),
+            [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
+        window_material = material_name.find("glass") != std::string::npos ||
+                          material_name.find("window") != std::string::npos;
+        roof_material = material_name.find("roof") != std::string::npos ||
+                        material_name.find("tile") != std::string::npos;
         glCreateVertexArrays(1, &vao);
         glCreateBuffers(1, &vertex_buffer);
         glCreateBuffers(1, &index_buffer);
@@ -644,7 +720,9 @@ struct ObstacleRenderer::Impl {
         }
 
         std::map<std::string, std::size_t> subtype_indices;
-        for (const Obstacle& obstacle : obstacles) {
+        for (std::size_t obstacle_index = 0;
+             obstacle_index < obstacles.size(); ++obstacle_index) {
+            const Obstacle& obstacle = obstacles[obstacle_index];
             const auto subtype_match = subtypes.find(obstacle.subtype);
             if (subtype_match == subtypes.end()) {
                 add_fallback(obstacle, true);
@@ -675,8 +753,10 @@ struct ObstacleRenderer::Impl {
                     subtype.manifest.variant_overrides.size()
                 ? subtype.manifest.variant_overrides[override_index]
                 : VariantOverride{};
-            const GpuInstance instance = make_instance(place_obstacle(
-                obstacle, subtype.manifest.scale, subtype.manifest.sizing, override_));
+            const GpuInstance instance = make_instance(
+                place_obstacle(obstacle, subtype.manifest.scale,
+                               subtype.manifest.sizing, override_),
+                static_cast<std::uint32_t>(obstacle_index + 1U));
             for (auto& material :
                  subtype.variants[override_index].materials) {
                 material->pending.push_back(instance);
@@ -695,7 +775,8 @@ struct ObstacleRenderer::Impl {
 
     void draw_models(const glm::mat4& view, const glm::mat4& projection,
                      const Sky& sky, const SkyManifest& sky_manifest,
-                     const LightingManifest& lighting) const {
+                     const LightingManifest& lighting,
+                     QualityPreset quality_preset) const {
         model_program.use();
         glUniformMatrix4fv(model_program.uniform("uView"), 1, GL_FALSE,
                            glm::value_ptr(view));
@@ -715,6 +796,17 @@ struct ObstacleRenderer::Impl {
                      lighting.ambient_color.data());
         glUniform1f(model_program.uniform("uAmbientIntensity"),
                     lighting.ambient_intensity);
+        const QualitySettings quality = quality_settings(quality_preset);
+        const glm::mat4 inverse_view = glm::inverse(view);
+        const glm::vec3 camera_position = glm::vec3{inverse_view[3]};
+        glUniform3fv(model_program.uniform("uCameraPosition"), 1,
+                     glm::value_ptr(camera_position));
+        glUniform3fv(model_program.uniform("uFogColor"), 1,
+                     lighting.fog_color.data());
+        glUniform1f(model_program.uniform("uFogDensity"),
+                    std::max(lighting.fog_density, quality.fog_density));
+        glUniform1f(model_program.uniform("uAmbientBoost"), quality.ambient_boost);
+        glUniform1i(model_program.uniform("uArtQuality"), quality.art_level);
         for (const auto& [name, subtype] : subtypes) {
             static_cast<void>(name);
             for (const VariantGpu& variant : subtype.variants) {
@@ -722,6 +814,14 @@ struct ObstacleRenderer::Impl {
                     if (material->instance_count == 0) continue;
                     glUniform4fv(model_program.uniform("uBaseColor"), 1,
                                  glm::value_ptr(material->base_color));
+                    glUniform1f(model_program.uniform("uMetallic"),
+                                material->metallic);
+                    glUniform1f(model_program.uniform("uRoughness"),
+                                material->roughness);
+                    glUniform1i(model_program.uniform("uWindowMaterial"),
+                                material->window_material ? 1 : 0);
+                    glUniform1i(model_program.uniform("uRoofMaterial"),
+                                material->roof_material ? 1 : 0);
                     glBindVertexArray(material->vao);
                     glDrawElementsInstanced(
                         GL_TRIANGLES, material->index_count, GL_UNSIGNED_INT,
@@ -771,9 +871,10 @@ void ObstacleRenderer::set_obstacles(const std::vector<Obstacle>& obstacles) {
 void ObstacleRenderer::draw(
     const glm::mat4& view, const glm::mat4& projection,
     const Sky& sky, bool realistic, const SkyManifest& sky_manifest,
-    const LightingManifest& lighting) const {
+    const LightingManifest& lighting, QualityPreset quality) const {
     if (realistic) {
-        impl_->draw_models(view, projection, sky, sky_manifest, lighting);
+        impl_->draw_models(
+            view, projection, sky, sky_manifest, lighting, quality);
         impl_->draw_fallbacks(view, projection, false);
     } else {
         // Obstacles.tsx:65-72 forces primitive hitboxes for every obstacle.

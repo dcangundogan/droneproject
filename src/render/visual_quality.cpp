@@ -6,6 +6,26 @@
 
 namespace drone::render {
 
+const char* quality_preset_name(QualityPreset preset) noexcept {
+    switch (preset) {
+    case QualityPreset::low: return "Low";
+    case QualityPreset::medium: return "Medium";
+    case QualityPreset::high: return "High";
+    case QualityPreset::ultra: return "Ultra";
+    }
+    return "Low";
+}
+
+bool parse_quality_preset(
+    std::string_view text, QualityPreset& preset) noexcept {
+    if (text == "low") preset = QualityPreset::low;
+    else if (text == "medium") preset = QualityPreset::medium;
+    else if (text == "high") preset = QualityPreset::high;
+    else if (text == "ultra") preset = QualityPreset::ultra;
+    else return false;
+    return true;
+}
+
 int mip_level_count(int width, int height) noexcept {
     const auto extent = static_cast<std::uint32_t>(
         std::max({width, height, 1}));

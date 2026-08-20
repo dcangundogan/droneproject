@@ -2,6 +2,7 @@
 
 #include "render/environment/pack.hpp"
 #include "render/gl/gpu_timer.hpp"
+#include "render/visual_quality.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -35,7 +36,8 @@ public:
              const std::filesystem::path& asset_dir, bool realistic,
              bool shadows_enabled = true,
              std::string_view initial_environment = "default",
-             int msaa_samples = 0);
+             int msaa_samples = 0,
+             QualityPreset quality = QualityPreset::low);
     ~Renderer();
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
@@ -52,6 +54,8 @@ public:
     [[nodiscard]] int msaa_samples() const noexcept;
     [[nodiscard]] int maximum_msaa_samples() const noexcept;
     void set_msaa_samples(int samples);
+    [[nodiscard]] QualityPreset quality() const noexcept { return quality_; }
+    void set_quality(QualityPreset quality);
     [[nodiscard]] std::size_t environment_count() const noexcept;
     [[nodiscard]] std::string_view environment_name(std::size_t index) const noexcept;
     [[nodiscard]] std::string_view environment_id(std::size_t index) const noexcept;
@@ -132,6 +136,7 @@ private:
     std::unique_ptr<MultisampleTarget> multisample_target_;
     bool realistic_ = true;
     bool shadows_enabled_ = true;
+    QualityPreset quality_ = QualityPreset::low;
     bool hitboxes_visible_ = false;
     std::string editor_message_;
     float animation_time_seconds_ = 0.0F;

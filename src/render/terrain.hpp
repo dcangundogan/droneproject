@@ -1,5 +1,7 @@
 #pragma once
 
+#include "render/visual_quality.hpp"
+
 #include "render/assets/manifests.hpp"
 #include "render/environment/pack.hpp"
 
@@ -27,6 +29,7 @@ public:
     [[nodiscard]] bool using_fallback() const noexcept;
     [[nodiscard]] float height_at(float x, float y) const noexcept;
     void set_albedo_repeat(float repeat) noexcept;
+    void set_quality(QualityPreset quality) noexcept;
 
 private:
     struct Impl;

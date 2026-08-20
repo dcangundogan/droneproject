@@ -125,6 +125,23 @@ TEST_CASE("R7 scripted drone selection parses", "[r7][cli]") {
     REQUIRE(options.selected_drone == 17);
 }
 
+TEST_CASE("R11 quality presets are scriptable and preserve explicit AA",
+          "[r11][cli]") {
+    const char* high_argv[] = {"drone-view", "--quality", "high"};
+    const auto high = drone::parse_view_options(3, high_argv);
+    REQUIRE(high.quality == drone::render::QualityPreset::high);
+    REQUIRE(drone::effective_msaa_samples(high) == 4);
+
+    const char* override_argv[] = {
+        "drone-view", "--quality", "ultra", "--msaa", "2"};
+    REQUIRE(drone::effective_msaa_samples(
+        drone::parse_view_options(5, override_argv)) == 2);
+
+    const char* bad_argv[] = {"drone-view", "--quality", "cinematic"};
+    REQUIRE_THROWS_AS(
+        drone::parse_view_options(3, bad_argv), std::invalid_argument);
+}
+
 TEST_CASE("R8 GCS visibility is scriptable", "[r8][cli]") {
     const char* on_argv[] = {"drone-view", "--gcs", "on"};
     REQUIRE(drone::parse_view_options(3, on_argv).gcs);

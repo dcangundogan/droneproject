@@ -3,6 +3,7 @@
 #include "sim/obstacles.hpp"
 #include "render/assets/manifests.hpp"
 #include "render/environment/pack.hpp"
+#include "render/visual_quality.hpp"
 
 #include <cstddef>
 #include <filesystem>
@@ -29,7 +30,7 @@ public:
     void set_obstacles(const std::vector<Obstacle>& obstacles);
     void draw(const glm::mat4& view, const glm::mat4& projection,
               const Sky& sky, bool realistic, const SkyManifest& sky_manifest,
-              const LightingManifest& lighting) const;
+              const LightingManifest& lighting, QualityPreset quality) const;
     void draw_hitboxes(const glm::mat4& view,
                        const glm::mat4& projection) const;
     // Returns the original obstacle index encoded in an offscreen R32UI ID

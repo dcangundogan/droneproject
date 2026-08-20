@@ -19,6 +19,7 @@
 #include <vector>
 
 #include <glm/gtc/type_ptr.hpp>
+#include <glm/gtc/matrix_inverse.hpp>
 
 namespace drone::render {
 namespace {
@@ -35,12 +36,14 @@ uniform mat4 uLightViewProjection;
 
 out vec2 vUv;
 out vec4 vLightPosition;
+out vec3 vWorldPosition;
 
 void main() {
     float z = texture(uHeightmap, aUv).r * uMaxHeight;
     vec4 world = vec4(aPosition, z, 1.0);
     gl_Position = uProjection * uView * world;
     vLightPosition = uLightViewProjection * world;
+    vWorldPosition = world.xyz;
     vUv = aUv;
 }
 )glsl";
@@ -48,6 +51,7 @@ void main() {
 constexpr std::string_view terrain_fragment_shader = R"glsl(#version 450 core
 in vec2 vUv;
 in vec4 vLightPosition;
+in vec3 vWorldPosition;
 layout(location = 0) out vec4 outColor;
 
 uniform sampler2D uAlbedo;
@@ -60,6 +64,13 @@ uniform vec3 uSunColor;
 uniform float uSunIntensity;
 uniform vec3 uAmbientColor;
 uniform float uAmbientIntensity;
+uniform vec3 uCameraPosition;
+uniform vec3 uFogColor;
+uniform float uFogDensity;
+uniform float uAmbientBoost;
+uniform float uMaxHeight;
+uniform int uArtQuality;
+uniform int uShadowKernelRadius;
 
 vec3 neutralToneMap(vec3 color) {
     const float startCompression = 0.76;
@@ -89,6 +100,22 @@ void main() {
                          clamp(macro, 0.0, 1.0));
     vec3 albedo = mix(detailA, detailB, 0.22) * macroTint;
     vec3 normal = normalize(texture(uNormalMap, vUv).xyz * 2.0 - 1.0);
+    float roughness = 0.92;
+    if (uArtQuality > 0) {
+        float slope = 1.0 - clamp(normal.z, 0.0, 1.0);
+        float heightMix = clamp(vWorldPosition.z / max(uMaxHeight, 0.001), 0.0, 1.0);
+        float patchNoise = 0.5 + 0.5 * sin(vWorldPosition.x * 0.071 +
+                                           sin(vWorldPosition.y * 0.053));
+        vec3 dryGrass = albedo * vec3(1.08, 1.02, 0.82);
+        vec3 lowGrass = albedo * vec3(0.82, 1.02, 0.78);
+        vec3 earth = vec3(0.28, 0.23, 0.14) * (0.78 + 0.22 * patchNoise);
+        vec3 rock = vec3(0.38, 0.40, 0.36) * (0.82 + 0.18 * patchNoise);
+        albedo = mix(lowGrass, dryGrass, smoothstep(0.18, 0.82, heightMix));
+        albedo = mix(albedo, earth, smoothstep(0.28, 0.62, slope) * 0.55);
+        albedo = mix(albedo, rock, smoothstep(0.62, 0.92, slope) * 0.72);
+        albedo *= mix(0.94, 1.06, patchNoise);
+        roughness = mix(0.98, 0.68, patchNoise * (1.0 - slope));
+    }
     vec3 sun = normalize(uSunDirection);
     float visibility = 1.0;
     if (uShadowsEnabled) {
@@ -98,20 +125,46 @@ void main() {
             float bias = max(0.0005 * (1.0 - dot(normal, sun)), 0.0001);
             vec2 texel = 1.0 / vec2(textureSize(uShadowMap, 0));
             visibility = 0.0;
-            for (int y = -1; y <= 1; ++y) {
-                for (int x = -1; x <= 1; ++x) {
-                    visibility += texture(
-                        uShadowMap,
-                        vec3(projected.xy + vec2(x, y) * texel,
-                             projected.z - bias));
+            if (uShadowKernelRadius <= 1) {
+                for (int y = -1; y <= 1; ++y) {
+                    for (int x = -1; x <= 1; ++x) {
+                        visibility += texture(
+                            uShadowMap,
+                            vec3(projected.xy + vec2(x, y) * texel,
+                                 projected.z - bias));
+                    }
                 }
+                visibility /= 9.0;
+            } else {
+                for (int y = -2; y <= 2; ++y) {
+                    for (int x = -2; x <= 2; ++x) {
+                        visibility += texture(
+                            uShadowMap,
+                            vec3(projected.xy + vec2(x, y) * texel,
+                                 projected.z - bias));
+                    }
+                }
+                visibility /= 25.0;
             }
-            visibility /= 9.0;
         }
     }
-    vec3 light = uAmbientColor * uAmbientIntensity +
+    float ambientBoost = uArtQuality == 0 ? 1.0 : uAmbientBoost;
+    vec3 light = uAmbientColor * uAmbientIntensity * ambientBoost +
         uSunColor * uSunIntensity * max(dot(normal, sun), 0.0) * visibility;
-    vec3 mapped = neutralToneMap(albedo * light);
+    vec3 lit = albedo * light;
+    if (uArtQuality > 0) {
+        vec3 viewDirection = normalize(uCameraPosition - vWorldPosition);
+        vec3 halfDirection = normalize(sun + viewDirection);
+        float specular = pow(max(dot(normal, halfDirection), 0.0),
+                             mix(96.0, 5.0, roughness));
+        lit += uSunColor * uSunIntensity * specular * 0.035 * visibility;
+    }
+    vec3 mapped = neutralToneMap(lit);
+    if (uArtQuality > 0) {
+        float distanceToCamera = length(uCameraPosition - vWorldPosition);
+        float fog = 1.0 - exp(-uFogDensity * distanceToCamera);
+        mapped = mix(mapped, uFogColor, clamp(fog, 0.0, 0.94));
+    }
     outColor = vec4(pow(max(mapped, vec3(0.0)), vec3(1.0 / 2.2)), 1.0);
 }
 )glsl";
@@ -361,6 +414,7 @@ struct Terrain::Impl {
     std::vector<unsigned char> height_samples;
     float albedo_repeat = 90.0F;
     bool fallback = true;
+    QualityPreset quality = QualityPreset::low;
 
     Impl(const std::filesystem::path& asset_dir, const TerrainManifest& manifest)
         : max_height(manifest.max_height), albedo_repeat(manifest.albedo_repeat) {
@@ -431,6 +485,19 @@ struct Terrain::Impl {
                         glm::mix(sample(x0, y1), sample(x1, y1), tx), ty) * max_height;
     }
 
+    void set_quality(QualityPreset value) noexcept {
+        quality = value;
+        if (albedo_texture == 0) return;
+        if (GLAD_GL_EXT_texture_filter_anisotropic ||
+            GLAD_GL_ARB_texture_filter_anisotropic) {
+            float maximum = 1.0F;
+            glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &maximum);
+            glTextureParameterf(
+                albedo_texture, GL_TEXTURE_MAX_ANISOTROPY_EXT,
+                std::min(maximum, quality_settings(quality).anisotropy));
+        }
+    }
+
     ~Impl() {
         if (albedo_texture != 0) glDeleteTextures(1, &albedo_texture);
         if (normal_texture != 0) glDeleteTextures(1, &normal_texture);
@@ -482,8 +549,13 @@ void Terrain::draw(const glm::mat4& view, const glm::mat4& projection,
 
     // Draw the frame first; its center hole prevents any coplanar overlap with
     // the displaced terrain itself.
+    const bool legacy = impl_->quality == QualityPreset::low;
     impl_->draw_solid(impl_->frame, view, projection,
-                      {79.0F / 255.0F, 90.0F / 255.0F, 58.0F / 255.0F});
+                      legacy
+                          ? std::array<float, 3>{79.0F / 255.0F,
+                                                 90.0F / 255.0F,
+                                                 58.0F / 255.0F}
+                          : std::array<float, 3>{0.19F, 0.23F, 0.15F});
     impl_->terrain_program.use();
     glUniformMatrix4fv(impl_->terrain_program.uniform("uView"), 1, GL_FALSE,
                        glm::value_ptr(view));
@@ -512,6 +584,20 @@ void Terrain::draw(const glm::mat4& view, const glm::mat4& projection,
                  lighting.ambient_color.data());
     glUniform1f(impl_->terrain_program.uniform("uAmbientIntensity"),
                 lighting.ambient_intensity);
+    const QualitySettings quality = quality_settings(impl_->quality);
+    const glm::mat4 inverse_view = glm::inverse(view);
+    const glm::vec3 camera_position = glm::vec3{inverse_view[3]};
+    glUniform3fv(impl_->terrain_program.uniform("uCameraPosition"), 1,
+                 glm::value_ptr(camera_position));
+    glUniform3fv(impl_->terrain_program.uniform("uFogColor"), 1,
+                 lighting.fog_color.data());
+    glUniform1f(impl_->terrain_program.uniform("uFogDensity"),
+                std::max(lighting.fog_density, quality.fog_density));
+    glUniform1f(impl_->terrain_program.uniform("uAmbientBoost"),
+                quality.ambient_boost);
+    glUniform1i(impl_->terrain_program.uniform("uArtQuality"), quality.art_level);
+    glUniform1i(impl_->terrain_program.uniform("uShadowKernelRadius"),
+                quality.shadow_kernel_radius);
     glBindTextureUnit(0, impl_->height_texture);
     glBindTextureUnit(1, impl_->albedo_texture);
     glBindTextureUnit(2, impl_->normal_texture);
@@ -528,6 +614,10 @@ float Terrain::height_at(float x, float y) const noexcept {
 
 void Terrain::set_albedo_repeat(float repeat) noexcept {
     impl_->albedo_repeat = std::max(repeat, 0.001F);
+}
+
+void Terrain::set_quality(QualityPreset quality) noexcept {
+    impl_->set_quality(quality);
 }
 
 }  // namespace drone::render

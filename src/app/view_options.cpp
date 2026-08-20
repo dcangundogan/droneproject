@@ -83,6 +83,14 @@ ViewOptions parse_view_options(int argc, const char* const* argv) {
             options.shadows = parse_on_off(require_value(i, argc, argv), arg);
         } else if (arg == "--msaa") {
             options.msaa = parse_msaa(require_value(i, argc, argv));
+        } else if (arg == "--quality") {
+            render::QualityPreset preset;
+            if (!render::parse_quality_preset(
+                    require_value(i, argc, argv), preset)) {
+                throw std::invalid_argument(
+                    "--quality must be low, medium, high, or ultra");
+            }
+            options.quality = preset;
         } else if (arg == "--select-drone") {
             options.selected_drone = parse_integer<std::size_t>(
                 require_value(i, argc, argv), arg);
@@ -156,6 +164,9 @@ ViewOptions parse_view_options(int argc, const char* const* argv) {
 
 int effective_msaa_samples(const ViewOptions& options) noexcept {
     if (options.msaa.has_value()) return *options.msaa;
+    if (options.quality.has_value()) {
+        return render::quality_settings(*options.quality).msaa_samples;
+    }
     return options.frames == 0 ? 2 : 0;
 }
 
@@ -178,6 +189,7 @@ std::string view_usage() {
         "  --realistic | --debug     Select initial visual mode\n"
         "  --shadows on|off          Enable R2 near-cascade shadows (default on)\n"
         "  --msaa off|0|2|4|8        Multisample AA (default 2 interactive, off scripted)\n"
+        "  --quality LEVEL           R11 low, medium, high, or ultra preset\n"
         "  --select-drone N          Select drone N for scripted visual checks\n"
         "  --gcs on|off              Show the Ground Control Station (default off)\n"
         "  --gcs-section NAME        Initial GCS section, including mission map\n"

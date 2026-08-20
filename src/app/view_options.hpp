@@ -1,6 +1,7 @@
 #pragma once
 
 #include "render/camera.hpp"
+#include "render/visual_quality.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -29,6 +30,7 @@ struct ViewOptions {
     bool realistic = true;
     bool shadows = true;
     std::optional<int> msaa;
+    std::optional<render::QualityPreset> quality;
     std::optional<std::size_t> selected_drone;
     bool gcs = false;
     int gcs_section = 0;

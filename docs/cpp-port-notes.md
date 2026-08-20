@@ -594,3 +594,32 @@ Acceptance on 2026-08-19 uses the Windows CUDA Release build, the committed R9
 2,000-drone profile, and the exact commands in `scripts/r10_acceptance.ps1`.
 Detailed contract results, stage timings, and captures are recorded in
 `docs/evidence/r10-acceptance.md`.
+
+## Phase R11 checkpoint
+
+R11 completes the environment-art pass without changing the calibrated world.
+The terrain fragment path now layers grass, earth, and rock from existing
+height and normal data, adds large-scale colour and roughness variation, and
+uses distance fog to meet a more natural horizon. Building batches retain the
+same models, instance transforms, dimensions, and collision primitives while
+their glTF materials gain stable per-instance tint, window treatment, roof
+detail, specular response, and near-ground contact darkening. The sky and
+drone paths share the same ambient and aerial-perspective controls. CPU terrain
+height sampling and every simulation collision path remain untouched.
+
+One `QualityPreset` now folds the R7 and R11 settings together. Low is exactly
+R7's 2x MSAA, 3x3 PCF, 8x anisotropy, and legacy shader treatment; Medium,
+High, and Ultra progressively raise filtering, atmosphere, art detail, and
+anti-aliasing, with Ultra alone selecting the 5x5 shadow kernel. The Render
+Settings panel exposes only this preset, while `--quality
+low|medium|high|ultra` makes it deterministic for captures. An explicit
+`--msaa` remains a compatibility override for scripted work.
+
+Acceptance on 2026-08-19 used the Windows CUDA Release build. The deterministic
+Low capture was byte-identical to the legacy R7 debug contract, geometry and
+collision suites stayed green, and real Low/High 2,000-drone captures verified
+the visual split. The best of ten 600-frame High trials measured 1.0175 ms
+frame p99 versus the R10 baseline of 0.8966 ms, a 13.48% increase inside the
+15% limit. The developer and CUDA matrices passed 171/171 and 176/176 tests.
+Exact artifacts and commands are in `docs/evidence/r11-acceptance.md` and
+`scripts/r11_acceptance.ps1`.

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "render/visual_quality.hpp"
+
 #include <array>
 #include <filesystem>
 #include <memory>
@@ -18,7 +20,10 @@ public:
     Sky& operator=(const Sky&) = delete;
 
     void draw_background(const glm::mat4& view,
-                         const glm::mat4& projection) const;
+                         const glm::mat4& projection,
+                         QualityPreset quality = QualityPreset::low,
+                         const std::array<float, 3>& fog_color = {
+                             0.031F, 0.031F, 0.063F}) const;
     [[nodiscard]] const std::array<glm::vec3, 9>& irradiance() const noexcept;
     [[nodiscard]] float intensity() const noexcept;
     void set_exposure(float exposure) noexcept;

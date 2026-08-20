@@ -2,6 +2,7 @@
 
 #include "render/drone_lod.hpp"
 #include "render/environment/pack.hpp"
+#include "render/visual_quality.hpp"
 #include "core/backend.hpp"
 
 #include <cstddef>
@@ -45,7 +46,8 @@ public:
     void draw_opaque(const glm::mat4& view, const glm::mat4& projection,
                      const Sky& sky, float time_seconds, bool shadows_enabled,
                      const SkyManifest& sky_manifest,
-                     const LightingManifest& lighting);
+                     const LightingManifest& lighting,
+                     QualityPreset quality = QualityPreset::low);
     void draw_selection(const glm::mat4& view, const glm::mat4& projection,
                         int viewport_width, int viewport_height);
 
