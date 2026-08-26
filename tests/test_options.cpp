@@ -58,6 +58,12 @@ TEST_CASE("runner enforces bounded experiment output", "[p2][cli]") {
         drone::parse_options(static_cast<int>(std::size(missing_duration)), missing_duration),
         std::invalid_argument);
 
+    const char* metadata_without_metrics[] = {"drone-sim", "--metadata", "run.json"};
+    REQUIRE_THROWS_AS(
+        drone::parse_options(
+            static_cast<int>(std::size(metadata_without_metrics)), metadata_without_metrics),
+        std::invalid_argument);
+
     const char* invalid_period[] = {
         "drone-sim", "--sim-duration", "1", "--metrics", "raw.csv",
         "--metrics-period", "0"

@@ -66,6 +66,28 @@ TEST_CASE("native benchmark workload matches NumPy PCG64 seed 42", "[grid][workl
     }
 }
 
+TEST_CASE("P2 backend initialization honors deterministic non-42 seeds", "[p2][seeded][backend]") {
+    drone::SimulationConfig first_config;
+    first_config.num_drones = 8U;
+    first_config.benchmark_seed = 7U;
+    auto first = drone::make_backend(
+        drone::BackendKind::cpu_parallel, first_config,
+        drone::NeighborSearch::all_pairs);
+    auto repeat = drone::make_backend(
+        drone::BackendKind::cpu_parallel, first_config,
+        drone::NeighborSearch::all_pairs);
+    auto different_config = first_config;
+    different_config.benchmark_seed = 8U;
+    auto different = drone::make_backend(
+        drone::BackendKind::cpu_parallel, different_config,
+        drone::NeighborSearch::all_pairs);
+
+    REQUIRE(first->read_state().x == repeat->read_state().x);
+    REQUIRE(first->read_state().y == repeat->read_state().y);
+    REQUIRE(first->read_state().z == repeat->read_state().z);
+    REQUIRE(first->read_state().x != different->read_state().x);
+}
+
 TEST_CASE(
     "CPU spatial grid agrees with all-pairs and preserves discrete state",
     "[cpu][grid][parity][phase5]"

@@ -1,11 +1,15 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 
 namespace drone {
 
 struct SimulationConfig {
     std::size_t num_drones = 25;
+    // Seed for the simplified backend workload. Seed 42 preserves the pinned
+    // NumPy PCG64 initialization used by existing benchmark evidence.
+    std::uint64_t benchmark_seed = 42U;
     float physics_dt = 0.004F;
     float gravity = 9.81F;
     float air_density = 1.225F;

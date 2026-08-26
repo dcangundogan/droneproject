@@ -104,6 +104,9 @@ RunnerOptions parse_options(int argc, const char* const* argv) {
     if (options.metrics && options.duration <= 0.0) {
         throw std::invalid_argument("--metrics requires a positive simulated duration");
     }
+    if (options.metadata && !options.metrics) {
+        throw std::invalid_argument("--metadata requires --metrics");
+    }
     return options;
 }
 
