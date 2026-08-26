@@ -324,6 +324,7 @@ if(DRONE_BUILD_TESTS)
         tests/test_tactical_map.cpp
         tests/test_operations_monitor.cpp
         tests/test_experiment.cpp
+        tests/test_seeded_initialization.cpp
     )
     if(DRONE_ENABLE_CUDA)
         target_sources(swarm_tests PRIVATE tests/test_cuda_kernels.cpp)

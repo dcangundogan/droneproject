@@ -29,7 +29,8 @@ public:
 
     explicit Simulation(
         std::size_t count,
-        NeighborSearch neighbor_search = NeighborSearch::spatial_grid
+        NeighborSearch neighbor_search = NeighborSearch::spatial_grid,
+        std::uint64_t seed = 42U
     );
 
     void reset();
@@ -87,6 +88,7 @@ private:
     [[nodiscard]] bool spawn_blocked(float x, float y) const noexcept;
 
     SimulationConfig config_;
+    std::uint64_t seed_ = 42U;
     PhysicsEngine physics_;
     ControllerCpu controller_;
     NeighborSearch neighbor_search_;
