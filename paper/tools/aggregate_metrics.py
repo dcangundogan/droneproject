@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""Validate P2 experiment outputs and create a separate long-form aggregate."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import math
+import os
+import statistics
+from collections import defaultdict
+from pathlib import Path
+
+
+RAW_SCHEMA = "p2-v1"
+METADATA_SCHEMA = "p2-metadata-v1"
+TERMINAL_METRICS = (
+    "active_count",
+    "total_count",
+    "swarm_radius",
+    "average_altitude",
+    "average_speed",
+    "minimum_separation",
+    "average_formation_error",
+    "separation_warning_pairs",
+    "cumulative_crashes",
+    "cumulative_conservative_contacts",
+    "total_path_length",
+    "mean_path_length",
+    "scenario_step",
+    "scenario_step_count",
+    "completion_time",
+    "deadlock",
+)
+OUTPUT_FIELDS = (
+    "record_type",
+    "run_id",
+    "backend",
+    "drone_count",
+    "scenario",
+    "seed",
+    "neighbor_search",
+    "metric",
+    "status",
+    "value",
+    "group_count",
+    "group_mean",
+    "group_stddev",
+    "group_ci95",
+)
+INDEX_FIELDS = {
+    "run_id",
+    "backend",
+    "drone_count",
+    "scenario",
+    "seed",
+    "neighbor_search",
+    "process_exit_code",
+    "status",
+    "metrics_path",
+    "manifest_path",
+    "stdout_path",
+    "stderr_path",
+}
+
+
+def _path_from(index: Path, value: str) -> Path:
+    path = Path(value)
+    return path if path.is_absolute() else index.parent / path
+
+
+def _successful_terminal(index: Path, row: dict[str, str]) -> dict[str, str]:
+    manifest_path = _path_from(index, row["manifest_path"])
+    metrics_path = _path_from(index, row["metrics_path"])
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise ValueError(f"invalid manifest for {row['run_id']}: {error}") from error
+    if manifest.get("schema") != METADATA_SCHEMA:
+        raise ValueError(f"invalid metadata schema for {row['run_id']}")
+    if manifest.get("run_status") != "success":
+        raise ValueError(f"successful index cell has failed manifest: {row['run_id']}")
+    if manifest.get("raw_csv_schema") != RAW_SCHEMA:
+        raise ValueError(f"invalid manifest raw schema for {row['run_id']}")
+
+    try:
+        with metrics_path.open(newline="", encoding="utf-8") as stream:
+            reader = csv.DictReader(stream)
+            if reader.fieldnames is None or not {
+                "schema_version", "run_id", *TERMINAL_METRICS
+            }.issubset(reader.fieldnames):
+                raise ValueError(f"invalid raw header for {row['run_id']}")
+            terminal = None
+            for terminal in reader:
+                if terminal.get("schema_version") != RAW_SCHEMA:
+                    raise ValueError(f"invalid raw row schema for {row['run_id']}")
+            if terminal is None:
+                raise ValueError(f"raw CSV has no rows for {row['run_id']}")
+            return terminal
+    except OSError as error:
+        raise ValueError(f"cannot read raw CSV for {row['run_id']}: {error}") from error
+
+
+def aggregate(index_path: Path | str, output_path: Path | str) -> None:
+    index = Path(index_path)
+    output = Path(output_path)
+    with index.open(newline="", encoding="utf-8") as stream:
+        reader = csv.DictReader(stream)
+        if reader.fieldnames is None or not INDEX_FIELDS.issubset(reader.fieldnames):
+            raise ValueError("batch index has an invalid schema")
+        index_rows = list(reader)
+
+    output_rows: list[dict[str, object]] = []
+    groups: dict[tuple[str, str, str, str, str], list[float]] = defaultdict(list)
+    for index_row in index_rows:
+        base = {
+            "record_type": "run",
+            "run_id": index_row["run_id"],
+            "backend": index_row["backend"],
+            "drone_count": index_row["drone_count"],
+            "scenario": index_row["scenario"],
+            "seed": index_row["seed"],
+            "neighbor_search": index_row["neighbor_search"],
+            "group_count": "",
+            "group_mean": "",
+            "group_stddev": "",
+            "group_ci95": "",
+        }
+        if index_row["status"] != "success" or index_row["process_exit_code"] != "0":
+            output_rows.append({
+                **base, "metric": "", "status": index_row["status"], "value": ""
+            })
+            continue
+
+        terminal = _successful_terminal(index, index_row)
+        for metric in TERMINAL_METRICS:
+            raw_value = terminal[metric]
+            if raw_value == "unavailable" or raw_value == "":
+                output_rows.append({
+                    **base, "metric": metric, "status": "unavailable", "value": ""
+                })
+                continue
+            try:
+                value = float(raw_value)
+            except ValueError as error:
+                raise ValueError(
+                    f"non-numeric terminal metric {metric} for {index_row['run_id']}"
+                ) from error
+            if not math.isfinite(value):
+                raise ValueError(
+                    f"non-finite terminal metric {metric} for {index_row['run_id']}"
+                )
+            output_rows.append({
+                **base, "metric": metric, "status": "success", "value": raw_value
+            })
+            key = (
+                index_row["backend"], index_row["drone_count"],
+                index_row["scenario"], index_row["neighbor_search"], metric,
+            )
+            groups[key].append(value)
+
+    for (backend, count, scenario, search, metric), values in sorted(groups.items()):
+        sample_count = len(values)
+        mean = statistics.fmean(values)
+        if sample_count >= 2:
+            stddev: float | str = statistics.stdev(values)
+            ci95: float | str = 1.96 * stddev / math.sqrt(sample_count)
+        else:
+            stddev = "unavailable"
+            ci95 = "unavailable"
+        output_rows.append({
+            "record_type": "group",
+            "run_id": "",
+            "backend": backend,
+            "drone_count": count,
+            "scenario": scenario,
+            "seed": "",
+            "neighbor_search": search,
+            "metric": metric,
+            "status": "success",
+            "value": "",
+            "group_count": sample_count,
+            "group_mean": repr(mean),
+            "group_stddev": repr(stddev) if isinstance(stddev, float) else stddev,
+            "group_ci95": repr(ci95) if isinstance(ci95, float) else ci95,
+        })
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    temporary = output.with_name(output.name + ".tmp")
+    try:
+        with temporary.open("w", newline="", encoding="utf-8") as stream:
+            writer = csv.DictWriter(stream, fieldnames=OUTPUT_FIELDS, lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(output_rows)
+        os.replace(temporary, output)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--index", required=True, type=Path)
+    parser.add_argument("--output", required=True, type=Path)
+    arguments = parser.parse_args()
+    aggregate(arguments.index, arguments.output)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

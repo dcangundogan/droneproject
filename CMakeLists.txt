@@ -285,6 +285,8 @@ drone_enable_sanitizers(drone-sim)
 
 if(DRONE_BUILD_TESTS)
     include(CTest)
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    find_program(DRONE_POWERSHELL_EXECUTABLE NAMES pwsh powershell)
     CPMAddPackage(
         NAME Catch2
         GITHUB_REPOSITORY catchorg/Catch2
@@ -393,4 +395,30 @@ if(DRONE_BUILD_TESTS)
     set_tests_properties(
         p2_deterministic_runner PROPERTIES LABELS "p2;experiment;integration"
     )
+
+    if(Python3_Interpreter_FOUND)
+        add_test(
+            NAME p2_aggregate_metrics
+            COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/paper/tools/test_aggregate_metrics.py"
+        )
+        set_tests_properties(
+            p2_aggregate_metrics PROPERTIES LABELS "p2;experiment;tools"
+        )
+    endif()
+
+    if(DRONE_POWERSHELL_EXECUTABLE)
+        add_test(
+            NAME p2_batch_runner
+            COMMAND "${CMAKE_COMMAND}"
+                -DPOWERSHELL=${DRONE_POWERSHELL_EXECUTABLE}
+                -DDRONE_SIM=$<TARGET_FILE:drone-sim>
+                -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+                -DTEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_p2_batch.cmake"
+        )
+        set_tests_properties(
+            p2_batch_runner PROPERTIES LABELS "p2;experiment;tools;integration"
+        )
+    endif()
 endif()
