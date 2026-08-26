@@ -121,6 +121,7 @@ endfunction()
 
 add_library(
     swarm_core
+    src/app/experiment.cpp
     src/app/options.cpp
     src/app/scenario.cpp
     src/control/command_center.cpp
@@ -322,6 +323,7 @@ if(DRONE_BUILD_TESTS)
         tests/test_mission_plan.cpp
         tests/test_tactical_map.cpp
         tests/test_operations_monitor.cpp
+        tests/test_experiment.cpp
     )
     if(DRONE_ENABLE_CUDA)
         target_sources(swarm_tests PRIVATE tests/test_cuda_kernels.cpp)

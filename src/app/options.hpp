@@ -22,6 +22,9 @@ struct RunnerOptions {
     std::size_t drones = 25;
     double duration = 0.0;
     std::uint64_t seed = 42;
+    std::optional<std::filesystem::path> metrics;
+    std::optional<std::filesystem::path> metadata;
+    double metrics_period = 0.25;
     bool headless = false;
     bool websocket = false;
     std::uint16_t websocket_port = 8767;

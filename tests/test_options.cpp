@@ -24,3 +24,48 @@ TEST_CASE("runner rejects invalid values", "[phase6][cli]") {
     const char* backend[] = {"drone-sim", "--backend", "magic"};
     REQUIRE_THROWS_AS(drone::parse_options(3, backend), std::invalid_argument);
 }
+
+TEST_CASE("runner accepts the P2 experiment command line", "[p2][cli]") {
+    const char* argv[] = {
+        "drone-sim", "--sim-duration", "10", "--metrics", "raw.csv",
+        "--metadata", "run.json", "--metrics-period", "0.5", "--seed", "9"
+    };
+    const auto options = drone::parse_options(static_cast<int>(std::size(argv)), argv);
+    REQUIRE(options.duration == 10.0);
+    REQUIRE(options.metrics->filename() == "raw.csv");
+    REQUIRE(options.metadata->filename() == "run.json");
+    REQUIRE(options.metrics_period == 0.5);
+    REQUIRE(options.seed == 9U);
+}
+
+TEST_CASE("runner keeps duration as a compatible P2 alias", "[p2][cli]") {
+    const char* equal[] = {
+        "drone-sim", "--duration", "10", "--sim-duration", "10"
+    };
+    REQUIRE(drone::parse_options(static_cast<int>(std::size(equal)), equal).duration == 10.0);
+
+    const char* conflict[] = {
+        "drone-sim", "--duration", "10", "--sim-duration", "11"
+    };
+    REQUIRE_THROWS_AS(
+        drone::parse_options(static_cast<int>(std::size(conflict)), conflict),
+        std::invalid_argument);
+}
+
+TEST_CASE("runner enforces bounded experiment output", "[p2][cli]") {
+    const char* missing_duration[] = {"drone-sim", "--metrics", "raw.csv"};
+    REQUIRE_THROWS_AS(
+        drone::parse_options(static_cast<int>(std::size(missing_duration)), missing_duration),
+        std::invalid_argument);
+
+    const char* invalid_period[] = {
+        "drone-sim", "--sim-duration", "1", "--metrics", "raw.csv",
+        "--metrics-period", "0"
+    };
+    REQUIRE_THROWS_AS(
+        drone::parse_options(static_cast<int>(std::size(invalid_period)), invalid_period),
+        std::invalid_argument);
+
+    const char* defaults[] = {"drone-sim"};
+    REQUIRE(drone::parse_options(1, defaults).metrics_period == 0.25);
+}
