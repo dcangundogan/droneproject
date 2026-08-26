@@ -129,6 +129,7 @@ add_library(
     src/control/completion_gate.cpp
     src/control/group_registry.cpp
     src/control/mission_plan.cpp
+    src/control/metrics_recorder.cpp
     src/control/operations_monitor.cpp
     src/cpu/backend_cpu.cpp
     src/core/backend.cpp
@@ -325,6 +326,7 @@ if(DRONE_BUILD_TESTS)
         tests/test_operations_monitor.cpp
         tests/test_experiment.cpp
         tests/test_seeded_initialization.cpp
+        tests/test_metrics_recorder.cpp
     )
     if(DRONE_ENABLE_CUDA)
         target_sources(swarm_tests PRIVATE tests/test_cuda_kernels.cpp)
