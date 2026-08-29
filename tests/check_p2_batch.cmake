@@ -42,3 +42,21 @@ list(LENGTH manifests manifest_count)
 if(NOT manifest_count EQUAL 6)
     message(FATAL_ERROR "expected six manifests, found ${manifest_count}")
 endif()
+
+set(collision_root "${TEST_ROOT}/p2-batch-resolved-collision")
+file(REMOVE_RECURSE "${collision_root}")
+execute_process(
+    COMMAND "${POWERSHELL}" -NoProfile -ExecutionPolicy Bypass -Command
+        "& '${SOURCE_DIR}/scripts/run_experiments.ps1' -Executable '${DRONE_SIM}' -OutputRoot '${collision_root}' -Backends @('cpu','auto') -Seeds 42 -DroneCounts 3 -Scenarios none -SimDuration 0.10 -MetricsPeriod 0.05"
+    RESULT_VARIABLE collision_result
+    OUTPUT_VARIABLE collision_stdout
+    ERROR_VARIABLE collision_stderr
+)
+if(collision_result EQUAL 0)
+    message(FATAL_ERROR "cpu+auto matrix did not reject a resolved run-id collision")
+endif()
+if(NOT "${collision_stdout}${collision_stderr}" MATCHES "Duplicate resolved run ID")
+    message(FATAL_ERROR
+        "cpu+auto collision did not report the resolved run ID\n"
+        "stdout=${collision_stdout}\nstderr=${collision_stderr}")
+endif()

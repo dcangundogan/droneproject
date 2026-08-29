@@ -2,6 +2,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
 #include <cstdint>
 #include <stdexcept>
 
@@ -14,6 +15,12 @@ TEST_CASE("P2 duration converts to an exact fixed tick count", "[p2][experiment]
 TEST_CASE("P2 duration rejects a partial fixed tick", "[p2][experiment]") {
     REQUIRE_THROWS_AS(drone::tick_count_for_duration(0.01, 0.02), std::invalid_argument);
     REQUIRE_THROWS_AS(drone::tick_count_for_duration(1.0001, 0.02), std::invalid_argument);
+}
+
+TEST_CASE("P2 duration rejects a tick count outside uint64", "[p2][experiment]") {
+    REQUIRE_THROWS_AS(
+        drone::tick_count_for_duration(std::ldexp(1.0, 64), 1.0),
+        std::invalid_argument);
 }
 
 TEST_CASE("P2 backend tick sizes preserve current execution semantics", "[p2][experiment]") {

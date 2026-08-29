@@ -16,6 +16,17 @@ from pathlib import Path
 
 RAW_SCHEMA = "p2-v1"
 METADATA_SCHEMA = "p2-metadata-v1"
+RAW_FIELDS = (
+    "schema_version", "run_id", "seed", "backend", "neighbor_search",
+    "drone_count", "scenario", "sample_time", "state_time", "active_count",
+    "total_count", "center_x", "center_y", "center_z", "swarm_radius",
+    "average_altitude", "average_speed", "minimum_separation",
+    "minimum_separation_status", "average_formation_error",
+    "separation_warning_pairs", "cumulative_crashes",
+    "cumulative_conservative_contacts", "total_path_length",
+    "mean_path_length", "scenario_step", "scenario_step_count",
+    "completion_status", "completion_time", "deadlock",
+)
 TERMINAL_METRICS = (
     "active_count",
     "total_count",
@@ -131,14 +142,14 @@ def _successful_terminal(index: Path, row: dict[str, str]) -> dict[str, str]:
     try:
         with metrics_path.open(newline="", encoding="utf-8") as stream:
             reader = csv.DictReader(stream)
-            if reader.fieldnames is None or not {
-                "schema_version", "run_id", *TERMINAL_METRICS
-            }.issubset(reader.fieldnames):
+            if reader.fieldnames != list(RAW_FIELDS):
                 raise ValueError(f"invalid raw header for {row['run_id']}")
             terminal = None
             row_count = 0
             for terminal in reader:
                 row_count += 1
+                if None in terminal or any(value is None for value in terminal.values()):
+                    raise ValueError(f"invalid raw row width for {row['run_id']}")
                 if terminal.get("schema_version") != RAW_SCHEMA:
                     raise ValueError(f"invalid raw row schema for {row['run_id']}")
                 raw_identity = {
@@ -200,9 +211,28 @@ def aggregate(index_path: Path | str, output_path: Path | str) -> None:
         terminal = _successful_terminal(index, index_row)
         for metric in TERMINAL_METRICS:
             raw_value = terminal[metric]
+            metric_status = "success"
+            include_in_group = True
+            if metric == "minimum_separation":
+                metric_status = terminal["minimum_separation_status"]
+                if metric_status not in {"exact", "limited", "unavailable"}:
+                    raise ValueError(
+                        f"invalid minimum separation status for {index_row['run_id']}"
+                    )
+                include_in_group = metric_status == "exact"
+            elif metric == "completion_time":
+                metric_status = terminal["completion_status"]
+                if metric_status not in {"completed", "unfinished", "looping"}:
+                    raise ValueError(
+                        f"invalid completion status for {index_row['run_id']}"
+                    )
+                include_in_group = metric_status == "completed"
             if raw_value == "unavailable" or raw_value == "":
+                unavailable_status = (
+                    metric_status if metric == "completion_time" else "unavailable"
+                )
                 output_rows.append({
-                    **base, "metric": metric, "status": "unavailable", "value": ""
+                    **base, "metric": metric, "status": unavailable_status, "value": "",
                 })
                 continue
             try:
@@ -216,8 +246,10 @@ def aggregate(index_path: Path | str, output_path: Path | str) -> None:
                     f"non-finite terminal metric {metric} for {index_row['run_id']}"
                 )
             output_rows.append({
-                **base, "metric": metric, "status": "success", "value": raw_value
+                **base, "metric": metric, "status": metric_status, "value": raw_value
             })
+            if not include_in_group:
+                continue
             key = (
                 index_row["backend"], index_row["drone_count"],
                 index_row["scenario"], index_row["neighbor_search"], metric,

@@ -1,6 +1,6 @@
 # P2 Experiment Infrastructure Acceptance
 
-Date: 2026-08-29
+Date: 2026-08-30
 Result: PASS
 
 ## Scope and boundary
@@ -20,7 +20,7 @@ cmd.exe /d /c "set PATH=& powershell.exe -NoProfile -ExecutionPolicy Bypass -Fil
 
 The normalized child environment avoids the host's duplicate `PATH`/`Path`
 entries while leaving the machine configuration unchanged. The gate built
-`drone-sim` and `swarm_tests`, passed 24 targeted P2/retirement tests, executed
+`drone-sim` and `swarm_tests`, passed 26 targeted P2/retirement tests, executed
 six cells (seeds 42, 43, 44 × drone counts 3, 5), validated every artifact and
 manifest, aggregated the terminal rows, and confirmed all raw SHA-256 hashes
 were unchanged.
@@ -39,11 +39,12 @@ Raw CSV SHA-256 values:
 - `backend-cpu_n-5_scenario-none_seed-43`: `03e0b39fda73764d7f7cf96fa921e422ba6f657e6e19107ef919908aec8c26b7`
 - `backend-cpu_n-5_scenario-none_seed-44`: `7ac3fceca00b5cf5f47aa0a2f99687a3a12f1b9a5341dd0824116ff9793fea9a`
 
-`aggregate.csv` contains explicit per-run success/unavailable records plus
-group count, mean, sample standard deviation, and 95% confidence intervals.
-The Python fixture suite passed four cases, including malformed-schema,
-cross-artifact identity, output-alias rejection, and raw-input immutability
-checks.
+`aggregate.csv` preserves metric-specific status (including exact/limited
+minimum separation and scenario completion state) and contains group count,
+mean, sample standard deviation, and 95% confidence intervals only for
+comparable exact values. The Python fixture suite passed six cases, including
+exact-schema and row-width rejection, status preservation, cross-artifact
+identity, output-alias rejection, and raw-input immutability checks.
 
 ## Determinism and hot-path contract
 
@@ -59,10 +60,10 @@ checks.
 
 ## Regression matrices
 
-- `ctest --preset dev --output-on-failure`: 197/197 passed (GNU 13.2.0 Debug).
-- `ctest --preset windows-msvc --output-on-failure`: 197/197 passed (MSVC
+- `ctest --preset dev --output-on-failure`: 208/208 passed (GNU 13.2.0 Debug).
+- `ctest --preset windows-msvc --output-on-failure`: 208/208 passed (MSVC
   19.44.35219.0 Release).
-- `ctest --preset windows-cuda --output-on-failure`: 202/202 passed (MSVC
+- `ctest --preset windows-cuda --output-on-failure`: 213/213 passed (MSVC
   19.44.35219.0, NVCC/CUDA 12.9.86, SM 8.6/8.9 Release).
 - Existing CPU/Python parity cases retained their prior RMS tolerances; no
   seed-42 golden fixture changed.

@@ -64,6 +64,7 @@ $root = Resolve-FullPath $OutputRoot
 [void](New-Item -ItemType Directory -Force -Path $root)
 $rows = New-Object System.Collections.Generic.List[object]
 $seen = New-Object 'System.Collections.Generic.HashSet[string]'
+$resolvedSeen = New-Object 'System.Collections.Generic.HashSet[string]'
 $anyFailure = $false
 
 foreach ($backend in $Backends) {
@@ -116,6 +117,9 @@ foreach ($backend in $Backends) {
                     } catch {
                         $manifestValid = $false
                     }
+                }
+                if ($manifestValid -and -not $resolvedSeen.Add($resolvedRunId)) {
+                    throw "Duplicate resolved run ID: $resolvedRunId"
                 }
                 $succeeded = $exitCode -eq 0 -and
                     (Test-Path -LiteralPath $metricsPath -PathType Leaf) -and

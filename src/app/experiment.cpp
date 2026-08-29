@@ -1,7 +1,6 @@
 #include "app/experiment.hpp"
 
 #include <cmath>
-#include <limits>
 #include <stdexcept>
 
 namespace drone {
@@ -17,8 +16,11 @@ std::uint64_t tick_count_for_duration(double duration, double tick_seconds) {
     }
     if (duration == 0.0) return 0;
     const double ticks = std::round(duration / tick_seconds);
+    // UINT64_MAX rounds up to 2^64 when converted to double, so compare
+    // against the exactly representable exclusive upper bound instead.
+    constexpr double uint64_exclusive_upper_bound = 18446744073709551616.0;
     if (ticks < 1.0 ||
-        ticks > static_cast<double>(std::numeric_limits<std::uint64_t>::max()) ||
+        ticks >= uint64_exclusive_upper_bound ||
         std::abs(duration - ticks * tick_seconds) > 1.0e-9) {
         throw std::invalid_argument("simulated duration must be a whole fixed tick");
     }

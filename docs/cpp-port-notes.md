@@ -685,7 +685,7 @@ five-second deadlock latch.
 The PowerShell matrix runner isolates every cell in its own process and retains
 raw CSV, manifest, stdout, and stderr. The standard-library Python aggregator
 writes a separate long-form result with count, sample standard deviation, and
-95% confidence interval; it never mutates raw inputs. Acceptance on 2026-08-26
-passed the 194-test dev and MSVC matrices and the 199-test CUDA matrix. The
+95% confidence interval; it never mutates raw inputs. Acceptance on 2026-08-30
+passed the 208-test dev and MSVC matrices and the 213-test CUDA matrix. The
 retained six-cell CPU smoke has 41 rows per 10-second run, exact final times,
 and zero drops. See `docs/evidence/p2-experiment-infrastructure.md`.

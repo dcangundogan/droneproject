@@ -88,6 +88,29 @@ TEST_CASE("P2 metrics derive path crash contact and completion transitions", "[p
     std::filesystem::remove(path);
 }
 
+TEST_CASE("P2 initial proximity establishes a contact baseline", "[p2][metrics_recorder]") {
+    const auto path = std::filesystem::path("p2_metrics_contact_baseline.csv");
+    std::filesystem::remove(path);
+    drone::MetricsRecorder recorder(path, identity(), 3U, 8U);
+    auto state = state_of_three();
+    state.x[1] = 0.5F;
+    auto telemetry = telemetry_for(state);
+
+    REQUIRE(recorder.sample(telemetry, state, active_lifecycle(), 0.0, 0.0));
+    REQUIRE(recorder.last_row().cumulative_contacts == 0U);
+
+    state.x[1] = 1.0F;
+    telemetry = telemetry_for(state);
+    REQUIRE(recorder.sample(telemetry, state, active_lifecycle(), 0.25, 0.25));
+    REQUIRE(recorder.last_row().cumulative_contacts == 0U);
+
+    state.x[1] = 0.5F;
+    telemetry = telemetry_for(state);
+    REQUIRE(recorder.sample(telemetry, state, active_lifecycle(), 0.5, 0.5));
+    REQUIRE(recorder.last_row().cumulative_contacts == 1U);
+    std::filesystem::remove(path);
+}
+
 TEST_CASE("P2 completion time uses the exact lifecycle transition tick", "[p2][metrics_recorder]") {
     const auto path = std::filesystem::path("p2_metrics_completion_tick.csv");
     std::filesystem::remove(path);

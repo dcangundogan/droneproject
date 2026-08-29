@@ -46,13 +46,19 @@ def terminal_row(run_id: str, seed: int, mean_path: float) -> dict[str, str]:
 
 
 class AggregateMetricsTests(unittest.TestCase):
-    def write_success(self, root: Path, run_id: str, seed: int, mean_path: float):
+    def write_success(
+        self, root: Path, run_id: str, seed: int, mean_path: float,
+        terminal_updates=None,
+    ):
         metrics = root / f"{run_id}.csv"
         manifest = root / f"{run_id}.json"
+        terminal = terminal_row(run_id, seed, mean_path)
+        if terminal_updates is not None:
+            terminal.update(terminal_updates)
         with metrics.open("w", newline="", encoding="utf-8") as stream:
             writer = csv.DictWriter(stream, fieldnames=HEADER)
             writer.writeheader()
-            writer.writerow(terminal_row(run_id, seed, mean_path))
+            writer.writerow(terminal)
         manifest.write_text(json.dumps({
             "schema": "p2-metadata-v1",
             "run_id": run_id,
@@ -133,7 +139,14 @@ class AggregateMetricsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             metrics, manifest = self.write_success(root, "bad", 42, 1.0)
-            metrics.write_text("wrong,header\n1,2\n", encoding="utf-8")
+            incomplete_header = [name for name in HEADER if name != "center_y"]
+            with metrics.open("w", newline="", encoding="utf-8") as stream:
+                writer = csv.DictWriter(stream, fieldnames=incomplete_header)
+                writer.writeheader()
+                writer.writerow({
+                    key: value for key, value in terminal_row("bad", 42, 1.0).items()
+                    if key in incomplete_header
+                })
             index = root / "index.csv"
             with index.open("w", newline="", encoding="utf-8") as stream:
                 writer = csv.DictWriter(stream, fieldnames=[
@@ -151,6 +164,95 @@ class AggregateMetricsTests(unittest.TestCase):
                 })
             with self.assertRaises(ValueError):
                 aggregate_metrics.aggregate(index, root / "aggregate.csv")
+
+    def test_rejects_a_raw_row_with_the_wrong_width(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            metrics, manifest = self.write_success(root, "bad-width", 42, 1.0)
+            lines = metrics.read_text(encoding="utf-8").splitlines()
+            metrics.write_text(
+                f"{lines[0]}\n{lines[1]},unexpected\n", encoding="utf-8")
+            index = root / "index.csv"
+            with index.open("w", newline="", encoding="utf-8") as stream:
+                writer = csv.DictWriter(stream, fieldnames=[
+                    "run_id", "backend", "drone_count", "scenario", "seed",
+                    "neighbor_search", "process_exit_code", "status", "metrics_path",
+                    "manifest_path", "stdout_path", "stderr_path",
+                ])
+                writer.writeheader()
+                writer.writerow({
+                    "run_id": "bad-width", "backend": "cpu", "drone_count": 3,
+                    "scenario": "none", "seed": 42, "neighbor_search": "grid",
+                    "process_exit_code": 0, "status": "success",
+                    "metrics_path": metrics, "manifest_path": manifest,
+                    "stdout_path": root / "out", "stderr_path": root / "err",
+                })
+            with self.assertRaisesRegex(ValueError, "row width"):
+                aggregate_metrics.aggregate(index, root / "aggregate.csv")
+
+    def test_preserves_terminal_status_and_groups_only_exact_separation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            exact = self.write_success(
+                root, "exact", 42, 1.0,
+                {"minimum_separation": "0.5", "minimum_separation_status": "exact",
+                 "completion_status": "completed", "completion_time": "8.0"},
+            )
+            limited = self.write_success(
+                root, "limited", 43, 1.0,
+                {"minimum_separation": "0.25", "minimum_separation_status": "limited",
+                 "completion_status": "unfinished", "completion_time": "unavailable"},
+            )
+            index = root / "index.csv"
+            fields = [
+                "run_id", "backend", "drone_count", "scenario", "seed",
+                "neighbor_search", "process_exit_code", "status", "metrics_path",
+                "manifest_path", "stdout_path", "stderr_path",
+            ]
+            with index.open("w", newline="", encoding="utf-8") as stream:
+                writer = csv.DictWriter(stream, fieldnames=fields)
+                writer.writeheader()
+                for run_id, seed, paths in (("exact", 42, exact), ("limited", 43, limited)):
+                    writer.writerow({
+                        "run_id": run_id, "backend": "cpu", "drone_count": 3,
+                        "scenario": "none", "seed": seed, "neighbor_search": "grid",
+                        "process_exit_code": 0, "status": "success",
+                        "metrics_path": paths[0], "manifest_path": paths[1],
+                        "stdout_path": root / f"{run_id}.out",
+                        "stderr_path": root / f"{run_id}.err",
+                    })
+
+            output = root / "aggregate.csv"
+            aggregate_metrics.aggregate(index, output)
+            with output.open(newline="", encoding="utf-8") as stream:
+                rows = list(csv.DictReader(stream))
+
+            exact_minimum = next(
+                row for row in rows
+                if row["run_id"] == "exact" and row["metric"] == "minimum_separation"
+            )
+            limited_minimum = next(
+                row for row in rows
+                if row["run_id"] == "limited" and row["metric"] == "minimum_separation"
+            )
+            self.assertEqual(exact_minimum["status"], "exact")
+            self.assertEqual(limited_minimum["status"], "limited")
+            minimum_group = next(
+                row for row in rows
+                if row["record_type"] == "group" and row["metric"] == "minimum_separation"
+            )
+            self.assertEqual(minimum_group["group_count"], "1")
+
+            exact_completion = next(
+                row for row in rows
+                if row["run_id"] == "exact" and row["metric"] == "completion_time"
+            )
+            unfinished_completion = next(
+                row for row in rows
+                if row["run_id"] == "limited" and row["metric"] == "completion_time"
+            )
+            self.assertEqual(exact_completion["status"], "completed")
+            self.assertEqual(unfinished_completion["status"], "unfinished")
 
     def test_rejects_output_alias_without_modifying_raw_artifacts(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -153,6 +153,7 @@ void MetricsRecorder::derive(
     MetricsRow& row, const TelemetrySnapshot& telemetry,
     const SwarmState& state, const ScenarioLifecycle& lifecycle,
     double sample_time, double state_time) noexcept {
+    const bool initial_sample = !positions_initialized_;
     if (positions_initialized_) {
         for (std::size_t index = 0; index < drone_count_; ++index) {
             const double dx = static_cast<double>(state.x[index] - previous_x_[index]);
@@ -186,7 +187,9 @@ void MetricsRecorder::derive(
             if (dx * dx + dy * dy + dz * dz > threshold_squared) return;
             const std::size_t pair = pair_index(first, second);
             set_bit(current_contacts_, pair);
-            if (!bit_is_set(previous_contacts_, pair)) ++cumulative_contacts_;
+            if (!initial_sample && !bit_is_set(previous_contacts_, pair)) {
+                ++cumulative_contacts_;
+            }
         });
     previous_contacts_.swap(current_contacts_);
 
