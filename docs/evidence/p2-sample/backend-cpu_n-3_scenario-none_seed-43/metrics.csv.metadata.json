@@ -19,8 +19,8 @@
   "dropped_count": 0,
   "failure_reason": "",
   "final_simulated_time": 10,
-  "git_commit": "e66a0e4581b988c1b1fae92cc09a88aef40bc859",
-  "git_status": " M docs\/evidence\/p2-sample\/backend-cpu_n-3_scenario-none_seed-42\/metrics.csv\n M docs\/evidence\/p2-sample\/backend-cpu_n-3_scenario-none_seed-42\/metrics.csv.metadata.json\n M docs\/evidence\/p2-sample\/backend-cpu_n-3_scenario-none_seed-43\/stdout.log\n M paper\/tools\/aggregate_metrics.py\n M paper\/tools\/test_aggregate_metrics.py\n M scripts\/run_experiments.ps1\n M src\/app\/experiment.hpp\n M src\/app\/main.cpp\n M src\/app\/run_metadata.cpp\n M src\/app\/run_metadata.hpp\n M src\/app\/scenario.cpp\n M src\/app\/scenario.hpp\n M src\/control\/metrics_recorder.cpp\n M src\/control\/metrics_recorder.hpp\n M src\/core\/backend.hpp\n M src\/cuda\/backend_cuda.cu\n M tests\/check_p2_batch.cmake\n M tests\/check_p2_runner.cmake\n M tests\/test_experiment.cpp\n M tests\/test_metrics_recorder.cpp\n M tests\/test_run_metadata.cpp",
+  "git_commit": "26d9b6a7cae49dea40693e823de8421a6b28655d",
+  "git_status": " M docs\/evidence\/p2-sample\/backend-cpu_n-3_scenario-none_seed-42\/metrics.csv.metadata.json\n M docs\/evidence\/p2-sample\/backend-cpu_n-3_scenario-none_seed-43\/stdout.log",
   "gpu_model": "unavailable",
   "logical_core_count": 16,
   "os": "Windows 6.2.9200",
@@ -31,6 +31,6 @@
   "run_id": "backend-cpu_n-3_scenario-none_seed-43",
   "run_status": "success",
   "schema": "p2-metadata-v1",
-  "utc_start": "2026-08-29T16:58:06Z"
+  "utc_start": "2026-08-29T18:14:59Z"
 }
 
