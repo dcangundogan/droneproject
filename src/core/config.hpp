@@ -7,8 +7,8 @@ namespace drone {
 
 struct SimulationConfig {
     std::size_t num_drones = 25;
-    // Seed for the simplified backend workload. Seed 42 preserves the pinned
-    // NumPy PCG64 initialization used by existing benchmark evidence.
+    // Seed for the simplified ISwarmBackend benchmark workload. Seed 42 retains
+    // the pinned NumPy PCG64 initialization used by existing benchmark evidence.
     std::uint64_t benchmark_seed = 42U;
     float physics_dt = 0.004F;
     float gravity = 9.81F;
@@ -27,6 +27,12 @@ struct SimulationConfig {
     float max_velocity_xy = 5.0F;
     float max_velocity_z = 6.0F;
     float max_acceleration = 10.0F;
+    // Legacy crash trigger, compared centre-to-centre and NOT doubled: the
+    // 0.3 m value is the whole pair threshold in src/sim/crash.cpp. It is
+    // smaller than the configuration-derived contact threshold
+    // (2 * (arm_length + prop_diameter / 2) = 0.654 m), so it undercounts
+    // geometry-derived contacts. The value is pinned to keep the golden-trace
+    // fixtures valid. See docs/collision-model.md.
     float collision_radius = 0.3F;
     float avoidance_radius = 6.0F;
     float avoidance_strength = 1.0F;
@@ -38,10 +44,12 @@ struct SimulationConfig {
     float position_deadband = 0.15F;
     float kp = 1.0F;
     float timescale = 1.0F;
-    bool enable_sensors = true;
-    float gps_noise_std = 0.0F;
-    float gps_update_rate = 10.0F;
-    float imu_noise_std = 0.0F;
+
+    // No sensor or estimation layer is modelled. The controller consumes exact
+    // simulation state, so results carry no measurement noise, quantization,
+    // or estimation delay. The retired oracle's sensor fields were removed
+    // because nothing in this code base ever read them; historical
+    // golden-fixture JSON metadata still records their oracle-side values.
 
     // Obstacle APF uses a surface margin, modest radial gain, tangential
     // steering to escape local minima, and extra gain only while approaching.

@@ -20,7 +20,6 @@ void check_fixture(std::size_t count) {
 
     drone::SimulationConfig config;
     config.num_drones = count;
-    config.enable_sensors = false;
     drone::PhysicsEngine physics(config);
     auto& state = physics.state();
     auto& commands = physics.velocity_commands();

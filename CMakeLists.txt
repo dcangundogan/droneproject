@@ -6,6 +6,7 @@ option(DRONE_BUILD_TESTS "Build the native parity and unit tests" ON)
 option(DRONE_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(DRONE_ENABLE_CUDA "Build the native CUDA backend" OFF)
 set(DRONE_CUDA_ARCHITECTURES "86;89" CACHE STRING "CUDA SM architectures")
+set(DRONE_BUILD_PRESET "unavailable" CACHE STRING "Configure preset recorded in benchmark metadata")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -134,6 +135,7 @@ add_library(
     src/control/operations_monitor.cpp
     src/cpu/backend_cpu.cpp
     src/core/backend.cpp
+    src/core/benchmark_statistics.cpp
     src/net/frame_recorder.cpp
     src/net/protocol.cpp
     src/net/unified_websocket_server.cpp
@@ -270,10 +272,24 @@ if(DRONE_ENABLE_CUDA)
         CUDA_STANDARD_REQUIRED ON
     )
 
-    add_executable(swarm-benchmark bench/backend_benchmark.cpp)
-    target_link_libraries(swarm-benchmark PRIVATE swarm_core)
-    drone_enable_warnings(swarm-benchmark)
 endif()
+
+# The benchmark is deliberately available in CPU-only builds. CUDA headers and
+# runtime calls inside it are guarded by DRONE_HAS_CUDA.
+add_executable(swarm-benchmark bench/backend_benchmark.cpp)
+target_link_libraries(swarm-benchmark PRIVATE swarm_core)
+target_compile_definitions(
+    swarm-benchmark PRIVATE
+    DRONE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+    DRONE_COMPILER_ID="${CMAKE_CXX_COMPILER_ID}"
+    DRONE_COMPILER_VERSION="${CMAKE_CXX_COMPILER_VERSION}"
+    DRONE_CMAKE_VERSION="${CMAKE_VERSION}"
+    DRONE_BUILD_PRESET="${DRONE_BUILD_PRESET}"
+    DRONE_BUILD_TYPE="$<CONFIG>"
+    DRONE_SYSTEM_NAME="${CMAKE_SYSTEM_NAME}"
+    DRONE_SYSTEM_VERSION="${CMAKE_SYSTEM_VERSION}"
+)
+drone_enable_warnings(swarm-benchmark)
 
 add_executable(drone-sim src/app/main.cpp)
 target_link_libraries(drone-sim PRIVATE render_core)
@@ -299,6 +315,7 @@ if(DRONE_BUILD_TESTS)
         tests/support/allocation_probe.cpp
         tests/test_golden_trace.cpp
         tests/test_backend_selection.cpp
+        tests/test_benchmark_statistics.cpp
         tests/test_physics.cpp
         tests/test_controller_trajectory.cpp
         tests/test_crash.cpp
@@ -421,4 +438,24 @@ if(DRONE_BUILD_TESTS)
             p2_batch_runner PROPERTIES LABELS "p2;experiment;tools;integration"
         )
     endif()
+
+    add_test(
+        NAME p1_benchmark_cpu_backend_smoke
+        COMMAND swarm-benchmark
+            --mode backend --backend cpu --search grid --drones 3
+            --samples 2 --warmup 1 --repeats 1 --seed 42
+    )
+    set_tests_properties(
+        p1_benchmark_cpu_backend_smoke PROPERTIES LABELS "p1;benchmark;cpu-only"
+    )
+
+    add_test(
+        NAME p1_benchmark_cpu_end_to_end_smoke
+        COMMAND swarm-benchmark
+            --mode end-to-end --backend cpu --search grid --drones 3
+            --samples 2 --warmup 1 --repeats 1 --seed 42
+    )
+    set_tests_properties(
+        p1_benchmark_cpu_end_to_end_smoke PROPERTIES LABELS "p1;benchmark;cpu-only"
+    )
 endif()

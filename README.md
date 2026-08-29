@@ -22,12 +22,13 @@ Station all run in C++. Neither `drone-sim` nor `drone-view` loads Python.
 | | Current state |
 |---|---|
 | Simulation | Float32 Structure-of-Arrays, 50 Hz control, five 4 ms physics substeps |
-| Backends | CPU/OpenMP and CUDA, with measured automatic crossover at 1,250 drones |
+| Backends | Two separate execution paths: the authoritative CPU `Simulation` and the CUDA `ISwarmBackend`. `--backend auto` retains a legacy simplified-backend dispatch threshold at N=1,250; crossing it changes execution semantics and is not end-to-end parity |
 | Renderer | OpenGL 4.5, CUDA–GL zero-copy packing, three LODs, shadows, MSAA, atmosphere |
 | Operations | Groups, commands, missions, tactical map, telemetry, events, command replay |
 | Environments | Hot-swappable packs plus live terrain, visual, and collision editing |
 | Project status | Simulation phases 0–7, renderer phases R0–R11, and paper phase P2 complete |
 | Latest validation | 197/197 developer and MSVC tests; 202/202 CUDA tests passed |
+| Licensing | Apache-2.0 for project code ([LICENSE](LICENSE), [NOTICE](NOTICE)); `assets/` provenance is unresolved ([inventory](docs/asset-licenses.md)) |
 
 ## Highlights
 
@@ -49,25 +50,52 @@ Station all run in C++. Neither `drone-sim` nor `drone-view` loads Python.
 
 ## Architecture
 
+The CPU and CUDA paths are **not** two backends behind one simulation. They are
+two separate execution paths chosen at construction, in both `drone-sim` and
+`drone-view --live`: selecting CPU builds a `Simulation`, selecting CUDA drives
+an `ISwarmBackend` directly and never constructs a `Simulation`.
+
 ```mermaid
-flowchart LR
-    A[CLI / scenarios] --> S[Fixed-step simulation]
-    G[Ground Control Station] --> C[Bounded command queue]
-    C --> S
-    S --> B{Backend}
-    B --> CPU[CPU + OpenMP]
-    B --> CUDA[CUDA]
-    CPU --> L[Live source]
-    CUDA --> Z[CUDA–OpenGL zero-copy packing]
-    L --> R[OpenGL renderer]
-    Z --> R
-    S --> P[Protocol-v1 WebSocket / JSONL]
-    P --> V[Browser viewer or replay]
+flowchart TB
+    CLI["drone-sim / drone-view --live"] --> SEL{"--backend"}
+    SEL -->|cpu| SIM["Simulation (authoritative CPU path)"]
+    SEL -->|gpu| BK["ISwarmBackend (CUDA path)"]
+
+    GCS["Ground Control Station"] --> CQ["Bounded command queue"]
+    CQ --> SIM
+    GCS -.->|"inspection, telemetry, selection, groups, timing, mission-map viewing, history — state-changing commands inactive"| BK
+
+    SIM --> CTRL["APF controller, obstacle SDF, formations, missions, crash detection"]
+    CTRL --> PHY["5 x 4 ms physics substeps per 20 ms control tick"]
+    PHY --> HOST["Host FrameView"]
+    HOST --> R["OpenGL renderer"]
+
+    BK --> KRN["CUDA kernels: neighbors, control, integrate at a 4 ms cadence"]
+    KRN --> DEV["Device-resident state"]
+    DEV --> ZC["CUDA-OpenGL zero-copy LOD packing and indirect draws"]
+    ZC --> R
+
+    SIM --> P["Protocol-v1 WebSocket / JSONL"]
+    BK --> P
+    P --> V["Browser viewer or replay"]
 ```
 
-The simulation owns authoritative state. UI commands enter through the same
-bounded command lifecycle used by scripted missions and command-sidecar replay;
-the renderer never writes drone position or velocity directly.
+What the split means today:
+
+- **CPU path.** `Simulation` owns authoritative state. Obstacle avoidance,
+  formations and transitions, waypoint missions, crash detection, and the
+  gated GCS command lifecycle all live here. UI commands enter through the same
+  bounded queue used by scripted missions and command-sidecar replay; the
+  renderer never writes drone position or velocity directly.
+- **CUDA path.** `ISwarmBackend` runs neighbor search, control, and integration
+  on the device and feeds the zero-copy render path. It does not construct a
+  `Simulation`, so obstacle SDF avoidance, formations, missions, crash
+  detection, and state-changing commands are not part of it.
+
+Unifying the two paths is the Day 4–5 CUDA-parity work in
+[the roadmap](docs/superpowers/plans/2026-08-21-mdpi-drones-2026-roadmap.md).
+Until that gate passes, CPU closed-loop control and CUDA-scale rendering are
+**separate experiments** and must not be reported as one run.
 
 ## Requirements
 
@@ -250,7 +278,10 @@ compatibility override.
 | High | 4x | 3x3 | 12x | Full R11 terrain, building, contact, and aerial perspective |
 | Ultra | 8x | 5x5 | 16x | Strongest filtering, atmosphere, and shadow sampling |
 
-The Low preset is verified byte-for-byte against the legacy R7 debug capture.
+The Low preset is verified byte-for-byte against the legacy R7 debug capture:
+one fixed-camera single-frame `--debug` render produces the same SHA-256 under
+`--msaa 2` and under `--quality low`. This is a rendering-determinism property
+of one preset and says nothing about simulation determinism.
 
 ## Ground Control Station
 
@@ -291,7 +322,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
   -BuildDir .\out\build\windows-cuda\Release
 ```
 
-R11 proves that Low reproduces R7 exactly, terrain height sampling and obstacle
+Renderer phase R11 is complete. The gate proves that the Low preset reproduces
+the R7 rendering contract exactly, terrain height sampling and obstacle
 geometry/collisions remain unchanged, the real Low and High OpenGL paths render,
 and High stays within 15% of the committed R10 frame-p99 baseline.
 
@@ -309,20 +341,111 @@ See the [R11 acceptance report](docs/evidence/r11-acceptance.md),
 [complete port notes](docs/cpp-port-notes.md). Historical phase scripts remain
 under `scripts/`, including the R1 side-by-side visual check.
 
+The table above is the 2026-08-19 measurement. On a re-run of the gate on
+2026-08-22 the R11 **contract** checks passed unchanged, but the frame-p99
+budget missed at 1.1484 ms against the 1.0311 ms limit. A controlled A/B run
+showed the same miss with unmodified sources, so it is host-side measurement
+jitter on a busy machine rather than a code regression. Details and the A/B
+data are in [the P0 evidence note](docs/evidence/p0-publication-hygiene.md).
+This is one of the reasons the benchmark methodology is being reworked.
+
+### What the simulation is verified against
+
+The simulation is **numerically verified against a pinned Python reference**
+using explicit component and trajectory tolerances — `tests/test_phase3_trajectory.cpp`
+gates position RMS at 0.05 m and requires exact agreement on the discrete
+`armed` and `crashed` flags. This is **port correctness, not physical
+validation**: no comparison against flight data or an accepted external
+reference exists.
+
+Two narrower properties genuinely are byte-for-byte, and neither generalizes to
+the simulation as a whole:
+
+- Benchmark **workload initialization** reproduces the NumPy PCG64
+  `default_rng(42)` stream exactly (`tests/test_spatial_grid.cpp`).
+- The Low quality preset produces a **rendered frame** whose SHA-256 matches the
+  legacy R7 debug capture (`docs/evidence/r11-acceptance.md`).
+
+There is no bit-exact claim over golden trajectory traces. Claim wording,
+status, and evidence for every publication claim are tracked in
+[the claims ledger](docs/paper-claims.md).
+
+## Known limitations
+
+These are real gaps, stated here so nothing in this repository reads as more
+than it is.
+
+| Area | Status |
+|---|---|
+| CPU/CUDA feature parity | Not unified. The CUDA path has no obstacle SDF avoidance, formations, missions, crash detection, or state-changing commands. A 10,000-agent figure and an operator-in-the-loop figure never come from the same run. |
+| Heading (`yaw`) | Declared in `SwarmState` but never assigned by any simulation, backend, or control path. Reported as unavailable in the HUD; not a measurement. |
+| `health` | Same — never assigned. Reported as unavailable. |
+| Sensors and estimation | Not modelled. The controller consumes exact state, so results carry no measurement noise, quantization, or estimation delay, and are optimistic. |
+| Flight model | A reduced-order translational model with motor lag, quadratic drag, and a thrust-tilt approximation. All four motors receive the same command; there is no torque, inertia tensor, or rigid-body attitude dynamics. Not a high-fidelity 6-DoF quadrotor model. |
+| Battery | Constant linear drain, independent of thrust, speed, and mass. No energy, endurance, or range conclusion can be drawn from it. |
+| Collision statistics | Governed by a 0.3 m centre-to-centre legacy trigger that undercounts geometry-derived contacts. See [the collision model](docs/collision-model.md). |
+| `gpu_crossover_n = 1250` | A legacy dispatch threshold derived from the simplified backend microbenchmark. It is not an end-to-end crossover; automatic selection changes execution semantics while CPU/CUDA feature parity remains open. It is unchanged pending new comparable backend-mode evidence. |
+| Real-time factor | P1 computes RTF separately for backend and end-to-end modes as simulated seconds divided by measured wall seconds. No broad "real-time up to N agents" claim follows from the smoke runs. |
+| Asset provenance | Unresolved for every file in `assets/`. See [the asset inventory](docs/asset-licenses.md). |
+| Communication model | None. Single process, central controller, shared memory; no latency, loss, bandwidth, range, or topology. |
+
+## Licensing, citation, and data
+
+- **Code license:** Apache-2.0 — [LICENSE](LICENSE). The scope of the grant,
+  and what it deliberately does not cover, is in [NOTICE](NOTICE).
+- **Citation:** [CITATION.cff](CITATION.cff).
+- **Assets and dependencies:** [docs/asset-licenses.md](docs/asset-licenses.md).
+  No asset in `assets/` has established redistribution or publication rights,
+  so none of them may appear in a published figure as-is.
+- **Evidence and raw data:** retained acceptance reports, profiles, and CSVs
+  live under [docs/evidence/](docs/evidence).
+- **Claim traceability:** [docs/paper-claims.md](docs/paper-claims.md).
+
 ## Benchmark
 
-The CUDA preset also builds the native backend benchmark:
+`swarm-benchmark` is built by CPU-only and CUDA presets and exposes two
+deliberately different measurement modes:
+
+- `backend` runs one simplified `ISwarmBackend` workload step:
+  `build_neighbors`, `compute_control(0.02)`, and `integrate(0.02)`. CPU and
+  CUDA execute the same workload. It advances 0.02 simulated seconds but is
+  **not** equivalent to `Simulation::step()`.
+- `end-to-end` calls the real CPU `Simulation::step()`, including one 0.02 s
+  control tick and five 0.004 s `PhysicsEngine` substeps. CUDA end-to-end is
+  explicitly `not_available` until the P3 semantic-parity gate passes.
+
+Example CPU-only measurements:
 
 ```powershell
-.\out\build\windows-cuda\Release\swarm-benchmark.exe `
-  --csv .\out\benchmark.csv
+.\out\build\dev\swarm-benchmark.exe `
+  --mode backend --backend cpu --search all `
+  --drones 100,1000 --samples 100 --warmup 10 --repeats 3 --seed 42 `
+  --csv .\out\benchmark-backend.csv
 
-python .\benchmark\plot_results.py .\out\benchmark.csv `
-  --output .\out\benchmark.png
+.\out\build\dev\swarm-benchmark.exe `
+  --mode end-to-end --backend cpu --search grid `
+  --drones 100,1000 --samples 100 --warmup 10 --repeats 3 --seed 42 `
+  --csv .\out\benchmark-end-to-end.csv
 ```
 
-Python is used only for this optional offline plot. It is not part of simulator
-or benchmark execution.
+Each repeat reconstructs the complete measured workload, then records mean,
+median, R-7 p95/p99, sample standard deviation, minimum, maximum, and RTF.
+These are reconstructed in-process repeats, not process-independent
+experiments. CSV schema `p1-v1` retains every repeat plus an aggregate row.
+Supplying `--csv` also writes a `p1-metadata-v1` JSON sidecar unless
+`--metadata` selects another path; unavailable fields are written explicitly.
+
+Plot either the new schema or a historical five-column CSV:
+
+```powershell
+python .\benchmark\plot_results.py .\out\benchmark-backend.csv `
+  --output .\out\benchmark-backend.png
+```
+
+The plot labels `backend` and `end-to-end` as distinct series. Python is used
+only for optional offline plotting, not benchmark execution. The retained
+N=1,250 automatic-selection value came from the historical simplified backend
+microbenchmark; it is not an end-to-end crossover and was not changed by P1.
 
 ## Repository layout
 
