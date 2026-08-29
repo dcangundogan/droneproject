@@ -43,6 +43,7 @@ TEST_CASE("P2 metadata sidecar records reproducibility and outcome fields", "[p2
     REQUIRE_FALSE(root.at("utc_start").get<std::string>().empty());
     REQUIRE_FALSE(root.at("git_commit").get<std::string>().empty());
     REQUIRE(root.at("logical_core_count").get<double>() >= 1.0);
+    REQUIRE_FALSE(root.at("preset").get<std::string>().empty());
     REQUIRE(root.at("raw_csv_path").get<std::string>() == "raw.csv");
     REQUIRE(root.at("raw_csv_schema").get<std::string>() == "p2-v1");
     REQUIRE(root.at("final_simulated_time").get<double>() == 10.0);

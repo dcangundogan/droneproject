@@ -26,8 +26,8 @@ Station all run in C++. Neither `drone-sim` nor `drone-view` loads Python.
 | Renderer | OpenGL 4.5, CUDA–GL zero-copy packing, three LODs, shadows, MSAA, atmosphere |
 | Operations | Groups, commands, missions, tactical map, telemetry, events, command replay |
 | Environments | Hot-swappable packs plus live terrain, visual, and collision editing |
-| Project status | Simulation phases 0–7 and renderer phases R0–R11 complete |
-| Latest validation | 171/171 developer tests and 176/176 CUDA tests passed |
+| Project status | Simulation phases 0–7, renderer phases R0–R11, and paper phase P2 complete |
+| Latest validation | 194/194 developer and MSVC tests; 199/199 CUDA tests passed |
 
 ## Highlights
 
@@ -148,6 +148,47 @@ The server listens on `ws://localhost:8767`. Add
 `--record .\out\state.jsonl` to retain the published stream. Available scripted
 CPU scenarios include `demo`, `patrol`, `survey`, `orbit`, `showcase`, and
 `arrow_dance`.
+
+### Reproducible experiments
+
+P2 adds deterministic, exact-simulated-time experiment recording. Positive
+durations must be whole backend ticks: 0.02 s on CPU and 0.004 s on the current
+pre-parity CUDA path. Seed 42 preserves the legacy initial layout; other seeds
+produce deterministic, safely separated layouts.
+
+```powershell
+.\out\build\windows-msvc\Release\drone-sim.exe `
+  --backend cpu --headless --drones 500 --seed 7 `
+  --sim-duration 60 --metrics .\out\run.csv --metrics-period 0.25
+```
+
+The raw CSV schema is `p2-v1`. Every row carries run identity, requested sample
+and actual state time, swarm geometry and speed, separation status, formation
+error, warning/crash/contact counters, path length, scenario lifecycle,
+completion time, and deadlock state. A neighboring `*.metadata.json` file uses
+`p2-metadata-v1` and records the exact command/configuration, UTC start, Git
+revision/status, OS/CPU/GPU/CUDA probes, compiler/CMake/preset/build identity,
+raw schema/path, final simulated time, rows, drops, and run status.
+
+Run a parameter matrix and aggregate its terminal metrics without modifying the
+raw files:
+
+```powershell
+.\scripts\run_experiments.ps1 `
+  -Executable .\out\build\windows-msvc\Release\drone-sim.exe `
+  -Seeds 42,43,44 -DroneCounts 100,500 -Scenarios patrol `
+  -Backends cpu -SimDuration 60 -OutputRoot .\out\experiments
+
+python .\paper\tools\aggregate_metrics.py `
+  --index .\out\experiments\index.csv `
+  --output .\out\experiments\aggregate.csv
+```
+
+`scripts/p2_acceptance.ps1` builds, tests, runs a compact six-cell matrix,
+validates exact final times and zero drops, and proves aggregation leaves raw
+SHA-256 hashes unchanged. The retained `docs/evidence/p2-sample` matrix is
+plumbing evidence only; it is not a publication dataset or a P3 CUDA-parity
+claim.
 
 ### Replay, capture, and profiling
 

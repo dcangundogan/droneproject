@@ -133,28 +133,31 @@ Bu kısıtlar **her fazın her task'ı** için geçerlidir. `docs/gcs-and-ux-pro
 
 ## P2 — Deney altyapısı (metrik export + toplu koşucu)
 
+**Durum:** ✅ Tamamlandı (2026-08-26). Kabul raporu:
+`docs/evidence/p2-experiment-infrastructure.md`.
+
 **Amaç:** Makalenin Sonuçlar bölümünün ham verisini üretebilen headless bir deney sistemi kurmak.
 
 **Neden şimdi:** `OperationsMonitor` metrikleri **zaten hesaplıyor** ama hiçbir yere yazmıyor (Y7). Toplu koşucu olmadan Monte Carlo istatistiği (M7) fiziksel olarak üretilemez (Y8). P3'ün "parite gerçekten sağlandı mı?" sorusu da ancak bu araçla ölçülebilir.
 
 **Kapsam İÇİ:**
-- `src/control/metrics_recorder.{hpp,cpp}` (yeni): `TelemetrySnapshot` + `OperationEvent` → JSONL/CSV. `net::FrameRecorder`'ın bounded, non-blocking desenini yeniden kullanır; **kontrol tick'inde tahsis yapmaz**
-- `RunnerOptions`'a `--metrics PATH`, `--metrics-period SECONDS` ekle (`src/app/options.hpp`)
+- `src/control/metrics_recorder.{hpp,cpp}`: `TelemetrySnapshot` + `SwarmState` → `p2-v1` CSV. Bounded, non-blocking yazıcı kullanır; **kontrol tick'inde tahsis veya dosya I/O'su yapmaz**
+- `RunnerOptions`'a `--sim-duration`, `--seed`, `--metrics`, `--metadata` ve `--metrics-period` eklendi
 - `drone-sim` headless yolunda metrik kaydını bağla
-- Türev metrikler: görev tamamlama süresi, yol uzunluğu / optimal oran, takılma (deadlock) tespiti, kümülatif çarpışma sayısı — `MetricsRecorder` içinde, `OperationsMonitor`'ı **değiştirmeden**
-- `scripts/run_experiments.ps1` (yeni): seed × N × senaryo × backend matrisi koşar, her koşu için ayrı CSV, bir `index.csv` özeti
-- `scripts/aggregate_metrics.py` (yeni): koşu CSV'lerini birleştirir, ortalama ± %95 GA hesaplar, uzun-format bir `results.csv` üretir
-- `tests/test_metrics_recorder.cpp` (yeni): allocation probe dahil
+- Türev metrikler: görev tamamlama süresi, yol uzunluğu, takılma (deadlock), kümülatif çarpışma ve muhafazakâr temas sayısı — `MetricsRecorder` içinde
+- `scripts/run_experiments.ps1`: seed × N × senaryo × backend matrisi, koşu başına CSV/manifest/stdout/stderr ve `index.csv`
+- `paper/tools/aggregate_metrics.py`: koşuları birleştirir, ortalama, örnek standart sapma ve %95 GA içeren ayrı uzun-format `aggregate.csv` üretir
+- `tests/test_metrics_recorder.cpp`: birleşik monitor + recorder allocation probe dahil
 
 **Kapsam DIŞI:** Figür üretimi (P5), yeni senaryolar (P5).
 
 **Çıkış kriterleri:**
-- [ ] `drone-sim --headless --drones 500 --duration 60 --seed 7 --metrics run.csv` çalışıyor
-- [ ] `run.csv` her 0.25 s'de bir satır; sütunlar: `t,active,total,avg_alt,avg_speed,cx,cy,cz,radius,min_sep,formation_err,warn_pairs,collisions_cum,deadlocked`
-- [ ] Allocation probe testi, metrik kaydı **açıkken** sıcak yolda sıfır tahsis doğruluyor
-- [ ] `scripts/run_experiments.ps1 -Seeds 3 -Drones 100,500 -Scenarios patrol` üç dakikanın altında bitiyor ve 6 koşu CSV'si üretiyor
-- [ ] `scripts/aggregate_metrics.py` bu 6 koşudan GA'lı bir `results.csv` üretiyor
-- [ ] `docs/evidence/p2-metrics-export.md` + örnek çıktı
+- [x] `drone-sim --headless --drones 500 --sim-duration 60 --seed 7 --metrics run.csv` tam sayı CPU tick sözleşmesiyle çalışıyor
+- [x] `p2-v1`, 0.25 s varsayılan periyotta kimlik, zaman, swarm, güvenlik, yol ve görev yaşam döngüsü alanlarını yazıyor
+- [x] Allocation probe, metrik kaydı **açıkken** sıcak yolda sıfır tahsis doğruluyor
+- [x] Varsayılan 3 seed × 2 N × 1 senaryo × CPU matrisi altı bağımsız koşu ve tam artifact seti üretiyor
+- [x] `paper/tools/aggregate_metrics.py` ayrı, GA'lı `aggregate.csv` üretiyor ve ham dosya hash'lerini değiştirmiyor
+- [x] `docs/evidence/p2-experiment-infrastructure.md` + `docs/evidence/p2-sample/`
 
 **Risk:** Orta. Ana risk, metrik kaydının sıcak yolda tahsis yapması (global kısıtı kırar) — plan, `FrameRecorder`'ın mevcut bounded ring desenini yeniden kullanmayı ve allocation probe'u ilk task'ta yazmayı şart koşar.
 

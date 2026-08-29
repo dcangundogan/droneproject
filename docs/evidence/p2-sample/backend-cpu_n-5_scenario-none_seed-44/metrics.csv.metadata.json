@@ -1,0 +1,34 @@
+{
+  "build_type": "Release",
+  "cmake_version": "3.29.2",
+  "command_line": "C:\\Users\\gundo\\CLionProjects\\droneproject\\.worktrees\\p2-experiment-infrastructure\\out\\build\\windows-msvc\\Release\\drone-sim.exe --backend cpu --headless --drones 5 --sim-duration 10 --metrics C:\\Users\\gundo\\CLionProjects\\droneproject\\.worktrees\\p2-experiment-infrastructure\\docs\\evidence\\p2-sample\\backend-cpu_n-5_scenario-none_seed-44\\metrics.csv --metadata C:\\Users\\gundo\\CLionProjects\\droneproject\\.worktrees\\p2-experiment-infrastructure\\docs\\evidence\\p2-sample\\backend-cpu_n-5_scenario-none_seed-44\\metrics.csv.metadata.json --metrics-period 0.25 --seed 44 --scenario none --no-websocket",
+  "compiler": "MSVC 19.44.35219.0",
+  "configuration": {
+    "backend": "cpu",
+    "drone_count": 5,
+    "metrics_period": 0.25,
+    "neighbor_search": "grid",
+    "scenario": "none",
+    "scenario_loop": true,
+    "seed": "44",
+    "sim_duration": 10
+  },
+  "cpu_model": "AMD64 Family 25 Model 116 Stepping 1, AuthenticAMD",
+  "cuda_driver": "unavailable",
+  "cuda_toolkit": "unavailable",
+  "dropped_count": 0,
+  "final_simulated_time": 10,
+  "git_commit": "25cc9520f578a6392fa2f4da90b19eefaf6d457d",
+  "git_status": " M CMakePresets.json\n M README.md\n M docs\/cpp-port-notes.md\n M docs\/superpowers\/plans\/2026-08-21-mdpi-drones-2026-roadmap.md\n M docs\/superpowers\/plans\/2026-08-26-phase2-experiment-infrastructure.md\n M tests\/test_run_metadata.cpp\n?? docs\/evidence\/p2-experiment-infrastructure.md\n?? docs\/evidence\/p2-sample\/aggregate.csv\n?? docs\/evidence\/p2-sample\/backend-cpu_n-3_scenario-none_seed-42\/metrics.csv\n?? docs\/evidence\/p2-sample\/backend-cpu_n-3_scenario-none_seed-42\/metrics.csv.metadata.json\n?? docs\/evidence\/p2-sample\/backend-cpu_n-3_scenario-none_seed-42\/stderr.log\n?? docs\/evidence\/p2-sample\/backend-cpu_n-3_scenario-none_seed-42\/stdout.log\n?? docs\/evidence\/p2-sample\/backend-cpu_n-3_scenario-none_seed-43\/metrics.csv\n?? docs\/evidence\/p2-sample\/backend-cpu_n-3_scenario-none_seed-43\/metrics.csv.metadata.json\n?? docs\/evidence\/p2-sample\/backend-cpu_n-3_scenario-none_seed-43\/stderr.log\n?? docs\/evidence\/p2-sample\/backend-cpu_n-3_scenario-none_seed-43\/stdout.log\n?? docs\/evidence\/p2-sample\/backend-cpu_n-3_scenario-none_seed-44\/metrics.csv\n?? docs\/evidence\/p2-sample\/backend-cpu_n-3_scenario-none_seed-44\/metrics.csv.metadata.json\n?? docs\/evidence\/p2-sample\/backend-cpu_n-3_scenario-none_seed-44\/stderr.log\n?? docs\/evidence\/p2-sample\/backend-cpu_n-3_scenario-none_seed-44\/stdout.log\n?? docs\/evidence\/p2-sample\/backend-cpu_n-5_scenario-none_seed-42\/metrics.csv\n?? docs\/evidence\/p2-sample\/backend-cpu_n-5_scenario-none_seed-42\/metrics.csv.metadata.json\n?? docs\/evidence\/p2-sample\/backend-cpu_n-5_scenario-none_seed-42\/stderr.log\n?? docs\/evidence\/p2-sample\/backend-cpu_n-5_scenario-none_seed-42\/stdout.log\n?? docs\/evidence\/p2-sample\/backend-cpu_n-5_scenario-none_seed-43\/metrics.csv\n?? docs\/evidence\/p2-sample\/backend-cpu_n-5_scenario-none_seed-43\/metrics.csv.metadata.json\n?? docs\/evidence\/p2-sample\/backend-cpu_n-5_scenario-none_seed-43\/stderr.log\n?? docs\/evidence\/p2-sample\/backend-cpu_n-5_scenario-none_seed-43\/stdout.log\n?? docs\/evidence\/p2-sample\/backend-cpu_n-5_scenario-none_seed-44\/metrics.csv\n?? docs\/evidence\/p2-sample\/backend-cpu_n-5_scenario-none_seed-44\/metrics.csv.metadata.json\n?? docs\/evidence\/p2-sample\/backend-cpu_n-5_scenario-none_seed-44\/stderr.log\n?? docs\/evidence\/p2-sample\/backend-cpu_n-5_scenario-none_seed-44\/stdout.log\n?? docs\/evidence\/p2-sample\/index.csv\n?? scripts\/p2_acceptance.ps1",
+  "gpu_model": "unavailable",
+  "logical_core_count": 16,
+  "os": "Windows 6.2.9200",
+  "preset": "windows-msvc",
+  "raw_csv_path": "C:\/Users\/gundo\/CLionProjects\/droneproject\/.worktrees\/p2-experiment-infrastructure\/docs\/evidence\/p2-sample\/backend-cpu_n-5_scenario-none_seed-44\/metrics.csv",
+  "raw_csv_schema": "p2-v1",
+  "row_count": 41,
+  "run_status": "success",
+  "schema": "p2-metadata-v1",
+  "utc_start": "2026-08-26T19:18:09Z"
+}
+

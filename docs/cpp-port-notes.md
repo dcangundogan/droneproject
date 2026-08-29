@@ -623,3 +623,25 @@ frame p99 versus the R10 baseline of 0.8966 ms, a 13.48% increase inside the
 15% limit. The developer and CUDA matrices passed 171/171 and 176/176 tests.
 Exact artifacts and commands are in `docs/evidence/r11-acceptance.md` and
 `scripts/r11_acceptance.ps1`.
+
+## Paper phase P2 checkpoint
+
+P2 turns `drone-sim` into a deterministic experiment producer without changing
+the seed-42 CPU trajectory contract. Runs terminate by integer simulated ticks
+(0.02 s CPU, 0.004 s pre-parity CUDA), not wall time. Seeded initialization is
+repeatable, with seed 42 retaining the legacy layout exactly.
+
+`MetricsRecorder` samples the existing telemetry and state into a fixed-capacity
+queue; its producer performs no allocation or file I/O after warm-up. The
+background writer emits `p2-v1`, drains before the `p2-metadata-v1` manifest is
+finalized, and converts a drop or writer error into a failed run. Derived fields
+include path length, unique crash/contact transitions, completion time, and the
+five-second deadlock latch.
+
+The PowerShell matrix runner isolates every cell in its own process and retains
+raw CSV, manifest, stdout, and stderr. The standard-library Python aggregator
+writes a separate long-form result with count, sample standard deviation, and
+95% confidence interval; it never mutates raw inputs. Acceptance on 2026-08-26
+passed the 194-test dev and MSVC matrices and the 199-test CUDA matrix. The
+retained six-cell CPU smoke has 41 rows per 10-second run, exact final times,
+and zero drops. See `docs/evidence/p2-experiment-infrastructure.md`.
