@@ -13,7 +13,8 @@
       "binaryDir": "${sourceDir}/out/build/${presetName}",
       "cacheVariables": {
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
-        "DRONE_BUILD_TESTS": "ON"
+        "DRONE_BUILD_TESTS": "ON",
+        "DRONE_BUILD_PRESET": "${presetName}"
       }
     },
     {

@@ -1,0 +1,40 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it using these metadata."
+title: "Paralleldrone Native: a native CPU/CUDA infrastructure for large-scale UAV multi-agent simulation and visualization"
+abstract: >-
+  Paralleldrone Native is a native C++20 infrastructure for large-scale
+  uncrewed-aerial-vehicle multi-agent simulation and visualization. A
+  fixed-step CPU simulation runs a reduced-order translational vehicle model
+  with motor lag, quadratic drag, and a thrust-tilt approximation, driven by an
+  artificial-potential-field controller with obstacle signed-distance
+  avoidance, formations, and waypoint missions. It is numerically verified
+  against a pinned Python reference using explicit component and trajectory
+  tolerances; benchmark workload initialization additionally reproduces the
+  NumPy PCG64 stream byte for byte. A separate CUDA execution path performs
+  neighbor search, control, and integration on the device and packs visible
+  level-of-detail instances and indirect draw commands directly into OpenGL
+  buffers, so live rendering of ten thousand agents proceeds without
+  device-to-host state readback on the measured hardware. An operational
+  ground control station adds targeting, groups, a gated command lifecycle,
+  waypoint missions, a tactical map, and telemetry aggregation that stays
+  inside a one-millisecond budget at two thousand agents. The CPU and CUDA
+  paths are currently separate: state-changing ground-control commands,
+  obstacle avoidance, formations, missions, and collision detection are
+  available on the CPU path only. Phase-gated acceptance scripts and retained
+  evidence files accompany each capability.
+type: software
+authors:
+  - family-names: "Gündoğan"
+    given-names: "Duygu Can"
+    email: "gundogandcan@gmail.com"
+repository-code: "https://github.com/dcangundogan/droneproject"
+license: Apache-2.0
+keywords:
+  - UAV swarm simulation
+  - multi-agent systems
+  - GPU acceleration
+  - CUDA
+  - OpenGL interoperability
+  - artificial potential field
+  - ground control station
+  - reproducibility

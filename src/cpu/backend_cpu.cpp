@@ -88,7 +88,7 @@ void CpuSwarmBackend::reset(std::size_t count) {
     new_velocity_x_.assign(count, 0.0F);
     new_velocity_y_.assign(count, 0.0F);
     new_velocity_z_.assign(count, 0.0F);
-    initialize_benchmark_workload(state_);
+    initialize_benchmark_workload(state_, config_.benchmark_seed);
 
     cell_size_ = std::max(
         config_.avoidance_radius, config_.collision_radius * 2.0F

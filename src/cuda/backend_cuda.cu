@@ -77,7 +77,7 @@ public:
         host_state_ = SwarmState{};
         host_state_.resize(count);
         host_aos_.assign(count * 3U, 0.0F);
-        initialize_benchmark_workload(host_state_);
+        initialize_benchmark_workload(host_state_, config_.benchmark_seed);
         const std::size_t bytes = host_aos_.size() * sizeof(float);
         if (bytes != 0U) {
             check_cuda(cudaMallocHost(

@@ -69,10 +69,34 @@ private:
     };
 };
 
-}  // namespace detail
+class SplitMix64 {
+public:
+    explicit SplitMix64(std::uint64_t seed) : state_(seed) {}
 
-inline void initialize_benchmark_workload(SwarmState& state) {
-    detail::NumpyPcg64Seed42 generator;
+    std::uint64_t next() {
+        std::uint64_t value = (state_ += 0x9e3779b97f4a7c15ULL);
+        value = (value ^ (value >> 30U)) * 0xbf58476d1ce4e5b9ULL;
+        value = (value ^ (value >> 27U)) * 0x94d049bb133111ebULL;
+        return value ^ (value >> 31U);
+    }
+
+    float uniform(float lower, float upper) {
+        constexpr double inverse_53 = 1.0 / 9007199254740992.0;
+        const double unit = static_cast<double>(next() >> 11U) * inverse_53;
+        return static_cast<float>(
+            static_cast<double>(lower) +
+            static_cast<double>(upper - lower) * unit
+        );
+    }
+
+private:
+    std::uint64_t state_;
+};
+
+template <typename Generator>
+inline void initialize_benchmark_workload_with(
+    SwarmState& state, Generator& generator
+) {
     for (std::size_t i = 0; i < state.size(); ++i) {
         state.x[i] = generator.uniform(-50.0F, 50.0F);
         state.y[i] = generator.uniform(-50.0F, 50.0F);
@@ -86,6 +110,20 @@ inline void initialize_benchmark_workload(SwarmState& state) {
         state.health[i] = 100.0F;
         state.armed[i] = 1U;
     }
+}
+
+}  // namespace detail
+
+inline void initialize_benchmark_workload(
+    SwarmState& state, std::uint64_t seed = 42U
+) {
+    if (seed == 42U) {
+        detail::NumpyPcg64Seed42 generator;
+        detail::initialize_benchmark_workload_with(state, generator);
+        return;
+    }
+    detail::SplitMix64 generator(seed);
+    detail::initialize_benchmark_workload_with(state, generator);
 }
 
 }  // namespace drone

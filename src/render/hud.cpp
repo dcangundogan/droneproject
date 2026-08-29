@@ -329,11 +329,15 @@ std::optional<glm::vec3> draw_drone_panels(
                     telemetry->z, scalar_speed);
         ImGui::Text("Velocity  %.3f  %.3f  %.3f",
                     telemetry->vx, telemetry->vy, telemetry->vz);
-        ImGui::Text("Heading %.3f rad", telemetry->yaw);
+        // Yaw and health are declared in SwarmState but no simulation, backend,
+        // or control path ever assigns them, so they are reported as
+        // unavailable rather than as measurements. See docs/paper-claims.md
+        // rows C13 and C14.
+        ImGui::TextDisabled("Heading unavailable (yaw is not modelled)");
         gcs_panel.draw_memberships(live, *selected);
         if (telemetry->battery_health_available) {
-            ImGui::Text("Battery %.1f%%   Health %.1f%%",
-                        telemetry->battery, telemetry->health);
+            ImGui::Text("Battery %.1f%%", telemetry->battery);
+            ImGui::TextDisabled("Health unavailable (not modelled)");
         } else {
             ImGui::TextDisabled("Battery unavailable   Health unavailable (replay)");
         }

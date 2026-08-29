@@ -33,6 +33,8 @@ The Python implementation is the behavioral oracle. The audited components are:
    the unmodified source `tests/simulation` suite produced `4 failed, 14 passed`;
    all four failures are consequences of this mismatch. The intended constant
    must be confirmed before Phase 3.
+   **Closed on 2026-08-21 (P0): semantically separated without changing the
+   legacy value.** See `docs/collision-model.md`.
 3. `LightweightPhysicsEngine.compute_blade_element_thrust` has previously been
    reported as incorrectly indented in `benchmark/NOTES.md`. Preserve source
    behavior until an explicit decision is made.
@@ -90,11 +92,24 @@ The crash-cascade trace matched discrete crashed state exactly. The complete
 13-test suite passed with MinGW/GCC and MSVC 19.44.35219.0. The step-loop
 allocation test remains green with the new obstacle/crash/transition work.
 
-The `collision_radius = 0.3 m` conflict remains intentionally unresolved. The
-native implementation preserves the configured Python behavior, and its induced
-cascade trace uses 0.1 m separation. The source tests that place drones 0.5 m
-apart while describing a 1.0 m crash sphere cannot be ported literally until the
-intended constant is confirmed.
+The `collision_radius = 0.3 m` conflict was left open at Phase 2. The native
+implementation preserves the configured Python behavior, and its induced cascade
+trace uses 0.1 m separation. The source tests that place drones 0.5 m apart while
+describing a 1.0 m crash sphere were not ported literally.
+
+**Closed on 2026-08-21 during P0 publication hygiene, semantically separated
+without changing the legacy value.** `collision_radius` keeps its runtime value
+of 0.3 m, so every committed fixture and every R0-R11 crash statistic stays
+valid. `docs/collision-model.md` now distinguishes three concepts: the
+less-sensitive 0.3 m legacy crash trigger compared centre-to-centre in
+`src/sim/crash.cpp`; the conservative configuration-derived contact threshold
+`2 * (arm_length + prop_diameter / 2) = 0.654 m`, which is an analysis quantity
+and does not affect simulation state; and the 2.0 m operational separation
+warning in `OperationsMonitor`. Two `[collision-model]` cases in
+`tests/test_crash.cpp` pin both distances. No physical justification is
+attributed to the retired 1.0 m value, because no source evidence for it exists.
+From P2 onward the metrics export reports `legacy_crash_events` and
+`conservative_contact_events` as separate counters.
 
 ## Phase 4 checkpoint
 
@@ -179,11 +194,14 @@ and MSVC 19.44 produced:
 | 10,000 | GPU | grid | 0.2579 | 0.3379 |
 | 10,000 | GPU | all-pairs | 1.2216 | 1.4981 |
 
-The 10,000-drone grid result is below the 5 ms target. The measured native
-dispatch crossover is N=1250: CPU grid is slightly faster at N=1000, while GPU
-grid is faster at N=1250. `gpu_crossover_n` was updated from the inherited
-Python value of 500 to 1250 for this hardware. The benchmark accepts
-`--all-pairs` to force and report only the O(N²) reference path.
+The 10,000-drone grid result is below the historical 5 ms target for this
+simplified backend workload. The resulting legacy dispatch threshold is N=1250:
+CPU grid was slightly faster at N=1000, while GPU grid was faster at N=1250.
+`gpu_crossover_n` was updated from the inherited Python value of 500 to 1250
+for this hardware. This is not an end-to-end simulation crossover: automatic
+selection changes execution semantics while the CPU `Simulation` and CUDA
+backend paths remain separate. The benchmark accepted `--all-pairs` to force
+and report only the O(N²) reference path.
 
 The CPU-only suite passes 19 tests and the CUDA-enabled suite passes 23 tests.
 Grid/all-pairs parity is checked at N=100 and N=1000 with exact discrete
@@ -623,3 +641,29 @@ frame p99 versus the R10 baseline of 0.8966 ms, a 13.48% increase inside the
 15% limit. The developer and CUDA matrices passed 171/171 and 176/176 tests.
 Exact artifacts and commands are in `docs/evidence/r11-acceptance.md` and
 `scripts/r11_acceptance.ps1`.
+
+## Publication P1 measurement-integrity checkpoint
+
+P1 replaces the single historical benchmark interface with two explicit modes.
+`backend` measures the comparable simplified CPU/CUDA `ISwarmBackend` workload:
+one neighbor build, `compute_control(0.02)`, and `integrate(0.02)`. It advances
+0.02 simulated seconds and is not `Simulation::step()`. `end-to-end` measures
+the authoritative CPU application path by calling `Simulation::step()`, which
+runs one 0.02 s control tick and five 0.004 s `PhysicsEngine` substeps. CUDA
+end-to-end remains `not_available` until publication phase P3 establishes
+semantic parity; the benchmark never substitutes the simplified CUDA workload.
+
+The benchmark now builds without CUDA, validates its full CLI, reconstructs the
+complete workload for each in-process repeat, records each repeat and an
+aggregate in CSV schema `p1-v1`, and writes hardware/toolchain/repository
+metadata in `p1-metadata-v1`. RTF is total simulated seconds divided by total
+measured wall seconds. Percentiles use R-7 linear interpolation and dispersion
+uses sample standard deviation. The plotting tool accepts both the new schema
+and the historical five-column format while labelling measurement modes
+separately.
+
+The N=1250 automatic-selection constant was not re-estimated. It remains a
+legacy simplified-backend dispatch threshold and changes execution semantics;
+it is not evidence of end-to-end CPU/CUDA parity. Exact P1 commands, smoke data,
+limitations, and the open R11 scheduling-jitter result are recorded in
+`docs/evidence/p1-measurement-integrity.md`.

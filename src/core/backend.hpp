@@ -11,6 +11,10 @@
 
 namespace drone {
 
+// Legacy dispatch threshold derived from the simplified backend workload, not
+// from end-to-end Simulation measurements. Crossing it changes execution
+// semantics because the current CPU Simulation and CUDA backend paths are not
+// semantically unified. Do not treat this value as an end-to-end crossover.
 inline constexpr std::size_t gpu_crossover_n = 1250;
 
 enum class BackendKind {

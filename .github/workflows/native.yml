@@ -3,6 +3,13 @@ name: native-cpp
 on:
   push:
   pull_request:
+  workflow_dispatch:
+    inputs:
+      cuda_runtime:
+        description: Run CUDA tests and benchmark smoke on a labelled real-GPU runner
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   build-and-test:
@@ -26,6 +33,44 @@ jobs:
         run: cmake --build --preset ${{ matrix.preset }}
       - name: Test
         run: ctest --preset ${{ matrix.preset }}
+
+  cuda-compile-only:
+    name: CUDA compile-only (no GPU runtime claim)
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure MSVC environment
+        uses: ilammy/msvc-dev-cmd@v1
+      - name: Install CUDA 12.9 toolkit
+        uses: Jimver/cuda-toolkit@v0.2.36
+        with:
+          cuda: '12.9.1'
+          method: network
+          sub-packages: '["nvcc", "cudart", "cccl", "visual_studio_integration"]'
+      - name: Configure CUDA build
+        run: cmake --preset windows-cuda
+      - name: Compile CUDA targets without executing them
+        run: cmake --build --preset windows-cuda --target swarm-benchmark swarm_tests
+
+  cuda-runtime-real-gpu:
+    name: CUDA runtime (opt-in real GPU)
+    if: github.event_name == 'workflow_dispatch' && inputs.cuda_runtime
+    runs-on: [self-hosted, Windows, X64, cuda-12.9, gpu]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure MSVC environment
+        uses: ilammy/msvc-dev-cmd@v1
+      - name: Configure
+        run: cmake --preset windows-cuda
+      - name: Build
+        run: cmake --build --preset windows-cuda
+      - name: Test on real GPU
+        run: ctest --preset windows-cuda
+      - name: CUDA backend benchmark smoke
+        run: >-
+          .\out\build\windows-cuda\Release\swarm-benchmark.exe
+          --mode backend --backend gpu --search grid --drones 100
+          --samples 5 --warmup 2 --repeats 1 --seed 42
 
   sanitizers:
     runs-on: ubuntu-latest

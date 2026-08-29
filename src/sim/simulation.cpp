@@ -9,7 +9,6 @@ namespace {
 SimulationConfig make_config(std::size_t count) {
     SimulationConfig config;
     config.num_drones = count;
-    config.enable_sensors = false;
     return config;
 }
 
