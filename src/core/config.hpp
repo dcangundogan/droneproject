@@ -7,8 +7,8 @@ namespace drone {
 
 struct SimulationConfig {
     std::size_t num_drones = 25;
-    // Seed for the simplified ISwarmBackend benchmark workload. Seed 42
-    // retains the pinned NumPy PCG64 initialization stream.
+    // Seed for the simplified ISwarmBackend benchmark workload. Seed 42 retains
+    // the pinned NumPy PCG64 initialization used by existing benchmark evidence.
     std::uint64_t benchmark_seed = 42U;
     float physics_dt = 0.004F;
     float gravity = 9.81F;

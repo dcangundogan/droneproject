@@ -122,13 +122,16 @@ endfunction()
 
 add_library(
     swarm_core
+    src/app/experiment.cpp
     src/app/options.cpp
+    src/app/run_metadata.cpp
     src/app/scenario.cpp
     src/control/command_center.cpp
     src/control/command_recording.cpp
     src/control/completion_gate.cpp
     src/control/group_registry.cpp
     src/control/mission_plan.cpp
+    src/control/metrics_recorder.cpp
     src/control/operations_monitor.cpp
     src/cpu/backend_cpu.cpp
     src/core/backend.cpp
@@ -152,6 +155,17 @@ target_include_directories(
     PRIVATE "${picojson_SOURCE_DIR}"
 )
 target_link_libraries(swarm_core PUBLIC ixwebsocket::ixwebsocket)
+target_compile_definitions(
+    swarm_core PRIVATE
+        DRONE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+        DRONE_COMPILER_ID="${CMAKE_CXX_COMPILER_ID}"
+        DRONE_COMPILER_VERSION="${CMAKE_CXX_COMPILER_VERSION}"
+        DRONE_CMAKE_VERSION="${CMAKE_VERSION}"
+        DRONE_BUILD_PRESET="${DRONE_BUILD_PRESET}"
+        DRONE_BUILD_TYPE="$<CONFIG>"
+        DRONE_SYSTEM_NAME="${CMAKE_SYSTEM_NAME}"
+        DRONE_SYSTEM_VERSION="${CMAKE_SYSTEM_VERSION}"
+)
 drone_enable_warnings(swarm_core)
 drone_enable_sanitizers(swarm_core)
 find_package(OpenMP QUIET)
@@ -287,6 +301,8 @@ drone_enable_sanitizers(drone-sim)
 
 if(DRONE_BUILD_TESTS)
     include(CTest)
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    find_program(DRONE_POWERSHELL_EXECUTABLE NAMES pwsh powershell)
     CPMAddPackage(
         NAME Catch2
         GITHUB_REPOSITORY catchorg/Catch2
@@ -339,6 +355,10 @@ if(DRONE_BUILD_TESTS)
         tests/test_mission_plan.cpp
         tests/test_tactical_map.cpp
         tests/test_operations_monitor.cpp
+        tests/test_experiment.cpp
+        tests/test_seeded_initialization.cpp
+        tests/test_metrics_recorder.cpp
+        tests/test_run_metadata.cpp
     )
     if(DRONE_ENABLE_CUDA)
         target_sources(swarm_tests PRIVATE tests/test_cuda_kernels.cpp)
@@ -377,10 +397,47 @@ if(DRONE_BUILD_TESTS)
             --backend cpu
             --headless
             --drones 3
-            --duration 0.01
+            --duration 0.02
             --no-websocket
     )
     set_tests_properties(phase7_native_runner PROPERTIES LABELS "phase7;acceptance")
+
+    add_test(
+        NAME p2_deterministic_runner
+        COMMAND "${CMAKE_COMMAND}"
+            -DDRONE_SIM=$<TARGET_FILE:drone-sim>
+            -DTEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_p2_runner.cmake"
+    )
+    set_tests_properties(
+        p2_deterministic_runner PROPERTIES LABELS "p2;experiment;integration"
+    )
+
+    if(Python3_Interpreter_FOUND)
+        add_test(
+            NAME p2_aggregate_metrics
+            COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/paper/tools/test_aggregate_metrics.py"
+        )
+        set_tests_properties(
+            p2_aggregate_metrics PROPERTIES LABELS "p2;experiment;tools"
+        )
+    endif()
+
+    if(DRONE_POWERSHELL_EXECUTABLE)
+        add_test(
+            NAME p2_batch_runner
+            COMMAND "${CMAKE_COMMAND}"
+                -DPOWERSHELL=${DRONE_POWERSHELL_EXECUTABLE}
+                -DDRONE_SIM=$<TARGET_FILE:drone-sim>
+                -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+                -DTEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_p2_batch.cmake"
+        )
+        set_tests_properties(
+            p2_batch_runner PROPERTIES LABELS "p2;experiment;tools;integration"
+        )
+    endif()
 
     add_test(
         NAME p1_benchmark_cpu_backend_smoke

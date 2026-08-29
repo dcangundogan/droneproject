@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
+#include <vector>
 
 namespace drone {
 namespace {
@@ -12,10 +14,32 @@ SimulationConfig make_config(std::size_t count) {
     return config;
 }
 
+class SplitMix64 {
+public:
+    explicit SplitMix64(std::uint64_t seed) : state_(seed) {}
+
+    std::uint64_t next() noexcept {
+        std::uint64_t value = (state_ += 0x9e3779b97f4a7c15ULL);
+        value = (value ^ (value >> 30U)) * 0xbf58476d1ce4e5b9ULL;
+        value = (value ^ (value >> 27U)) * 0x94d049bb133111ebULL;
+        return value ^ (value >> 31U);
+    }
+
+    float uniform(float low, float high) noexcept {
+        constexpr double inverse = 1.0 / 9007199254740992.0;
+        const double unit = static_cast<double>(next() >> 11U) * inverse;
+        return low + static_cast<float>(unit) * (high - low);
+    }
+
+private:
+    std::uint64_t state_;
+};
+
 }  // namespace
 
-Simulation::Simulation(std::size_t count, NeighborSearch neighbor_search)
-    : config_(make_config(count)), physics_(config_),
+Simulation::Simulation(
+    std::size_t count, NeighborSearch neighbor_search, std::uint64_t seed)
+    : config_(make_config(count)), seed_(seed), physics_(config_),
       controller_(config_, neighbor_search), neighbor_search_(neighbor_search),
       crash_grid_(
           count,
@@ -43,6 +67,8 @@ Simulation::Simulation(std::size_t count, NeighborSearch neighbor_search)
 void Simulation::reset() {
     physics_.reset(config_.num_drones);
     auto& state = physics_.state();
+    std::vector<float> spawn_x(config_.num_drones);
+    std::vector<float> spawn_y(config_.num_drones);
     const auto columns = static_cast<std::size_t>(
         std::ceil(std::sqrt(static_cast<float>(config_.num_drones)))
     );
@@ -60,17 +86,46 @@ void Simulation::reset() {
             bool duplicate = false;
             for (std::size_t prior = 0; prior < placed; ++prior) {
                 duplicate = duplicate ||
-                    (state.x[prior] == x && state.y[prior] == y);
+                    (spawn_x[prior] == x && spawn_y[prior] == y);
             }
             if (duplicate || spawn_blocked(x, y)) {
                 continue;
             }
-            state.x[placed] = x;
-            state.y[placed] = y;
-            state.z[placed] = 0.1F;
+            spawn_x[placed] = x;
+            spawn_y[placed] = y;
             ++placed;
         }
         grid_columns += 2;
+    }
+
+    if (seed_ == 42U) {
+        state.x = StateBuffer<float>(spawn_x.begin(), spawn_x.end());
+        state.y = StateBuffer<float>(spawn_y.begin(), spawn_y.end());
+    } else {
+        std::vector<std::size_t> slots(config_.num_drones);
+        std::iota(slots.begin(), slots.end(), std::size_t{0});
+        SplitMix64 random(seed_);
+        for (std::size_t remaining = slots.size(); remaining > 1; --remaining) {
+            const std::size_t selected =
+                static_cast<std::size_t>(random.next() % remaining);
+            std::swap(slots[remaining - 1], slots[selected]);
+        }
+        for (std::size_t i = 0; i < config_.num_drones; ++i) {
+            const std::size_t slot = slots[i];
+            float x = spawn_x[slot];
+            float y = spawn_y[slot];
+            for (int attempt = 0; attempt < 64; ++attempt) {
+                const float candidate_x = spawn_x[slot] + random.uniform(-0.2F, 0.2F);
+                const float candidate_y = spawn_y[slot] + random.uniform(-0.2F, 0.2F);
+                if (!spawn_blocked(candidate_x, candidate_y)) {
+                    x = candidate_x;
+                    y = candidate_y;
+                    break;
+                }
+            }
+            state.x[i] = x;
+            state.y[i] = y;
+        }
     }
 
     formation_center_x_ = 0.0F;

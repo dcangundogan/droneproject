@@ -1,0 +1,36 @@
+{
+  "build_type": "Release",
+  "cmake_version": "3.29.2",
+  "command_line": "C:\\Users\\gundo\\CLionProjects\\droneproject\\.worktrees\\p2-experiment-infrastructure\\out\\build\\windows-msvc\\Release\\drone-sim.exe --backend cpu --headless --drones 5 --sim-duration 10 --metrics C:\\Users\\gundo\\CLionProjects\\droneproject\\.worktrees\\p2-experiment-infrastructure\\docs\\evidence\\p2-sample\\backend-cpu_n-5_scenario-none_seed-44\\metrics.csv --metadata C:\\Users\\gundo\\CLionProjects\\droneproject\\.worktrees\\p2-experiment-infrastructure\\docs\\evidence\\p2-sample\\backend-cpu_n-5_scenario-none_seed-44\\metrics.csv.metadata.json --metrics-period 0.25 --seed 44 --scenario none --no-websocket",
+  "compiler": "MSVC 19.44.35219.0",
+  "configuration": {
+    "backend": "cpu",
+    "drone_count": 5,
+    "metrics_period": 0.25,
+    "neighbor_search": "grid",
+    "scenario": "none",
+    "scenario_loop": true,
+    "seed": "44",
+    "sim_duration": 10
+  },
+  "cpu_model": "AMD64 Family 25 Model 116 Stepping 1, AuthenticAMD",
+  "cuda_driver": "unavailable",
+  "cuda_toolkit": "unavailable",
+  "dropped_count": 0,
+  "failure_reason": "",
+  "final_simulated_time": 10,
+  "git_commit": "545fd6c23361a864f308171c9d6d2b01143bb748",
+  "git_status": " M docs\/evidence\/p2-sample\/backend-cpu_n-3_scenario-none_seed-42\/metrics.csv.metadata.json\n M docs\/evidence\/p2-sample\/backend-cpu_n-3_scenario-none_seed-43\/metrics.csv.metadata.json\n M docs\/evidence\/p2-sample\/backend-cpu_n-3_scenario-none_seed-44\/metrics.csv.metadata.json\n M docs\/evidence\/p2-sample\/backend-cpu_n-5_scenario-none_seed-42\/metrics.csv.metadata.json\n M docs\/evidence\/p2-sample\/backend-cpu_n-5_scenario-none_seed-43\/metrics.csv.metadata.json\n M docs\/evidence\/p2-sample\/backend-cpu_n-5_scenario-none_seed-44\/stdout.log\n M paper\/tools\/aggregate_metrics.py\n M paper\/tools\/test_aggregate_metrics.py\n M scripts\/run_experiments.ps1\n M src\/app\/experiment.cpp\n M src\/control\/metrics_recorder.cpp\n M tests\/check_p2_batch.cmake\n M tests\/test_experiment.cpp\n M tests\/test_metrics_recorder.cpp",
+  "gpu_model": "unavailable",
+  "logical_core_count": 16,
+  "os": "Windows 6.2.9200",
+  "preset": "windows-msvc",
+  "raw_csv_path": "C:\/Users\/gundo\/CLionProjects\/droneproject\/.worktrees\/p2-experiment-infrastructure\/docs\/evidence\/p2-sample\/backend-cpu_n-5_scenario-none_seed-44\/metrics.csv",
+  "raw_csv_schema": "p2-v1",
+  "row_count": 41,
+  "run_id": "backend-cpu_n-5_scenario-none_seed-44",
+  "run_status": "success",
+  "schema": "p2-metadata-v1",
+  "utc_start": "2026-08-29T21:08:09Z"
+}
+

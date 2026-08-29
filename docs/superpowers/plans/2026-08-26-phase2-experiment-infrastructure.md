@@ -10,6 +10,9 @@
 
 **Spec:** `docs/superpowers/specs/2026-08-26-phase2-experiment-infrastructure-design.md`
 
+**Status:** Complete on 2026-08-26. Acceptance evidence is recorded in
+`docs/evidence/p2-experiment-infrastructure.md`.
+
 ## Global Constraints
 
 - Preserve seed `42` byte-for-byte as the legacy `Simulation` spawn layout and keep every existing CPU golden-trace tolerance unchanged.

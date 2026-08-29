@@ -667,3 +667,25 @@ legacy simplified-backend dispatch threshold and changes execution semantics;
 it is not evidence of end-to-end CPU/CUDA parity. Exact P1 commands, smoke data,
 limitations, and the open R11 scheduling-jitter result are recorded in
 `docs/evidence/p1-measurement-integrity.md`.
+
+## Paper phase P2 checkpoint
+
+P2 turns `drone-sim` into a deterministic experiment producer without changing
+the seed-42 CPU trajectory contract. Runs terminate by integer simulated ticks
+(0.02 s CPU, 0.004 s pre-parity CUDA), not wall time. Seeded initialization is
+repeatable, with seed 42 retaining the legacy layout exactly.
+
+`MetricsRecorder` samples the existing telemetry and state into a fixed-capacity
+queue; its producer performs no allocation or file I/O after warm-up. The
+background writer emits `p2-v1`, drains before the `p2-metadata-v1` manifest is
+finalized, and converts a drop or writer error into a failed run. Derived fields
+include path length, unique crash/contact transitions, completion time, and the
+five-second deadlock latch.
+
+The PowerShell matrix runner isolates every cell in its own process and retains
+raw CSV, manifest, stdout, and stderr. The standard-library Python aggregator
+writes a separate long-form result with count, sample standard deviation, and
+95% confidence interval; it never mutates raw inputs. Acceptance on 2026-08-30
+passed the 208-test dev and MSVC matrices and the 213-test CUDA matrix. The
+retained six-cell CPU smoke has 41 rows per 10-second run, exact final times,
+and zero drops. See `docs/evidence/p2-experiment-infrastructure.md`.

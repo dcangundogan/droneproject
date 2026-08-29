@@ -26,6 +26,14 @@ ScenarioRunner::ScenarioRunner(Simulation& simulation, std::string name, bool lo
     build();
 }
 
+float ScenarioRunner::completion_tolerance() const noexcept {
+    if (steps_.empty() || index_ >= steps_.size()) return 0.0F;
+    const Step& step = steps_[index_];
+    return step.gate == Gate::altitude
+        ? step.altitude_tolerance
+        : step.position_tolerance;
+}
+
 void ScenarioRunner::issue(const Step& step) {
     switch (step.action) {
     case Action::takeoff: simulation_.takeoff(step.z); break;
@@ -68,6 +76,8 @@ void ScenarioRunner::tick() {
         if (loop_) index_ = 0;
         else {
             finished_ = true;
+            completion_time_available_ = true;
+            completion_time_ = now;
             return;
         }
     }

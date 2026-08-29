@@ -144,6 +144,18 @@ Do not use one benchmark to conflate two different workloads:
 
 ## P2 — Experiment infrastructure (Day 3)
 
+**Status:** Complete (2026-08-26). The acceptance record is
+`docs/evidence/p2-experiment-infrastructure.md`; retained sample evidence is in
+`docs/evidence/p2-sample/`.
+
+P2 now produces deterministic, exact-simulated-time CPU experiments while
+preserving the seed-42 NumPy-PCG64 layout. `MetricsRecorder` writes `p2-v1`
+through a bounded background writer, `p2-metadata-v1` records run provenance,
+and the isolated PowerShell matrix runner plus the non-mutating Python
+aggregator retain raw artifacts and produce confidence intervals. The accepted
+six-cell CPU smoke recorded 41 rows per 10-second run, exact final times, and
+zero drops. P3 remains a separate, evidence-gated parity requirement.
+
 ### Tasks
 
 - Add `--seed` and wall-clock-independent `--sim-duration` options to `drone-sim`.
