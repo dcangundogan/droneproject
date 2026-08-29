@@ -18,6 +18,12 @@ public:
     [[nodiscard]] std::size_t step_count() const noexcept { return steps_.size(); }
     [[nodiscard]] bool looping() const noexcept { return loop_; }
     [[nodiscard]] float completion_tolerance() const noexcept;
+    [[nodiscard]] bool completion_time_available() const noexcept {
+        return completion_time_available_;
+    }
+    [[nodiscard]] double completion_time() const noexcept {
+        return completion_time_;
+    }
     [[nodiscard]] static bool valid_name(std::string_view name) noexcept;
     [[nodiscard]] static std::string_view names() noexcept;
 
@@ -50,7 +56,9 @@ private:
     std::size_t index_ = 0;
     Phase phase_ = Phase::idle;
     double phase_time_ = 0.0;
+    double completion_time_ = 0.0;
     bool finished_ = false;
+    bool completion_time_available_ = false;
 };
 
 }  // namespace drone

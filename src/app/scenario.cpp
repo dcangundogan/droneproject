@@ -76,6 +76,8 @@ void ScenarioRunner::tick() {
         if (loop_) index_ = 0;
         else {
             finished_ = true;
+            completion_time_available_ = true;
+            completion_time_ = now;
             return;
         }
     }

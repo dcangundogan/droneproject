@@ -70,12 +70,12 @@ foreach ($backend in $Backends) {
     foreach ($count in $DroneCounts) {
         foreach ($scenario in $Scenarios) {
             foreach ($seed in $Seeds) {
-                $runId = "backend-$(Convert-ToRunToken $backend)_n-$count" +
+                $cellId = "backend-$(Convert-ToRunToken $backend)_n-$count" +
                     "_scenario-$(Convert-ToRunToken $scenario)_seed-$seed"
-                if (-not $seen.Add($runId)) {
-                    throw "Duplicate matrix cell: $runId"
+                if (-not $seen.Add($cellId)) {
+                    throw "Duplicate matrix cell: $cellId"
                 }
-                $runDirectory = Join-Path $root $runId
+                $runDirectory = Join-Path $root $cellId
                 [void](New-Item -ItemType Directory -Force -Path $runDirectory)
                 $metricsPath = Join-Path $runDirectory "metrics.csv"
                 $manifestPath = Join-Path $runDirectory "metrics.csv.metadata.json"
@@ -99,14 +99,33 @@ foreach ($backend in $Backends) {
 
                 & $executablePath @arguments 1> $stdoutPath 2> $stderrPath
                 $exitCode = $LASTEXITCODE
+                $resolvedBackend = $backend
+                $resolvedRunId = $cellId
+                $manifestValid = $false
+                if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
+                    try {
+                        $manifest = Get-Content -Raw -LiteralPath $manifestPath |
+                            ConvertFrom-Json
+                        $manifestValid = $manifest.schema -eq "p2-metadata-v1" -and
+                            -not [string]::IsNullOrWhiteSpace($manifest.run_id) -and
+                            @("cpu", "cuda") -contains $manifest.configuration.backend
+                        if ($manifestValid) {
+                            $resolvedBackend = $manifest.configuration.backend
+                            $resolvedRunId = $manifest.run_id
+                        }
+                    } catch {
+                        $manifestValid = $false
+                    }
+                }
                 $succeeded = $exitCode -eq 0 -and
                     (Test-Path -LiteralPath $metricsPath -PathType Leaf) -and
-                    (Test-Path -LiteralPath $manifestPath -PathType Leaf)
+                    $manifestValid
                 $status = if ($succeeded) { "success" } else { "failed" }
                 if (-not $succeeded) { $anyFailure = $true }
                 $rows.Add([pscustomobject][ordered]@{
-                    run_id = $runId
-                    backend = $backend
+                    run_id = $resolvedRunId
+                    requested_backend = $backend
+                    backend = $resolvedBackend
                     drone_count = $count
                     scenario = $scenario
                     seed = $seed

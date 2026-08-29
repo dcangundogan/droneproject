@@ -35,15 +35,17 @@ drone::BackendKind select_backend(const drone::RunnerOptions& options) {
 
 std::string experiment_run_id(
     const drone::RunnerOptions& options, drone::BackendKind backend) {
-    return std::string(backend == drone::BackendKind::cuda ? "cuda" : "cpu") +
-        "_n" + std::to_string(options.drones) + "_scenario-" + options.scenario +
-        "_seed" + std::to_string(options.seed);
+    return std::string("backend-") +
+        (backend == drone::BackendKind::cuda ? "cuda" : "cpu") +
+        "_n-" + std::to_string(options.drones) + "_scenario-" + options.scenario +
+        "_seed-" + std::to_string(options.seed);
 }
 
 drone::ScenarioLifecycle lifecycle_of(const drone::ScenarioRunner& scenario) {
     return {
         scenario.step_index(), scenario.step_count(), scenario.finished(),
-        scenario.looping(), scenario.completion_tolerance()
+        scenario.looping(), scenario.completion_tolerance(),
+        scenario.completion_time_available(), scenario.completion_time()
     };
 }
 }  // namespace
@@ -94,8 +96,9 @@ int main(int argc, const char* const* argv) {
         std::optional<drone::RunMetadata> metadata;
         std::filesystem::path metadata_path;
         if (options.metrics) {
+            const std::string run_id = experiment_run_id(options, backend_kind);
             drone::MetricsRunIdentity identity{
-                experiment_run_id(options, backend_kind), options.seed,
+                run_id, options.seed,
                 backend_kind == drone::BackendKind::cuda ? "cuda" : "cpu",
                 options.neighbor_search == drone::NeighborSearch::spatial_grid
                     ? "grid" : "all-pairs",
@@ -103,6 +106,7 @@ int main(int argc, const char* const* argv) {
             };
             metadata = drone::collect_run_metadata(
                 options, backend_kind, argc, argv, *options.metrics);
+            metadata->run_id = run_id;
             metadata_path = options.metadata
                 ? *options.metadata : drone::default_metadata_path(*options.metrics);
             metrics = std::make_unique<drone::MetricsRecorder>(
@@ -124,6 +128,7 @@ int main(int argc, const char* const* argv) {
         double last_sample_time = -1.0;
         double next_sample_time = 0.0;
         std::uint64_t completed_ticks = 0;
+        std::string backend_failure;
         const std::deque<drone::CommandRecord> no_commands;
 
         if (scripted || backend_kind == drone::BackendKind::cpu_parallel) {
@@ -184,6 +189,10 @@ int main(int argc, const char* const* argv) {
             const auto record_sample = [&](double sample_time, double state_time) {
                 if (!metrics) return;
                 const auto& state = backend->read_state();
+                if (!backend->healthy()) {
+                    backend_failure = backend->error();
+                    return;
+                }
                 operations->update(state, state_time, 0, no_commands);
                 (void)metrics->sample(
                     operations->telemetry(), state, lifecycle, sample_time, state_time);
@@ -192,7 +201,7 @@ int main(int argc, const char* const* argv) {
             record_sample(0.0, 0.0);
             next_sample_time = options.metrics_period;
 
-            while (!stop_requested.load() &&
+            while (!stop_requested.load() && backend_failure.empty() &&
                    (tick_target == 0U || completed_ticks < tick_target)) {
                 backend->build_neighbors();
                 backend->compute_control(static_cast<float>(tick_seconds));
@@ -201,7 +210,9 @@ int main(int argc, const char* const* argv) {
                 sim_time = static_cast<double>(completed_ticks) * tick_seconds;
                 const auto now = std::chrono::steady_clock::now();
                 if (now >= next_publish) {
-                    publisher.broadcast_state(backend->read_state(), sim_time);
+                    const auto& state = backend->read_state();
+                    if (!backend->healthy()) backend_failure = backend->error();
+                    else publisher.broadcast_state(state, sim_time);
                     next_publish = now + std::chrono::milliseconds(34);
                 }
                 while (metrics && next_sample_time <= sim_time + 1.0e-12) {
@@ -209,7 +220,8 @@ int main(int argc, const char* const* argv) {
                     next_sample_time += options.metrics_period;
                 }
             }
-            if (metrics && std::abs(last_sample_time - sim_time) > 1.0e-12) {
+            if (metrics && backend_failure.empty() &&
+                std::abs(last_sample_time - sim_time) > 1.0e-12) {
                 record_sample(sim_time, sim_time);
             }
         }
@@ -218,18 +230,35 @@ int main(int argc, const char* const* argv) {
         if (frame_recorder) frame_recorder->stop();
         if (metrics) metrics->stop();
 
+        const bool duration_reached = drone::experiment_duration_reached(
+            tick_target, completed_ticks);
+
         if (metadata) {
             metadata->final_simulated_time = sim_time;
             metadata->row_count = metrics->rows_written();
             metadata->dropped_count = metrics->dropped();
-            const bool success = metrics->dropped() == 0U && metrics->error().empty();
+            metadata->failure_reason = drone::experiment_failure_reason(
+                duration_reached, metrics->dropped(), metrics->error(),
+                backend_failure);
+            const bool success = metadata->failure_reason.empty();
             metadata->run_status = success ? "success" : "failed";
             drone::write_run_metadata(metadata_path, *metadata);
             if (!success) {
                 std::cerr << "drone-sim: experiment metrics failed: "
-                          << metrics->error() << " dropped=" << metrics->dropped() << '\n';
+                          << metadata->failure_reason << " " << metrics->error()
+                          << " " << backend_failure
+                          << " dropped=" << metrics->dropped() << '\n';
                 return 3;
             }
+        }
+        if (!duration_reached) {
+            std::cerr << "drone-sim: finite run interrupted before exact duration\n";
+            return 3;
+        }
+        if (!backend_failure.empty()) {
+            std::cerr << "drone-sim: backend readback failed: "
+                      << backend_failure << '\n';
+            return 3;
         }
         return 0;
     } catch (const std::exception& error) {

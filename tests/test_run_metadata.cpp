@@ -27,9 +27,11 @@ TEST_CASE("P2 metadata sidecar records reproducibility and outcome fields", "[p2
         options, drone::BackendKind::cpu_parallel,
         static_cast<int>(std::size(argv)), argv, *options.metrics);
     metadata.final_simulated_time = 10.0;
+    metadata.run_id = "backend-cpu_n-25_scenario-showcase_seed-7";
     metadata.row_count = 41U;
     metadata.dropped_count = 0U;
     metadata.run_status = "success";
+    metadata.failure_reason = "";
     drone::write_run_metadata(path, metadata);
 
     std::ifstream input(path, std::ios::binary);
@@ -39,6 +41,8 @@ TEST_CASE("P2 metadata sidecar records reproducibility and outcome fields", "[p2
     REQUIRE(picojson::parse(parsed, json).empty());
     const auto& root = parsed.get<picojson::object>();
     REQUIRE(root.at("schema").get<std::string>() == "p2-metadata-v1");
+    REQUIRE(root.at("run_id").get<std::string>() ==
+            "backend-cpu_n-25_scenario-showcase_seed-7");
     REQUIRE(root.at("command_line").get<std::string>().find("--metrics") != std::string::npos);
     REQUIRE_FALSE(root.at("utc_start").get<std::string>().empty());
     REQUIRE_FALSE(root.at("git_commit").get<std::string>().empty());
@@ -50,6 +54,7 @@ TEST_CASE("P2 metadata sidecar records reproducibility and outcome fields", "[p2
     REQUIRE(root.at("row_count").get<double>() == 41.0);
     REQUIRE(root.at("dropped_count").get<double>() == 0.0);
     REQUIRE(root.at("run_status").get<std::string>() == "success");
+    REQUIRE(root.at("failure_reason").get<std::string>().empty());
     const auto& config = root.at("configuration").get<picojson::object>();
     REQUIRE(config.at("backend").get<std::string>() == "cpu");
     REQUIRE(config.at("neighbor_search").get<std::string>() == "grid");

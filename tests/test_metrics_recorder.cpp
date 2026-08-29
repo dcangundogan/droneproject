@@ -10,6 +10,7 @@
 #include <fstream>
 #include <limits>
 #include <string>
+#include <thread>
 
 namespace {
 
@@ -84,6 +85,27 @@ TEST_CASE("P2 metrics derive path crash contact and completion transitions", "[p
     REQUIRE(recorder.sample(telemetry, state, completed, 4.0, 4.0));
     REQUIRE(recorder.last_row().cumulative_contacts == 2U);
     REQUIRE(recorder.last_row().completion_time == 1.0);
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("P2 completion time uses the exact lifecycle transition tick", "[p2][metrics_recorder]") {
+    const auto path = std::filesystem::path("p2_metrics_completion_tick.csv");
+    std::filesystem::remove(path);
+    drone::MetricsRecorder recorder(path, identity(), 1U);
+    drone::SwarmState state;
+    state.resize(1U);
+    state.armed[0] = 1U;
+    drone::TelemetrySnapshot telemetry;
+    telemetry.active_count = 1U;
+    telemetry.total_count = 1U;
+    drone::ScenarioLifecycle lifecycle;
+    lifecycle.finished = true;
+    lifecycle.completion_time_available = true;
+    lifecycle.completion_time = 7.52;
+
+    REQUIRE(recorder.sample(telemetry, state, lifecycle, 7.75, 7.76));
+    REQUIRE(recorder.last_row().completion_available);
+    REQUIRE(recorder.last_row().completion_time == 7.52);
     std::filesystem::remove(path);
 }
 
@@ -182,9 +204,11 @@ TEST_CASE("P2 monitor and metrics producer allocate nothing after warmup", "[p2]
     drone::OperationsMonitor monitor(state.size());
     drone::MetricsRecorder recorder(path, identity(), state.size(), 8U);
     const std::deque<drone::CommandRecord> commands;
+    REQUIRE(recorder.start());
     monitor.update(state, 0.0, 0, commands);
     REQUIRE(recorder.sample(
         monitor.telemetry(), state, active_lifecycle(), 0.0, 0.0));
+    while (recorder.rows_written() != 1U) std::this_thread::yield();
 
     drone::test::begin_allocation_probe();
     monitor.update(state, 0.25, 0, commands);
@@ -194,5 +218,6 @@ TEST_CASE("P2 monitor and metrics producer allocate nothing after warmup", "[p2]
 
     REQUIRE(accepted);
     REQUIRE(allocations == 0U);
+    recorder.stop();
     std::filesystem::remove(path);
 }

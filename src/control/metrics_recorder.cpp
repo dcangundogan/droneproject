@@ -192,7 +192,8 @@ void MetricsRecorder::derive(
 
     if (!lifecycle.looping && lifecycle.finished && !completion_available_) {
         completion_available_ = true;
-        completion_time_ = state_time;
+        completion_time_ = lifecycle.completion_time_available
+            ? lifecycle.completion_time : state_time;
     }
 
     const bool deadlock_conditions = !lifecycle.looping && !lifecycle.finished &&

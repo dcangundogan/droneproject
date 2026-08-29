@@ -55,8 +55,20 @@ class AggregateMetricsTests(unittest.TestCase):
             writer.writerow(terminal_row(run_id, seed, mean_path))
         manifest.write_text(json.dumps({
             "schema": "p2-metadata-v1",
+            "run_id": run_id,
             "run_status": "success",
             "raw_csv_schema": "p2-v1",
+            "raw_csv_path": str(metrics),
+            "row_count": 1,
+            "dropped_count": 0,
+            "final_simulated_time": 10,
+            "configuration": {
+                "backend": "cpu",
+                "drone_count": 3,
+                "scenario": "none",
+                "seed": str(seed),
+                "neighbor_search": "grid",
+            },
         }), encoding="utf-8")
         return metrics, manifest
 
@@ -138,6 +150,52 @@ class AggregateMetricsTests(unittest.TestCase):
                     "stdout_path": root / "out", "stderr_path": root / "err",
                 })
             with self.assertRaises(ValueError):
+                aggregate_metrics.aggregate(index, root / "aggregate.csv")
+
+    def test_rejects_output_alias_without_modifying_raw_artifacts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            metrics, manifest = self.write_success(root, "run-a", 42, 1.0)
+            index = root / "index.csv"
+            with index.open("w", newline="", encoding="utf-8") as stream:
+                writer = csv.DictWriter(stream, fieldnames=[
+                    "run_id", "backend", "drone_count", "scenario", "seed",
+                    "neighbor_search", "process_exit_code", "status", "metrics_path",
+                    "manifest_path", "stdout_path", "stderr_path",
+                ])
+                writer.writeheader()
+                writer.writerow({
+                    "run_id": "run-a", "backend": "cpu", "drone_count": 3,
+                    "scenario": "none", "seed": 42, "neighbor_search": "grid",
+                    "process_exit_code": 0, "status": "success",
+                    "metrics_path": metrics, "manifest_path": manifest,
+                    "stdout_path": root / "run-a.out", "stderr_path": root / "run-a.err",
+                })
+            before = hashlib.sha256(metrics.read_bytes()).hexdigest()
+            with self.assertRaisesRegex(ValueError, "output path aliases"):
+                aggregate_metrics.aggregate(index, metrics)
+            self.assertEqual(hashlib.sha256(metrics.read_bytes()).hexdigest(), before)
+
+    def test_rejects_identity_mismatch_across_index_manifest_and_raw(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            metrics, manifest = self.write_success(root, "raw-run", 42, 1.0)
+            index = root / "index.csv"
+            with index.open("w", newline="", encoding="utf-8") as stream:
+                writer = csv.DictWriter(stream, fieldnames=[
+                    "run_id", "backend", "drone_count", "scenario", "seed",
+                    "neighbor_search", "process_exit_code", "status", "metrics_path",
+                    "manifest_path", "stdout_path", "stderr_path",
+                ])
+                writer.writeheader()
+                writer.writerow({
+                    "run_id": "index-run", "backend": "cpu", "drone_count": 3,
+                    "scenario": "none", "seed": 42, "neighbor_search": "grid",
+                    "process_exit_code": 0, "status": "success",
+                    "metrics_path": metrics, "manifest_path": manifest,
+                    "stdout_path": root / "run.out", "stderr_path": root / "run.err",
+                })
+            with self.assertRaisesRegex(ValueError, "identity mismatch"):
                 aggregate_metrics.aggregate(index, root / "aggregate.csv")
 
 

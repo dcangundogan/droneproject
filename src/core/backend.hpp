@@ -72,6 +72,8 @@ public:
     [[nodiscard]] virtual const SwarmState& finish_state_readback() const noexcept {
         return read_state();
     }
+    [[nodiscard]] virtual bool healthy() const noexcept { return true; }
+    [[nodiscard]] virtual std::string_view error() const noexcept { return {}; }
     [[nodiscard]] virtual std::optional<DeviceSwarmView> device_state() const noexcept {
         return std::nullopt;
     }

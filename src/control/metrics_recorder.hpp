@@ -34,6 +34,8 @@ struct ScenarioLifecycle {
     bool finished = false;
     bool looping = false;
     float completion_tolerance = 0.0F;
+    bool completion_time_available = false;
+    double completion_time = 0.0;
 };
 
 struct MetricsRow {

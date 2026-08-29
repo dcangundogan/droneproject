@@ -51,7 +51,7 @@ std::string trim(std::string value) {
            (value.back() == '\r' || value.back() == '\n' || value.back() == ' ')) {
         value.pop_back();
     }
-    return value.empty() ? "unavailable" : value;
+    return value;
 }
 
 std::string run_command(const std::string& command) {
@@ -165,6 +165,7 @@ RunMetadata collect_run_metadata(
     result.git_status = run_command(
         "git -C " + source + " status --short --untracked-files=all" +
         std::string(discard_stderr));
+    if (result.git_status.empty()) result.git_status = "clean";
     result.os = std::string(DRONE_SYSTEM_NAME) + " " + DRONE_SYSTEM_VERSION;
     result.cpu_model = cpu_model();
     result.logical_core_count = std::max(1U, std::thread::hardware_concurrency());
@@ -200,6 +201,7 @@ void write_run_metadata(
 
     picojson::object root;
     root["schema"] = picojson::value("p2-metadata-v1");
+    root["run_id"] = picojson::value(metadata.run_id);
     root["command_line"] = picojson::value(metadata.command_line);
     root["configuration"] = picojson::value(configuration);
     root["utc_start"] = picojson::value(metadata.utc_start);
@@ -222,6 +224,7 @@ void write_run_metadata(
     root["row_count"] = picojson::value(static_cast<double>(metadata.row_count));
     root["dropped_count"] = picojson::value(static_cast<double>(metadata.dropped_count));
     root["run_status"] = picojson::value(metadata.run_status);
+    root["failure_reason"] = picojson::value(metadata.failure_reason);
 
     std::ofstream output(path, std::ios::out | std::ios::trunc | std::ios::binary);
     if (!output) throw std::runtime_error("could not open run metadata: " + path.string());

@@ -10,6 +10,7 @@
 namespace drone {
 
 struct RunMetadata {
+    std::string run_id;
     std::string command_line;
     std::string utc_start;
     std::string git_commit;
@@ -37,6 +38,7 @@ struct RunMetadata {
     std::size_t row_count = 0;
     std::size_t dropped_count = 0;
     std::string run_status = "failed";
+    std::string failure_reason;
 };
 
 [[nodiscard]] std::filesystem::path default_metadata_path(

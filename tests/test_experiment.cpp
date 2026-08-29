@@ -20,3 +20,20 @@ TEST_CASE("P2 backend tick sizes preserve current execution semantics", "[p2][ex
     REQUIRE(drone::tick_seconds_for(drone::BackendKind::cpu_parallel) == 0.02);
     REQUIRE(drone::tick_seconds_for(drone::BackendKind::cuda) == 0.004);
 }
+
+TEST_CASE("P2 finite experiment completion requires every requested tick", "[p2][experiment]") {
+    REQUIRE(drone::experiment_duration_reached(500U, 500U));
+    REQUIRE_FALSE(drone::experiment_duration_reached(500U, 499U));
+    REQUIRE(drone::experiment_duration_reached(0U, 17U));
+}
+
+TEST_CASE("P2 experiment failure reason includes backend readback health", "[p2][experiment]") {
+    REQUIRE(drone::experiment_failure_reason(true, 0U, {}, {}).empty());
+    REQUIRE(drone::experiment_failure_reason(false, 0U, {}, {}) == "interrupted");
+    REQUIRE(drone::experiment_failure_reason(true, 1U, {}, {}) ==
+            "metrics_rows_dropped");
+    REQUIRE(drone::experiment_failure_reason(true, 0U, "disk", {}) ==
+            "metrics_writer_error");
+    REQUIRE(drone::experiment_failure_reason(true, 0U, {}, "cuda") ==
+            "backend_readback_error");
+}

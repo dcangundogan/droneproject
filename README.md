@@ -27,7 +27,7 @@ Station all run in C++. Neither `drone-sim` nor `drone-view` loads Python.
 | Operations | Groups, commands, missions, tactical map, telemetry, events, command replay |
 | Environments | Hot-swappable packs plus live terrain, visual, and collision editing |
 | Project status | Simulation phases 0–7, renderer phases R0–R11, and paper phase P2 complete |
-| Latest validation | 194/194 developer and MSVC tests; 199/199 CUDA tests passed |
+| Latest validation | 197/197 developer and MSVC tests; 202/202 CUDA tests passed |
 
 ## Highlights
 

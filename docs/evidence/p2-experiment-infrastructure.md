@@ -1,6 +1,6 @@
 # P2 Experiment Infrastructure Acceptance
 
-Date: 2026-08-26  
+Date: 2026-08-29
 Result: PASS
 
 ## Scope and boundary
@@ -20,7 +20,7 @@ cmd.exe /d /c "set PATH=& powershell.exe -NoProfile -ExecutionPolicy Bypass -Fil
 
 The normalized child environment avoids the host's duplicate `PATH`/`Path`
 entries while leaving the machine configuration unchanged. The gate built
-`drone-sim` and `swarm_tests`, passed 21 targeted P2/retirement tests, executed
+`drone-sim` and `swarm_tests`, passed 24 targeted P2/retirement tests, executed
 six cells (seeds 42, 43, 44 × drone counts 3, 5), validated every artifact and
 manifest, aggregated the terminal rows, and confirmed all raw SHA-256 hashes
 were unchanged.
@@ -32,17 +32,18 @@ the 0.0 s boundary and exactly one final 10.0 s row. Every manifest reported
 
 Raw CSV SHA-256 values:
 
-- `backend-cpu_n-3_scenario-none_seed-42`: `92f3031a5369f1bc83eee971da2609ffe554b819d085c3a7c95d3285fb0ec0c2`
-- `backend-cpu_n-3_scenario-none_seed-43`: `d77e5fc0e0e1f2a2e19e37f7b9da60cd75b411d7203dfd2982f9e1a1015a0fc2`
-- `backend-cpu_n-3_scenario-none_seed-44`: `9eb86ef9dec8d07e8878f04b2521445a343caf744f90a6ba0974830145931b33`
-- `backend-cpu_n-5_scenario-none_seed-42`: `5f21fdd7371c19bf64e966dd24ed36d617e5c60859810cdfc10c1391e950d711`
-- `backend-cpu_n-5_scenario-none_seed-43`: `3cb287fe3d13c0a7a2c81400d81479efbb026946bc8b505335b0d6f9e4da438e`
-- `backend-cpu_n-5_scenario-none_seed-44`: `cd8353925e3bb5972d3d76272c835da8552c74b9053c9675ec55edd1125e86f0`
+- `backend-cpu_n-3_scenario-none_seed-42`: `7d1f5c1f082de4792bf3c7ae16f98782875ed83f1350f3d4096b44702fce421a`
+- `backend-cpu_n-3_scenario-none_seed-43`: `d71e8afa7b9a7ba2eeea5f607cc692a667f1999b03ac30a133a0339c91a2f0e4`
+- `backend-cpu_n-3_scenario-none_seed-44`: `ac11604c14be0e36dc5f3262cfb0d5684e6cfc8754b5dc5924c10623aba9ea1b`
+- `backend-cpu_n-5_scenario-none_seed-42`: `a9b782ec43e93b9723f7e6cecdc3c3aa9dac23ecbd61e03c8012afd2ab7a574b`
+- `backend-cpu_n-5_scenario-none_seed-43`: `03e0b39fda73764d7f7cf96fa921e422ba6f657e6e19107ef919908aec8c26b7`
+- `backend-cpu_n-5_scenario-none_seed-44`: `7ac3fceca00b5cf5f47aa0a2f99687a3a12f1b9a5341dd0824116ff9793fea9a`
 
 `aggregate.csv` contains explicit per-run success/unavailable records plus
 group count, mean, sample standard deviation, and 95% confidence intervals.
-The Python fixture suite passed two cases, including malformed-schema and
-raw-input immutability checks.
+The Python fixture suite passed four cases, including malformed-schema,
+cross-artifact identity, output-alias rejection, and raw-input immutability
+checks.
 
 ## Determinism and hot-path contract
 
@@ -58,10 +59,10 @@ raw-input immutability checks.
 
 ## Regression matrices
 
-- `ctest --preset dev --output-on-failure`: 194/194 passed (GNU 13.2.0 Debug).
-- `ctest --preset windows-msvc --output-on-failure`: 194/194 passed (MSVC
+- `ctest --preset dev --output-on-failure`: 197/197 passed (GNU 13.2.0 Debug).
+- `ctest --preset windows-msvc --output-on-failure`: 197/197 passed (MSVC
   19.44.35219.0 Release).
-- `ctest --preset windows-cuda --output-on-failure`: 199/199 passed (MSVC
+- `ctest --preset windows-cuda --output-on-failure`: 202/202 passed (MSVC
   19.44.35219.0, NVCC/CUDA 12.9.86, SM 8.6/8.9 Release).
 - Existing CPU/Python parity cases retained their prior RMS tolerances; no
   seed-42 golden fixture changed.

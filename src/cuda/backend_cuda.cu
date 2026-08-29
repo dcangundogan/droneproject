@@ -5,10 +5,13 @@
 #include "cuda/spatial_grid_cuda.hpp"
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -69,6 +72,8 @@ public:
         }
         telemetry_readback_event_ = nullptr;
         telemetry_readback_pending_ = false;
+        error_message_[0] = '\0';
+        healthy_.store(true, std::memory_order_release);
         release_grid();
         if (count > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
             throw std::length_error("CUDA backend supports at most INT_MAX drones");
@@ -202,7 +207,9 @@ public:
     [[nodiscard]] const SwarmState& read_state() const noexcept override {
         begin_state_readback();
         if (!telemetry_readback_pending_) return host_state_;
-        if (cudaEventSynchronize(telemetry_readback_event_) != cudaSuccess) {
+        const cudaError_t status = cudaEventSynchronize(telemetry_readback_event_);
+        if (status != cudaSuccess) {
+            set_error("cudaEventSynchronize telemetry readback", status);
             telemetry_readback_pending_ = false;
             return host_state_;
         }
@@ -215,13 +222,25 @@ public:
         if (telemetry_readback_pending_) return;
         const std::size_t bytes = host_aos_.size() * sizeof(float);
         if (bytes == 0U || telemetry_readback_event_ == nullptr) return;
-        if (cudaMemcpyAsync(
-                host_read_positions_, device_positions_, bytes,
-                cudaMemcpyDeviceToHost, nullptr) != cudaSuccess ||
-            cudaMemcpyAsync(
-                host_read_velocities_, device_velocities_, bytes,
-                cudaMemcpyDeviceToHost, nullptr) != cudaSuccess ||
-            cudaEventRecord(telemetry_readback_event_, nullptr) != cudaSuccess) {
+        cudaError_t status = cudaMemcpyAsync(
+            host_read_positions_, device_positions_, bytes,
+            cudaMemcpyDeviceToHost, nullptr);
+        if (status != cudaSuccess) {
+            set_error("cudaMemcpyAsync telemetry positions", status);
+            telemetry_readback_pending_ = false;
+            return;
+        }
+        status = cudaMemcpyAsync(
+            host_read_velocities_, device_velocities_, bytes,
+            cudaMemcpyDeviceToHost, nullptr);
+        if (status != cudaSuccess) {
+            set_error("cudaMemcpyAsync telemetry velocities", status);
+            telemetry_readback_pending_ = false;
+            return;
+        }
+        status = cudaEventRecord(telemetry_readback_event_, nullptr);
+        if (status != cudaSuccess) {
+            set_error("cudaEventRecord telemetry readback", status);
             telemetry_readback_pending_ = false;
             return;
         }
@@ -233,6 +252,7 @@ public:
         const cudaError_t status = cudaEventQuery(telemetry_readback_event_);
         if (status == cudaSuccess) return true;
         if (status == cudaErrorNotReady) return false;
+        set_error("cudaEventQuery telemetry readback", status);
         telemetry_readback_pending_ = false;
         return true;
     }
@@ -242,6 +262,15 @@ public:
         if (telemetry_readback_pending_) unpack_state_readback();
         telemetry_readback_pending_ = false;
         return host_state_;
+    }
+
+    [[nodiscard]] bool healthy() const noexcept override {
+        return healthy_.load(std::memory_order_acquire);
+    }
+
+    [[nodiscard]] std::string_view error() const noexcept override {
+        if (healthy()) return {};
+        return error_message_.data();
     }
 
 private:
@@ -268,10 +297,18 @@ public:
         if (index >= config_.num_drones) return std::nullopt;
         float position[3]{};
         float velocity[3]{};
-        if (cudaMemcpy(position, device_positions_ + index * 3U,
-                       sizeof(position), cudaMemcpyDeviceToHost) != cudaSuccess ||
-            cudaMemcpy(velocity, device_velocities_ + index * 3U,
-                       sizeof(velocity), cudaMemcpyDeviceToHost) != cudaSuccess) {
+        const cudaError_t position_status = cudaMemcpy(
+            position, device_positions_ + index * 3U,
+            sizeof(position), cudaMemcpyDeviceToHost);
+        if (position_status != cudaSuccess) {
+            set_error("cudaMemcpy drone position", position_status);
+            return std::nullopt;
+        }
+        const cudaError_t velocity_status = cudaMemcpy(
+            velocity, device_velocities_ + index * 3U,
+            sizeof(velocity), cudaMemcpyDeviceToHost);
+        if (velocity_status != cudaSuccess) {
+            set_error("cudaMemcpy drone velocity", velocity_status);
             return std::nullopt;
         }
         return DroneTelemetry{
@@ -282,6 +319,16 @@ public:
     }
 
 private:
+    void set_error(const char* operation, cudaError_t status) const noexcept {
+        if (!healthy_.load(std::memory_order_acquire)) return;
+        if (error_setting_.test_and_set(std::memory_order_acquire)) return;
+        std::snprintf(
+            error_message_.data(), error_message_.size(), "%s: %s",
+            operation, cudaGetErrorString(status));
+        healthy_.store(false, std::memory_order_release);
+        error_setting_.clear(std::memory_order_release);
+    }
+
     void release_grid() noexcept {
         cudaFree(device_particle_buckets_);
         cudaFree(device_cell_counts_);
@@ -324,6 +371,9 @@ private:
     mutable float* host_read_velocities_ = nullptr;
     mutable cudaEvent_t telemetry_readback_event_ = nullptr;
     mutable bool telemetry_readback_pending_ = false;
+    mutable std::atomic_bool healthy_{true};
+    mutable std::atomic_flag error_setting_ = ATOMIC_FLAG_INIT;
+    mutable std::array<char, 192> error_message_{};
     float* device_positions_ = nullptr;
     float* device_velocities_ = nullptr;
     float* device_new_velocities_ = nullptr;

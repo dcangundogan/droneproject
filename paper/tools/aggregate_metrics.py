@@ -9,6 +9,7 @@ import json
 import math
 import os
 import statistics
+import tempfile
 from collections import defaultdict
 from pathlib import Path
 
@@ -70,6 +71,21 @@ def _path_from(index: Path, value: str) -> Path:
     return path if path.is_absolute() else index.parent / path
 
 
+def _canonical(path: Path) -> str:
+    return os.path.normcase(str(path.resolve()))
+
+
+def _reject_output_aliases(
+    index: Path, output: Path, index_rows: list[dict[str, str]],
+) -> None:
+    protected = {_canonical(index)}
+    for row in index_rows:
+        for field in ("metrics_path", "manifest_path", "stdout_path", "stderr_path"):
+            protected.add(_canonical(_path_from(index, row[field])))
+    if _canonical(output) in protected:
+        raise ValueError("output path aliases an input artifact")
+
+
 def _successful_terminal(index: Path, row: dict[str, str]) -> dict[str, str]:
     manifest_path = _path_from(index, row["manifest_path"])
     metrics_path = _path_from(index, row["metrics_path"])
@@ -83,6 +99,34 @@ def _successful_terminal(index: Path, row: dict[str, str]) -> dict[str, str]:
         raise ValueError(f"successful index cell has failed manifest: {row['run_id']}")
     if manifest.get("raw_csv_schema") != RAW_SCHEMA:
         raise ValueError(f"invalid manifest raw schema for {row['run_id']}")
+    configuration = manifest.get("configuration")
+    if not isinstance(configuration, dict):
+        raise ValueError(f"missing manifest configuration for {row['run_id']}")
+    expected = {
+        "run_id": row["run_id"],
+        "backend": row["backend"],
+        "drone_count": row["drone_count"],
+        "scenario": row["scenario"],
+        "seed": row["seed"],
+        "neighbor_search": row["neighbor_search"],
+    }
+    manifest_identity = {
+        "run_id": str(manifest.get("run_id", "")),
+        "backend": str(configuration.get("backend", "")),
+        "drone_count": str(configuration.get("drone_count", "")),
+        "scenario": str(configuration.get("scenario", "")),
+        "seed": str(configuration.get("seed", "")),
+        "neighbor_search": str(configuration.get("neighbor_search", "")),
+    }
+    if manifest_identity != expected:
+        raise ValueError(f"identity mismatch between index and manifest for {row['run_id']}")
+    raw_path = Path(str(manifest.get("raw_csv_path", "")))
+    if not raw_path.is_absolute():
+        raw_path = manifest_path.parent / raw_path
+    if _canonical(raw_path) != _canonical(metrics_path):
+        raise ValueError(f"manifest raw path mismatch for {row['run_id']}")
+    if manifest.get("dropped_count") != 0:
+        raise ValueError(f"successful manifest reports drops for {row['run_id']}")
 
     try:
         with metrics_path.open(newline="", encoding="utf-8") as stream:
@@ -92,11 +136,30 @@ def _successful_terminal(index: Path, row: dict[str, str]) -> dict[str, str]:
             }.issubset(reader.fieldnames):
                 raise ValueError(f"invalid raw header for {row['run_id']}")
             terminal = None
+            row_count = 0
             for terminal in reader:
+                row_count += 1
                 if terminal.get("schema_version") != RAW_SCHEMA:
                     raise ValueError(f"invalid raw row schema for {row['run_id']}")
+                raw_identity = {
+                    key: terminal.get(key, "") for key in expected
+                }
+                if raw_identity != expected:
+                    raise ValueError(
+                        f"identity mismatch between index and raw CSV for {row['run_id']}"
+                    )
             if terminal is None:
                 raise ValueError(f"raw CSV has no rows for {row['run_id']}")
+            if manifest.get("row_count") != row_count:
+                raise ValueError(f"manifest row count mismatch for {row['run_id']}")
+            try:
+                final_time = float(manifest.get("final_simulated_time"))
+                sample_time = float(terminal["sample_time"])
+                state_time = float(terminal["state_time"])
+            except (TypeError, ValueError) as error:
+                raise ValueError(f"invalid final time for {row['run_id']}") from error
+            if not (math.isfinite(final_time) and final_time == sample_time == state_time):
+                raise ValueError(f"terminal time mismatch for {row['run_id']}")
             return terminal
     except OSError as error:
         raise ValueError(f"cannot read raw CSV for {row['run_id']}: {error}") from error
@@ -110,6 +173,7 @@ def aggregate(index_path: Path | str, output_path: Path | str) -> None:
         if reader.fieldnames is None or not INDEX_FIELDS.issubset(reader.fieldnames):
             raise ValueError("batch index has an invalid schema")
         index_rows = list(reader)
+    _reject_output_aliases(index, output, index_rows)
 
     output_rows: list[dict[str, object]] = []
     groups: dict[tuple[str, str, str, str, str], list[float]] = defaultdict(list)
@@ -187,15 +251,19 @@ def aggregate(index_path: Path | str, output_path: Path | str) -> None:
         })
 
     output.parent.mkdir(parents=True, exist_ok=True)
-    temporary = output.with_name(output.name + ".tmp")
+    temporary: Path | None = None
     try:
-        with temporary.open("w", newline="", encoding="utf-8") as stream:
+        with tempfile.NamedTemporaryFile(
+            "w", newline="", encoding="utf-8", delete=False,
+            dir=output.parent, prefix=output.name + ".", suffix=".tmp",
+        ) as stream:
+            temporary = Path(stream.name)
             writer = csv.DictWriter(stream, fieldnames=OUTPUT_FIELDS, lineterminator="\n")
             writer.writeheader()
             writer.writerows(output_rows)
         os.replace(temporary, output)
     finally:
-        if temporary.exists():
+        if temporary is not None and temporary.exists():
             temporary.unlink()
 
 
