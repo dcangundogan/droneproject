@@ -455,6 +455,7 @@ if(DRONE_BUILD_TESTS)
             tests/support/golden_trace.cpp
             tests/test_p3_reference_build.cpp
             tests/test_cuda_simulation_controller.cpp
+            tests/test_cuda_simulation_physics.cpp
         )
         target_include_directories(
             p3-parity-tests PRIVATE

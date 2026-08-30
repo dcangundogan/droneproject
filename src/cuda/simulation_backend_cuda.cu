@@ -40,6 +40,16 @@ void upload_device(
         operation);
 }
 
+template <typename T>
+void download_device(
+    T* destination, const T* source, std::size_t count,
+    const char* operation) {
+    if (count == 0U) return;
+    check_cuda(cudaMemcpy(
+        destination, source, count * sizeof(T), cudaMemcpyDeviceToHost),
+        operation);
+}
+
 std::vector<float> pack_xyz(
     const StateBuffer<float>& x,
     const StateBuffer<float>& y,
@@ -256,6 +266,74 @@ struct CudaSimulationBackend::Impl {
         ++diagnostics.control_launches;
     }
 
+    void run_physics(float dt, std::size_t substeps) {
+        cuda::PhysicsLaunch launch;
+        launch.positions = positions;
+        launch.velocities = velocities;
+        launch.roll = roll;
+        launch.pitch = pitch;
+        launch.motors = motors;
+        launch.battery = battery;
+        launch.armed = armed;
+        launch.velocity_commands = velocity_commands;
+        launch.count = config.num_drones;
+        launch.config = config;
+        launch.dt = dt;
+        for (std::size_t substep = 0; substep < substeps; ++substep) {
+            cuda::launch_reduced_order_physics(launch);
+            check_cuda(cudaGetLastError(), "launch CUDA physics substep");
+            ++diagnostics.physics_launches;
+        }
+    }
+
+    [[nodiscard]] SwarmState download_state() const {
+        const std::size_t count = config.num_drones;
+        SwarmState result;
+        result.resize(count);
+        std::vector<float> packed_positions(count * 3U);
+        std::vector<float> packed_velocities(count * 3U);
+        std::vector<float> packed_targets(count * 3U);
+        std::vector<float> packed_motors(count * 4U);
+        download_device(
+            packed_positions.data(), positions, packed_positions.size(),
+            "download simulation positions");
+        download_device(
+            packed_velocities.data(), velocities, packed_velocities.size(),
+            "download simulation velocities");
+        download_device(
+            packed_targets.data(), targets, packed_targets.size(),
+            "download simulation targets");
+        download_device(
+            packed_motors.data(), motors, packed_motors.size(),
+            "download simulation motors");
+        for (std::size_t i = 0; i < count; ++i) {
+            result.x[i] = packed_positions[i * 3U];
+            result.y[i] = packed_positions[i * 3U + 1U];
+            result.z[i] = packed_positions[i * 3U + 2U];
+            result.vx[i] = packed_velocities[i * 3U];
+            result.vy[i] = packed_velocities[i * 3U + 1U];
+            result.vz[i] = packed_velocities[i * 3U + 2U];
+            result.target_x[i] = packed_targets[i * 3U];
+            result.target_y[i] = packed_targets[i * 3U + 1U];
+            result.target_z[i] = packed_targets[i * 3U + 2U];
+            result.motor_0[i] = packed_motors[i * 4U];
+            result.motor_1[i] = packed_motors[i * 4U + 1U];
+            result.motor_2[i] = packed_motors[i * 4U + 2U];
+            result.motor_3[i] = packed_motors[i * 4U + 3U];
+        }
+        download_device(result.roll.data(), roll, count, "download simulation roll");
+        download_device(result.pitch.data(), pitch, count, "download simulation pitch");
+        download_device(result.yaw.data(), yaw, count, "download simulation yaw");
+        download_device(
+            result.battery.data(), battery, count, "download simulation battery");
+        download_device(
+            result.health.data(), health, count, "download simulation health");
+        download_device(result.armed.data(), armed, count, "download simulation armed");
+        download_device(
+            result.crashed.data(), crashed, count, "download simulation crashed");
+        return result;
+    }
+
     SimulationConfig config;
     NeighborSearch search;
     SwarmState host_initial_state;
@@ -297,11 +375,7 @@ void CudaSimulationBackend::reset(const SwarmState& initial_state) {
 void CudaSimulationBackend::step(const SimulationStepInput& input) {
     impl_->upload_speed_limits(input.speed_limits);
     impl_->compute_control();
-    for (std::size_t substep = 0; substep < input.physics_substeps; ++substep) {
-        cuda::launch_pending_physics_noop(impl_->config.num_drones);
-        check_cuda(cudaGetLastError(), "launch pending CUDA physics substep");
-        ++impl_->diagnostics.physics_launches;
-    }
+    impl_->run_physics(input.physics_dt, input.physics_substeps);
 }
 
 CompletionResult CudaSimulationBackend::completion(
@@ -319,6 +393,10 @@ SwarmState* CudaSimulationBackend::mutable_host_state() noexcept {
     return nullptr;
 }
 
+SwarmState CudaSimulationBackend::synchronized_state() const {
+    return impl_->download_state();
+}
+
 std::optional<DeviceSwarmView> CudaSimulationBackend::device_state()
     const noexcept {
     return DeviceSwarmView{
@@ -332,6 +410,29 @@ void CudaSimulationBackend::set_speed_limits_for_test(
 
 void CudaSimulationBackend::compute_control_for_test() {
     impl_->compute_control();
+}
+
+void CudaSimulationBackend::set_velocity_commands_for_test(
+    const VelocityCommands& commands) {
+    if (commands.x.size() != impl_->config.num_drones ||
+        commands.y.size() != impl_->config.num_drones ||
+        commands.z.size() != impl_->config.num_drones) {
+        throw std::invalid_argument(
+            "CUDA simulation velocity-command count mismatch");
+    }
+    const auto packed = pack_xyz(commands.x, commands.y, commands.z);
+    upload_device(
+        impl_->velocity_commands, packed.data(), packed.size(),
+        "upload simulation velocity commands");
+}
+
+void CudaSimulationBackend::run_physics_for_test(
+    float dt, std::size_t substeps) {
+    impl_->run_physics(dt, substeps);
+}
+
+SwarmState CudaSimulationBackend::download_state_for_test() const {
+    return impl_->download_state();
 }
 
 std::vector<float>

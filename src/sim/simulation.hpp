@@ -66,6 +66,7 @@ public:
     [[nodiscard]] const SwarmState& state() const noexcept { return physics_.state(); }
     [[nodiscard]] SwarmState& mutable_state() noexcept { return physics_.state(); }
     [[nodiscard]] float time() const noexcept { return time_; }
+    [[nodiscard]] SwarmState synchronized_state() const;
     [[nodiscard]] std::size_t drone_count() const noexcept override {
         return state().size();
     }

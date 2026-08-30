@@ -28,9 +28,23 @@ struct ControllerLaunch {
     const std::uint64_t* sorted_grid_keys = nullptr;
 };
 
+struct PhysicsLaunch {
+    float* positions = nullptr;
+    float* velocities = nullptr;
+    float* roll = nullptr;
+    float* pitch = nullptr;
+    float* motors = nullptr;
+    float* battery = nullptr;
+    const unsigned char* armed = nullptr;
+    const float* velocity_commands = nullptr;
+    std::size_t count = 0U;
+    SimulationConfig config;
+    float dt = 0.004F;
+};
+
 void launch_simulation_controller(
     const ControllerLaunch& launch, cudaStream_t stream = nullptr);
-void launch_pending_physics_noop(
-    std::size_t count, cudaStream_t stream = nullptr);
+void launch_reduced_order_physics(
+    const PhysicsLaunch& launch, cudaStream_t stream = nullptr);
 
 }  // namespace drone::cuda

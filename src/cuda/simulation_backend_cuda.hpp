@@ -2,6 +2,7 @@
 
 #include "core/backend.hpp"
 #include "core/config.hpp"
+#include "sim/physics.hpp"
 #include "sim/simulation_backend.hpp"
 
 #include <cstddef>
@@ -32,11 +33,15 @@ public:
         bool transition_active) const override;
     [[nodiscard]] const SwarmState* host_state() const noexcept override;
     [[nodiscard]] SwarmState* mutable_host_state() noexcept override;
+    [[nodiscard]] SwarmState synchronized_state() const override;
     [[nodiscard]] std::optional<DeviceSwarmView> device_state()
         const noexcept override;
 
     void set_speed_limits_for_test(std::span<const float> speed_limits);
     void compute_control_for_test();
+    void set_velocity_commands_for_test(const VelocityCommands& commands);
+    void run_physics_for_test(float dt, std::size_t substeps);
+    [[nodiscard]] SwarmState download_state_for_test() const;
     [[nodiscard]] std::vector<float>
         download_velocity_commands_for_test() const;
     [[nodiscard]] CudaSimulationDiagnostics diagnostics_for_test() const noexcept;

@@ -217,25 +217,25 @@
 - Produces: `launch_reduced_order_physics(..., float dt)` called exactly five times with `dt = 0.004F`.
 - Consumes: device state and velocity commands from Task 3 plus `SimulationConfig` constants.
 
-- [ ] **Step 1: Write failing isolated physics tests.** Mirror `tests/test_physics.cpp` for unarmed fall/ground clamp, armed hover motor lag, horizontal thrust-tilt, quadratic drag, XY/Z velocity clamps, battery decrement, and roll/pitch filtering. Compare CPU strict and CUDA after one and five substeps; assert armed/crashed exactly and continuous components within `1e-6` for the isolated single-drone cases.
+- [x] **Step 1: Write failing isolated physics tests.** Mirror `tests/test_physics.cpp` for unarmed fall/ground clamp, armed hover motor lag, horizontal thrust-tilt, quadratic drag, XY/Z velocity clamps, battery decrement, and roll/pitch filtering. Compare CPU strict and CUDA after one and five substeps; assert armed/crashed exactly and continuous components within `1e-6` for the isolated single-drone cases.
 
-- [ ] **Step 2: Run RED.**
+- [x] **Step 2: Run RED.**
 
   Run: `ctest --preset windows-cuda -R "P3 physics" --output-on-failure`
 
   Expected: FAIL because the CUDA substep is absent/no-op.
 
-- [ ] **Step 3: Port `PhysicsEngine::step` expression-for-expression.** Preserve alpha, thrust coefficient, common-motor average, ground effect, thrust components, drag, velocity clamps, position integration, battery update, ground clamp, and cosmetic attitude filter order. Use the device `armed` flag when calculating thrust and battery.
+- [x] **Step 3: Port `PhysicsEngine::step` expression-for-expression.** Preserve alpha, thrust coefficient, common-motor average, ground effect, thrust components, drag, velocity clamps, position integration, battery update, ground clamp, and cosmetic attitude filter order. Use the device `armed` flag when calculating thrust and battery.
 
-- [ ] **Step 4: Verify five-substep state and time.** Add a two-drone test that runs one public `Simulation::step()` and requires `time == 0.02F`, one control launch, five physics launches, and measured position/velocity against strict CPU.
+- [x] **Step 4: Verify five-substep state and time.** Add a two-drone test that runs one public `Simulation::step()` and requires `time == 0.02F`, one control launch, five physics launches, and measured position/velocity against strict CPU.
 
-- [ ] **Step 5: Run GREEN and regressions.**
+- [x] **Step 5: Run GREEN and regressions.**
 
   Run: `ctest --preset windows-cuda -R "(P3 physics|physics|phase3|golden)" --output-on-failure`
 
   Expected: PASS with unchanged production CPU golden output.
 
-- [ ] **Step 6: Commit.**
+- [x] **Step 6: Commit.**
 
   ```powershell
   git add src/cuda/simulation_kernels.hpp src/cuda/simulation_kernels.cu src/cuda/simulation_backend_cuda.cu tests/test_cuda_simulation_physics.cpp

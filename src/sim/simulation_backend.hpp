@@ -33,6 +33,8 @@ public:
         bool transition_active) const = 0;
     [[nodiscard]] virtual const SwarmState* host_state() const noexcept = 0;
     [[nodiscard]] virtual SwarmState* mutable_host_state() noexcept = 0;
+    // Explicit synchronization boundary for command-time snapshots and tests.
+    [[nodiscard]] virtual SwarmState synchronized_state() const = 0;
     [[nodiscard]] virtual std::optional<DeviceSwarmView> device_state()
         const noexcept {
         return std::nullopt;

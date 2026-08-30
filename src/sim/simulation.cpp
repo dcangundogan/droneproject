@@ -96,6 +96,13 @@ CompletionResult Simulation::completion(
         state(), indices, gate, transition_phase_ != TransitionPhase::none);
 }
 
+SwarmState Simulation::synchronized_state() const {
+    if (simulation_backend_ != nullptr) {
+        return simulation_backend_->synchronized_state();
+    }
+    return state();
+}
+
 void Simulation::reset() {
     physics_.reset(config_.num_drones);
     auto& state = physics_.state();

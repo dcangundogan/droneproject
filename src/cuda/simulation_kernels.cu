@@ -176,9 +176,118 @@ __global__ void simulation_controller_kernel(
     commands[i * 3 + 2] = command_z;
 }
 
-__global__ void pending_physics_noop_kernel(int count) {
-    const int index = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
-    if (index >= count) return;
+__global__ void reduced_order_physics_kernel(
+    float* __restrict__ positions,
+    float* __restrict__ velocities,
+    float* __restrict__ roll,
+    float* __restrict__ pitch,
+    float* __restrict__ motors,
+    float* __restrict__ battery,
+    const unsigned char* __restrict__ armed,
+    const float* __restrict__ commands,
+    int count,
+    SimulationConfig config,
+    float dt) {
+    const int i = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
+    if (i >= count) return;
+
+    const float alpha = dt / (config.motor_time_constant + dt);
+    const float max_thrust = config.max_thrust;
+    const float n_max = config.max_rpm / 60.0F;
+    const float diameter2 = config.prop_diameter * config.prop_diameter;
+    const float diameter4 = diameter2 * diameter2;
+    const float ct = (max_thrust / 4.0F) /
+        (config.air_density * n_max * n_max * diameter4);
+    const float rotor_radius = config.prop_diameter / 2.0F;
+
+    const float desired_ax = (commands[i * 3] - velocities[i * 3]) * 2.0F;
+    const float desired_ay =
+        (commands[i * 3 + 1] - velocities[i * 3 + 1]) * 2.0F;
+    const float desired_az =
+        (commands[i * 3 + 2] - velocities[i * 3 + 2]) * 2.0F;
+    const float force_x = config.mass * desired_ax;
+    const float force_y = config.mass * desired_ay;
+    const float force_z = config.mass * desired_az + config.mass * config.gravity;
+    const float force_norm = sqrtf(
+        force_x * force_x + force_y * force_y + force_z * force_z);
+    const float thrust_scale = fminf(
+        1.0F, max_thrust / (force_norm + 0.001F));
+    const float target_thrust_z = armed[i] != 0U
+        ? force_z * thrust_scale : 0.0F;
+    const float target_motor = fminf(fmaxf(
+        target_thrust_z / max_thrust, 0.0F), 1.0F);
+    const float current_motor = (
+        motors[i * 4] + motors[i * 4 + 1] +
+        motors[i * 4 + 2] + motors[i * 4 + 3]) / 4.0F;
+    const float motor = fminf(fmaxf(
+        (1.0F - alpha) * current_motor + alpha * target_motor,
+        0.0F), 1.0F);
+    motors[i * 4] = motor;
+    motors[i * 4 + 1] = motor;
+    motors[i * 4 + 2] = motor;
+    motors[i * 4 + 3] = motor;
+
+    const float rpm = motor * config.max_rpm;
+    const float revolutions_per_second = rpm / 60.0F;
+    const float thrust_per_motor = ct * config.air_density *
+        revolutions_per_second * revolutions_per_second * diameter4;
+    const float height = fmaxf(positions[i * 3 + 2], 0.05F);
+    const float ratio = rotor_radius / (4.0F * height);
+    float ground_effect = 1.0F / (1.0F - ratio * ratio);
+    ground_effect = fminf(ground_effect, 1.5F);
+    if (height >= 2.0F) {
+        ground_effect = 1.0F;
+    }
+    const float thrust = 4.0F * thrust_per_motor * ground_effect;
+    const float current_roll = roll[i];
+    const float current_pitch = pitch[i];
+    const float thrust_x = thrust * sinf(current_pitch);
+    const float thrust_y = -thrust * sinf(current_roll);
+    const float thrust_z = thrust * cosf(current_roll) * cosf(current_pitch);
+
+    const float drag_x = -config.drag_coefficient * velocities[i * 3] *
+        fabsf(velocities[i * 3]);
+    const float drag_y = -config.drag_coefficient * velocities[i * 3 + 1] *
+        fabsf(velocities[i * 3 + 1]);
+    const float drag_z = -config.drag_coefficient * velocities[i * 3 + 2] *
+        fabsf(velocities[i * 3 + 2]);
+    velocities[i * 3] += ((thrust_x + drag_x) / config.mass) * dt;
+    velocities[i * 3 + 1] += ((thrust_y + drag_y) / config.mass) * dt;
+    velocities[i * 3 + 2] += (
+        (thrust_z - config.mass * config.gravity + drag_z) /
+        config.mass) * dt;
+
+    const float xy_speed = sqrtf(
+        velocities[i * 3] * velocities[i * 3] +
+        velocities[i * 3 + 1] * velocities[i * 3 + 1]);
+    const float xy_scale = fminf(
+        1.0F, config.max_velocity_xy / (xy_speed + 0.001F));
+    velocities[i * 3] *= xy_scale;
+    velocities[i * 3 + 1] *= xy_scale;
+    velocities[i * 3 + 2] = fminf(fmaxf(
+        velocities[i * 3 + 2], -config.max_velocity_z),
+        config.max_velocity_z);
+
+    positions[i * 3] += velocities[i * 3] * dt;
+    positions[i * 3 + 1] += velocities[i * 3 + 1] * dt;
+    positions[i * 3 + 2] += velocities[i * 3 + 2] * dt;
+    battery[i] = fminf(fmaxf(
+        battery[i] - 0.001F * (armed[i] != 0U ? 1.0F : 0.05F),
+        0.0F), 100.0F);
+
+    if (positions[i * 3 + 2] < 0.0F) {
+        positions[i * 3 + 2] = 0.0F;
+        if (velocities[i * 3 + 2] < 0.0F) {
+            velocities[i * 3 + 2] = 0.0F;
+        }
+    }
+
+    const float target_pitch = fminf(fmaxf(
+        atan2f(commands[i * 3], config.gravity), -0.5F), 0.5F);
+    const float target_roll = fminf(fmaxf(
+        atan2f(-commands[i * 3 + 1], config.gravity), -0.5F), 0.5F);
+    roll[i] = 0.9F * roll[i] + 0.1F * target_roll;
+    pitch[i] = 0.9F * pitch[i] + 0.1F * target_pitch;
 }
 
 int block_count(std::size_t count) {
@@ -215,12 +324,22 @@ void launch_simulation_controller(
         launch.sorted_grid_keys);
 }
 
-void launch_pending_physics_noop(
-    std::size_t count, cudaStream_t stream) {
-    if (count == 0U) return;
-    pending_physics_noop_kernel<<<
-        block_count(count), threads_per_block, 0, stream>>>(
-        static_cast<int>(count));
+void launch_reduced_order_physics(
+    const PhysicsLaunch& launch, cudaStream_t stream) {
+    if (launch.count == 0U) return;
+    reduced_order_physics_kernel<<<
+        block_count(launch.count), threads_per_block, 0, stream>>>(
+        launch.positions,
+        launch.velocities,
+        launch.roll,
+        launch.pitch,
+        launch.motors,
+        launch.battery,
+        launch.armed,
+        launch.velocity_commands,
+        static_cast<int>(launch.count),
+        launch.config,
+        launch.dt);
 }
 
 }  // namespace drone::cuda
