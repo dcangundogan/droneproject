@@ -1,0 +1,323 @@
+# P3 CPU/CUDA Parity Architecture
+
+**Status:** Approved architecture record, before implementation  
+**Date:** 2026-08-30  
+**Branch:** `p3-cuda-parity`  
+**Baseline:** `92d82ef`  
+**Controlling requirements:** `docs/p3-cuda-parity-prompt.md` and P3 of
+`docs/superpowers/plans/2026-08-21-mdpi-drones-2026-roadmap.md`
+
+This record fixes the P3 architecture and numeric acceptance limits before any
+parity implementation is written. The limits must not be changed after results
+are observed. A failed or threshold-ambiguous gate produces a NO-GO decision;
+it does not justify loosening a limit.
+
+## 1. Authoritative simulation facade
+
+`Simulation` remains the one authoritative facade for the reduced-order
+translational model. It will accept a `BackendKind` while preserving the
+current CPU default for source compatibility. It will own model time, command
+and formation semantics, obstacle generations, and the selected internal
+`ISimulationBackend` implementation.
+
+`LiveSource` will construct exactly one `Simulation` for both CPU and CUDA. Its
+fixed-tick loop will always call command playback, `CommandCenter::tick`, and
+`Simulation::step`; it will not test `simulation_ != nullptr` or drive the raw
+backend triple directly. The headless end-to-end runner will use the same
+facade, including scripted CUDA scenarios after the parity gate is implemented.
+
+The existing `ISwarmBackend` remains the deliberately simplified P1 backend
+microbenchmark surface. It is not expanded into the full simulation API and
+its boids workload is not presented as `Simulation::step`. A separate internal
+`ISimulationBackend` distinguishes the complete model from that historical
+benchmark workload.
+
+The CPU implementation moves existing `ControllerCpu` and `PhysicsEngine`
+ownership behind `ISimulationBackend` without changing their formulas,
+constants, order, or five-substep cadence. Any CPU golden-trace change is an
+implementation failure.
+
+## 2. Backend-independent command and target surface
+
+`CommandCenter` and `ScenarioRunner` will depend on `ISwarmControl`, not on a
+concrete `Simulation` or direct `SwarmState` access. The interface will expose:
+
+- `drone_count()`;
+- subset-aware `takeoff`, `land`, `hold_position`, `set_waypoint`,
+  `set_altitude`, `set_speed_limit`, `return_home`, and `set_formation`;
+- `completion(std::span<const std::size_t>, const CompletionGate&)`;
+- `transition_phase()` and `simulation_time()`.
+
+`Simulation` implements `ISwarmControl` and forwards state-changing work to the
+selected simulation backend. Global convenience commands resolve to the same
+subset operations, so CPU and CUDA cannot acquire separate command semantics.
+`CommandCenter::tick(ISwarmControl&, double)` evaluates completion on the same
+20 ms control tick on both backends. CUDA completion uses a device reduction
+and transfers only its small result; it does not read back full state.
+
+Formation slot construction and deterministic assignment remain common host
+code. A formation command may request an explicit command-time control
+snapshot to calculate assignment from current positions, then uploads the
+resulting transition arrays. This exceptional command operation is separate
+from rendering and periodic operational telemetry. It must never be used to
+populate a frame.
+
+## 3. Host and device view boundary
+
+`FrameView` contains borrowed host pointers only. A CPU simulation may expose
+its resident state through it. A CUDA simulation does not populate `FrameView`
+by synchronizing or copying device state; the live renderer continues to use
+`DeviceSwarmView` and the existing CUDA-OpenGL pack path.
+
+`DeviceSwarmView` remains opaque in CPU-only translation units and is available
+only to consumers that already understand device pointers, principally the
+CUDA render packers. No device allocation is represented as `std::span` or as
+a host pointer.
+
+There are three intentionally different host access paths:
+
+1. CPU `FrameView`: immediate borrowed host state for rendering.
+2. Operational readback: double-buffered pinned memory populated
+   asynchronously at the existing 0.25 s cadence. Telemetry and ordinary GCS
+   inspection use the newest completed snapshot and never stall a render frame.
+3. Explicit synchronization: acceptance tests, headless evidence capture, and
+   a formation assignment that genuinely needs current positions. Call sites
+   name this cost; `LiveSource::current()` is never one of them.
+
+## 4. Device state and uploads
+
+The CUDA simulation backend owns every device allocation. In addition to
+interleaved position and velocity buffers required by the renderer, it owns
+device state for roll, pitch, four motors, battery, armed/crashed flags,
+velocity commands, per-drone targets, speed limits, home positions, cruise
+altitudes, formation offsets and phases, transition layers, crash candidates,
+and obstacle data.
+
+`Simulation` owns normalized host obstacles and increments
+`obstacle_generation` only when their normalized content is replaced. The CUDA
+backend records `uploaded_obstacle_generation`, reallocates only when capacity
+must grow outside the hot path, and performs no upload when both generations
+match. Target, speed, and transition buffers have equivalent generation or
+dirty-range tracking and upload only after a command changes them. Device
+transition kernels update device targets without a per-tick host upload.
+
+Initialization is generated once by common seed-aware host code and installed
+into either backend. Seed 42 must remain byte-for-byte identical at the initial
+state boundary covered by `tests/test_seeded_initialization.cpp`.
+
+## 5. Controller formula equivalence
+
+The CUDA controller ports `ControllerCpu::compute` in this order for every
+drone:
+
+1. Derive the obstacle-roof-adjusted target altitude.
+2. Compute target error, safe magnitude, normalized direction, braking
+   distance, motor-lag allowance, braking velocity, proportional velocity, and
+   deadband result.
+3. Form the attractive command and remove velocity perpendicular to the target
+   direction.
+4. Traverse candidate drones in the same deterministic order as CPU. For each
+   candidate, compute distance, the 0.05 m safe-distance floor, inverse-distance
+   APF magnitude, radial direction, closing rate, approach boost, and vector
+   accumulation. Apply the same repulsive speed cap and `+0.001` denominator.
+5. Form the attractive-plus-drone-repulsion base vector.
+6. Traverse obstacles in normalized host order. Evaluate the same shape SDF at
+   present and lookahead positions, select the same minimum distance, distinguish
+   present penetration, calculate approach-weighted radial evacuation,
+   base-vector deflection, target tangent, velocity-signed fallback tangent,
+   proximity-squared tangential magnitude, and component accumulation.
+7. Combine terms, apply the per-drone XY speed limit with the same `+0.001`
+   denominator, and clamp Z velocity command.
+
+The CUDA grid will sort particles by `(bucket, drone_index)` before traversal.
+Equal-bucket accumulation and the dense all-pairs fallback therefore visit
+drone indices in CPU order instead of the nondeterministic atomic-scatter order
+used by the simplified backend today.
+
+P3 numeric comparison is scoped to one `windows-cuda` build. CPU and CUDA
+objects are instantiated in the same `swarm_tests.exe`; results from the GNU
+`dev` preset are never compared with Windows CUDA results. The CPU model and
+CUDA host code use the same MSVC compiler selected by the preset, while device
+code uses that preset's NVCC with the same MSVC host compiler. The evidence
+manifest records the exact MSVC, NVCC, CUDA runtime, driver, GPU, build type,
+and preset versions.
+
+Floating-point contraction is controlled explicitly in CMake for the parity
+model sources:
+
+- MSVC CPU controller and physics sources: `/fp:strict`.
+- NVCC CUDA simulation kernels: `--fmad=false --prec-div=true --prec-sqrt=true`.
+- `--use_fast_math` is prohibited for the parity kernels.
+
+The implementation will add source-scoped CMake options rather than assume
+these flags are defaults. A configuration test will fail if `/fp:strict` or
+`--fmad=false` is removed. Renderer CUDA sources retain their existing flags.
+
+## 6. Control cadence
+
+Both implementations execute one controller evaluation at `control_dt =
+0.020 s`, followed by exactly five physics updates at `physics_dt = 0.004 s`.
+Targets and obstacles are stable for all five substeps. Crash detection and
+transition advancement occur after the fifth substep, and model time then
+advances by 0.020 s. `LiveSource` consumes wall time only in complete 20 ms
+control ticks and increments its public physics-step counter by five.
+
+Tests will assert call counts, timestamps, and state after one control tick and
+multiple ticks. The previous CUDA sequence of controller plus kinematic
+integration every 4 ms is removed from the end-to-end path; it remains only in
+the explicitly named simplified backend benchmark where required by P1.
+
+## 7. Reduced-order physics transition
+
+Each CUDA physics substep preserves the CPU expression sequence:
+
+1. Calculate motor lag `alpha = dt / (motor_time_constant + dt)`.
+2. Derive desired acceleration from velocity command, force components, force
+   norm, thrust limiting, armed-dependent vertical target thrust, average
+   current motor, and the clamped common motor command.
+3. Derive RPM, revolutions per second, per-motor thrust, ground-effect ratio and
+   cap, total thrust, and thrust components from roll and pitch.
+4. Calculate per-component quadratic drag, update velocity, apply XY and Z
+   velocity limits, and integrate position.
+5. Apply the same armed-dependent battery decrement and ground clamp.
+6. Update the cosmetic roll/pitch first-order filters from velocity commands.
+
+This is described only as a reduced-order translational model with motor lag,
+quadratic drag, and a thrust-tilt approximation. It is not 6-DoF or
+high-fidelity.
+
+## 8. Crash, obstacle, formation, mission, and command semantics
+
+CUDA crash detection uses a pre-tick crash mask and two device stages. The
+candidate stage marks both members of any pair whose centre distance is
+strictly less than `collision_radius = 0.3 m` only when both were live in the
+pre-tick mask; it also marks live drones whose obstacle SDF is strictly below
+zero. The apply stage marks candidates crashed, disarms them, and zeroes
+velocity and all motors. A wreck/live pair is ignored. Because candidates are
+applied together, two live drones enter the crash set symmetrically and cannot
+create an order-dependent cascade within the same tick.
+
+Obstacle normalization, SDF formulas, roof handling, and obstacle iteration
+order are shared or ported exactly. Formation slot construction, assignment,
+layer ordering, transition thresholds, and phase ordering remain common
+semantics; the CUDA transition kernel changes targets and phase at the same
+post-physics point as CPU.
+
+`CommandCenter` and `ScenarioRunner` use the same `ISwarmControl` completion
+surface. Mission step, command status, timeout, dwell, completion tick, and
+failure behavior must be identical. No CUDA state-changing GCS command is
+advertised as available until all P3 gates pass.
+
+## 9. Precommitted parity fields and tolerances
+
+All continuous limits are inclusive. `H` is total simulated seconds since the
+identical initialized state; it does not reset at commands or formation
+transitions. Define the position trajectory limits:
+
+```text
+B_rms(H) = min(0.050 m, 0.001 m + (0.0008 m/s) * H)
+B_inf(H) = min(0.050 m, 2 * B_rms(H))
+```
+
+`B_rms` applies to the three-dimensional position RMS over all drones and all
+checkpoints up to `H`. `B_inf` applies to the maximum Euclidean position error
+of any one drone at the checkpoint. Thus the short-horizon gate is about 1 mm
+instead of inheriting the long-horizon 5 cm limit immediately, while the
+long-horizon ceiling remains 5 cm.
+
+The parity runner records measured values, the applicable bound, and the
+measured/bound ratio at `H = 0.02, 0.10, 1, 5, 10, 30, 60 s` when present, plus
+the final checkpoint. Every available checkpoint must pass; a final RMS alone
+cannot hide earlier divergence.
+
+| Field | Comparison | Precommitted gate | Rationale |
+|---|---|---:|---|
+| Position trajectory | 3-D RMS through horizon `H` | `<= B_rms(H)` | Tight short-horizon detection with the existing 5 cm long-horizon ceiling |
+| Position outlier | Maximum per-drone Euclidean error at `H` | `<= B_inf(H)` | Prevents RMS from hiding one drone near a discrete threshold |
+| Velocity | Maximum absolute error of each `vx`, `vy`, `vz` component | `<= 0.05 m/s` | Detects controller or physics drift before it is hidden by trajectory aggregation |
+| Target | Maximum absolute error of each target component | `<= 0.05 m` | Verifies command and transition propagation as well as motion |
+| Roll and pitch | Maximum absolute component error | `<= 0.005 rad` | Witnesses thrust-tilt state without treating attitude as full dynamics |
+| Motor state | Maximum absolute error for each normalized motor value | `<= 0.002` | Witnesses motor-lag equivalence |
+| Battery | Maximum absolute error | `<= 0.001 percentage points` | Battery is model state surfaced to inspection, not a physical endurance claim |
+| `armed` | Per-drone value at every checkpoint | Exact | Discrete state has no numeric tolerance |
+| `crashed` | Per-drone value at every checkpoint, plus the threshold-margin rule below | Exact | Crash is irreversible and cascade-sensitive |
+| Transition and command lifecycle | Transition phase, command status, failure kind, mission/scenario step and completion tick | Exact | A one-tick difference changes subsequent commands |
+| Individual GCS position | Euclidean error | `<= B_inf(H)` | Uses the same state bound rather than a looser display allowance |
+| Individual GCS velocity | Per-component absolute error | `<= 0.05 m/s` | Same velocity contract as model state |
+| Telemetry centre and average altitude | Absolute component/value error | `<= 0.05 m` | Aggregates should not exceed the long-horizon state ceiling |
+| Telemetry average speed | Absolute error | `<= 0.05 m/s` | Same velocity scale as per-drone parity |
+| Telemetry swarm radius | Absolute error | `<= 0.10 m` | A radius compares a drone and a derived centre, each with position uncertainty |
+| Telemetry average formation error | Absolute error | `<= 0.10 m` | Composes target and position error |
+| Telemetry minimum separation | Absolute error when both exactness flags are true | `<= 0.10 m` | Pair distance composes two position errors |
+| Telemetry counts and flags | Total/active count, warning-pair count, minimum-separation exactness, and availability flags | Exact, plus the threshold-margin rule below | Discrete telemetry must not be hidden by a float tolerance |
+| Telemetry time | Fixed control-tick index and timestamp | Exact | Both paths use the same cadence |
+
+Yaw and health remain unavailable measurements and are excluded from parity
+claims. Their placeholder values cannot make the gate pass or fail.
+
+### Threshold-margin rule
+
+Exact byte agreement is necessary but not sufficient for threshold-derived
+fields. At horizon `H`, define conservative uncertainty margins from the
+precommitted maximum position bound:
+
+```text
+M_pair(H) = 2 * B_inf(H) + 0.0001 m
+M_sdf(H)  =     B_inf(H) + 0.0001 m
+```
+
+The pair margin follows the triangle inequality for two independently
+perturbed positions. The SDF margin uses the 1-Lipschitz distance property of
+the supported obstacle SDFs. The additional 0.1 mm prevents equality and
+rounding at the guard boundary from being accepted.
+
+For the CPU reference state in the same `windows-cuda` test process:
+
+- a pair-crash observation is admissible only when
+  `abs(pair_distance - 0.3 m) > M_pair(H)`;
+- an obstacle-crash observation is admissible only when
+  `abs(obstacle_sdf) > M_sdf(H)`;
+- `separation_warning_pairs` is admissible only when every eligible pair is
+  outside `[2.0 m - M_pair(H), 2.0 m + M_pair(H)]`;
+- `minimum_separation_exact` is admissible only when the true closest eligible
+  pair is outside `[8.0 m - M_pair(H), 8.0 m + M_pair(H)]`, matching
+  `OperationsMonitor::separation_search_distance`.
+
+A CPU/CUDA discrete mismatch fails immediately even inside a margin. Entering
+a margin with equal discrete values is recorded as `threshold_ambiguous`, not
+PASS. For crash, the checkpoint that first enters either crash margin and all
+later crash-state checkpoints in that trajectory are inadmissible because a
+near-boundary difference could irreversibly change the crash set and later
+cascade behavior. Such a trajectory cannot support GO.
+
+Dedicated semantic fixtures place cases on both sides of the 0.3 m, 0 m SDF,
+2.0 m, and 8.0 m thresholds outside the applicable margins. The crash fixture
+also includes the symmetric live/live cascade and wreck/live masking cases.
+The N progression uses scenarios whose reference checkpoints remain
+margin-safe; any planned run that becomes ambiguous is reported and makes that
+acceptance cell NO-GO rather than being silently excluded or rerun with a
+post-result tolerance.
+
+## 10. Verification and evidence
+
+Implementation follows test-first increments in the required order: common
+control facade, controller/cadence, physics, uploads, crashes, GCS adapter,
+asynchronous readback, then N = 25, 100, 2,000, and 10,000.
+
+The CPU-only `dev` matrix remains a regression gate, but it supplies no
+CPU/CUDA parity number. Every parity number is produced by the
+`windows-cuda`-built test or acceptance executable comparing CPU and CUDA
+instances initialized in the same process with the same seed, obstacles,
+targets, commands, and sampling ticks.
+
+Raw P3 CSV rows include N, seed, scenario, checkpoint tick/time, every measured
+continuous divergence and bound, threshold margins and ambiguity status,
+discrete mismatch counts, compiler flags, and outcome. The evidence record
+`docs/evidence/p3-cuda-parity.md` cites the immutable raw paths, exact command
+lines, source commit, hardware/toolchain manifest, all failed or ambiguous
+cells, and the final GO/NO-GO decision. Measured divergence is always printed
+beside the gate; `pass` without the measured value is not evidence.
+
+Existing CPU golden tests, seed-42 initialization tests, allocation probes,
+and renderer zero-copy tests remain unchanged and must pass. Renderer packers,
+shaders, assets, and R0-R11 presentation behavior are outside P3.
