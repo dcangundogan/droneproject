@@ -10,25 +10,23 @@
 #include "core/config.hpp"
 #include "core/state.hpp"
 #include "sim/controller.hpp"
+#include "sim/control_surface.hpp"
 #include "sim/obstacles.hpp"
 #include "sim/physics.hpp"
 #include "sim/spatial_grid.hpp"
 
 namespace drone {
 
-class Simulation {
+class Simulation : public ISwarmControl {
 public:
-    enum class FormationKind { grid, circle, v, column, arrow, helix, rings };
-
-    enum class TransitionPhase {
-        none,
-        elevate,
-        move,
-        descend,
-    };
-
     explicit Simulation(
         std::size_t count,
+        NeighborSearch neighbor_search = NeighborSearch::spatial_grid,
+        std::uint64_t seed = 42U
+    );
+    Simulation(
+        std::size_t count,
+        BackendKind backend,
         NeighborSearch neighbor_search = NeighborSearch::spatial_grid,
         std::uint64_t seed = 42U
     );
@@ -45,25 +43,38 @@ public:
     void formation_arrow(float spacing = 0.0F);
     void formation_helix();
     void formation_rings(float spacing = 0.0F);
-    void takeoff(std::span<const std::size_t> indices, float altitude);
-    void land(std::span<const std::size_t> indices);
-    void hold_position(std::span<const std::size_t> indices);
+    void takeoff(
+        std::span<const std::size_t> indices, float altitude) override;
+    void land(std::span<const std::size_t> indices) override;
+    void hold_position(std::span<const std::size_t> indices) override;
     void set_waypoint(
-        std::span<const std::size_t> indices, float x, float y, float z);
-    void set_altitude(std::span<const std::size_t> indices, float altitude);
-    void set_speed_limit(std::span<const std::size_t> indices, float speed);
-    void return_home(std::span<const std::size_t> indices);
+        std::span<const std::size_t> indices,
+        float x, float y, float z) override;
+    void set_altitude(
+        std::span<const std::size_t> indices, float altitude) override;
+    void set_speed_limit(
+        std::span<const std::size_t> indices, float speed) override;
+    void return_home(std::span<const std::size_t> indices) override;
     void set_formation(
         std::span<const std::size_t> indices, FormationKind formation,
-        float parameter = 0.0F);
+        float parameter = 0.0F) override;
     void detect_crashes() noexcept;
     void step();
 
     [[nodiscard]] const SwarmState& state() const noexcept { return physics_.state(); }
     [[nodiscard]] SwarmState& mutable_state() noexcept { return physics_.state(); }
     [[nodiscard]] float time() const noexcept { return time_; }
-    [[nodiscard]] TransitionPhase transition_phase() const noexcept {
+    [[nodiscard]] std::size_t drone_count() const noexcept override {
+        return state().size();
+    }
+    [[nodiscard]] CompletionResult completion(
+        std::span<const std::size_t> indices,
+        const CompletionGate& gate) override;
+    [[nodiscard]] TransitionPhase transition_phase() const noexcept override {
         return transition_phase_;
+    }
+    [[nodiscard]] double simulation_time() const noexcept override {
+        return static_cast<double>(time_);
     }
     [[nodiscard]] const std::vector<Obstacle>& obstacles() const noexcept {
         return obstacles_;

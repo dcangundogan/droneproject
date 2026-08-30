@@ -73,9 +73,9 @@ TEST_CASE("waypoint cancels an active formation transition", "[transition][phase
     drone::Simulation simulation(4);
     simulation.takeoff(8.0F);
     simulation.formation_grid();
-    REQUIRE(simulation.transition_phase() != drone::Simulation::TransitionPhase::none);
+    REQUIRE(simulation.transition_phase() != drone::TransitionPhase::none);
     simulation.set_waypoint(35.0F, 35.0F, 8.0F);
-    REQUIRE(simulation.transition_phase() == drone::Simulation::TransitionPhase::none);
+    REQUIRE(simulation.transition_phase() == drone::TransitionPhase::none);
 }
 
 // docs/collision-model.md: three separate distances are in play. These cases

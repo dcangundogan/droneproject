@@ -352,6 +352,7 @@ if(DRONE_BUILD_TESTS)
         tests/test_camera.cpp
         tests/test_camera_input.cpp
         tests/test_command_center.cpp
+        tests/test_control_surface.cpp
         tests/test_command_recording.cpp
         tests/test_selection_state.cpp
         tests/test_selection_marker.cpp

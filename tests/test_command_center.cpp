@@ -134,9 +134,9 @@ TEST_CASE("R8 indexed control never mutates untargeted drone state",
     REQUIRE(simulation.speed_limit(0) == Catch::Approx(2.0F));
     REQUIRE(simulation.speed_limit(1) != Catch::Approx(2.0F));
 
-    simulation.set_formation(target, drone::Simulation::FormationKind::v);
+    simulation.set_formation(target, drone::FormationKind::v);
     REQUIRE(simulation.transition_phase() !=
-            drone::Simulation::TransitionPhase::none);
+            drone::TransitionPhase::none);
     REQUIRE(state.target_x[1] == untouched_target_x);
     REQUIRE(state.target_y[1] == untouched_target_y);
     REQUIRE(state.target_z[1] == untouched_target_z);

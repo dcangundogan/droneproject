@@ -1,7 +1,5 @@
 #include "control/command_center.hpp"
 
-#include "sim/simulation.hpp"
-
 #include <algorithm>
 #include <numeric>
 #include <utility>
@@ -14,16 +12,16 @@ bool terminal(CommandStatus status) noexcept {
     return status == CommandStatus::completed || status == CommandStatus::failed;
 }
 
-Simulation::FormationKind formation_kind(CommandType type) {
+FormationKind formation_kind(CommandType type) {
     switch (type) {
-    case CommandType::formation_grid: return Simulation::FormationKind::grid;
-    case CommandType::formation_circle: return Simulation::FormationKind::circle;
-    case CommandType::formation_v: return Simulation::FormationKind::v;
-    case CommandType::formation_column: return Simulation::FormationKind::column;
-    case CommandType::formation_arrow: return Simulation::FormationKind::arrow;
-    case CommandType::formation_helix: return Simulation::FormationKind::helix;
-    case CommandType::formation_rings: return Simulation::FormationKind::rings;
-    default: return Simulation::FormationKind::grid;
+    case CommandType::formation_grid: return FormationKind::grid;
+    case CommandType::formation_circle: return FormationKind::circle;
+    case CommandType::formation_v: return FormationKind::v;
+    case CommandType::formation_column: return FormationKind::column;
+    case CommandType::formation_arrow: return FormationKind::arrow;
+    case CommandType::formation_helix: return FormationKind::helix;
+    case CommandType::formation_rings: return FormationKind::rings;
+    default: return FormationKind::grid;
     }
 }
 
@@ -209,7 +207,7 @@ CommandRecord* CommandCenter::find_record(std::uint64_t id) noexcept {
 }
 
 void CommandCenter::execute(
-    Simulation& simulation, PendingCommand& pending, CommandRecord& record) {
+    ISwarmControl& simulation, PendingCommand& pending, CommandRecord& record) {
     const auto indices = std::span<const std::size_t>{pending.indices};
     const auto& parameters = record.parameters;
     if (record.type == CommandType::takeoff) {
@@ -244,7 +242,7 @@ void CommandCenter::finish(
     active_.reset();
 }
 
-void CommandCenter::tick(Simulation& simulation, double simulation_time) {
+void CommandCenter::tick(ISwarmControl& simulation, double simulation_time) {
     if (!active_.has_value()) {
         if (pending_.empty()) return;
         active_ = std::move(pending_.front());
@@ -273,9 +271,8 @@ void CommandCenter::tick(Simulation& simulation, double simulation_time) {
         return;
     }
     if (pending.just_started) pending.just_started = false;
-    const CompletionResult completion = completion_reached(
-        simulation.state(), pending.indices, pending.gate,
-        simulation.transition_phase() != Simulation::TransitionPhase::none);
+    const CompletionResult completion = simulation.completion(
+        pending.indices, pending.gate);
     if (!completion.saw_active) {
         finish(pending, CommandStatus::failed, simulation_time,
                "target contains no active drones");

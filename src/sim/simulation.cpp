@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <stdexcept>
 #include <vector>
 
 namespace drone {
@@ -62,6 +63,22 @@ Simulation::Simulation(
     home_y_.resize(count);
     home_z_.resize(count);
     reset();
+}
+
+Simulation::Simulation(
+    std::size_t count, BackendKind backend,
+    NeighborSearch neighbor_search, std::uint64_t seed)
+    : Simulation(count, neighbor_search, seed) {
+    if (backend == BackendKind::cuda) {
+        throw std::logic_error(
+            "full-model CUDA simulation backend is not available until P3 Task 3");
+    }
+}
+
+CompletionResult Simulation::completion(
+    std::span<const std::size_t> indices, const CompletionGate& gate) {
+    return completion_reached(
+        state(), indices, gate, transition_phase_ != TransitionPhase::none);
 }
 
 void Simulation::reset() {

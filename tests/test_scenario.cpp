@@ -1,4 +1,5 @@
 #include "app/scenario.hpp"
+#include "sim/simulation.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 

@@ -1,0 +1,42 @@
+#pragma once
+
+#include "control/completion_gate.hpp"
+#include "core/backend.hpp"
+#include "core/state.hpp"
+#include "sim/obstacles.hpp"
+
+#include <cstddef>
+#include <optional>
+#include <span>
+
+namespace drone {
+
+struct SimulationStepInput {
+    std::span<const float> speed_limits;
+    std::span<const Obstacle> obstacles;
+    float control_dt = 0.02F;
+    float physics_dt = 0.004F;
+    std::size_t physics_substeps = 5;
+};
+
+// Internal full-model backend seam. Unlike ISwarmBackend, this represents one
+// complete controller tick and its reduced-order physics substeps. Host state
+// may be absent for a device-resident implementation.
+class ISimulationBackend {
+public:
+    virtual ~ISimulationBackend() = default;
+    virtual void reset(const SwarmState& initial_state) = 0;
+    virtual void step(const SimulationStepInput& input) = 0;
+    [[nodiscard]] virtual CompletionResult completion(
+        std::span<const std::size_t> indices,
+        const CompletionGate& gate,
+        bool transition_active) const = 0;
+    [[nodiscard]] virtual const SwarmState* host_state() const noexcept = 0;
+    [[nodiscard]] virtual SwarmState* mutable_host_state() noexcept = 0;
+    [[nodiscard]] virtual std::optional<DeviceSwarmView> device_state()
+        const noexcept {
+        return std::nullopt;
+    }
+};
+
+}  // namespace drone

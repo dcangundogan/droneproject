@@ -109,7 +109,7 @@
 - Produces: `FormationKind`, `TransitionPhase`, `ISwarmControl`, and internal `ISimulationBackend`; `CommandCenter::tick(ISwarmControl&, double)`.
 - Consumes: `CompletionGate`, `CompletionResult`, `Obstacle`, `SwarmState`, `DeviceSwarmView`, and existing subset command semantics.
 
-- [ ] **Step 1: Write a failing fake-surface command test.** Implement a minimal `RecordingControl : ISwarmControl` in `tests/test_control_surface.cpp`. Queue one request of every `CommandType`, tick the center, and assert the exact surface method, indices, and parameters. Name the production change that makes it fail: replacing `Simulation&` in `CommandCenter::tick/execute` with `ISwarmControl&`.
+- [x] **Step 1: Write a failing fake-surface command test.** Implement a minimal `RecordingControl : ISwarmControl` in `tests/test_control_surface.cpp`. Queue one request of every `CommandType`, tick the center, and assert the exact surface method, indices, and parameters. Name the production change that makes it fail: replacing `Simulation&` in `CommandCenter::tick/execute` with `ISwarmControl&`.
 
   ```cpp
   class RecordingControl final : public drone::ISwarmControl {
@@ -124,15 +124,15 @@
   };
   ```
 
-- [ ] **Step 2: Run RED.**
+- [x] **Step 2: Run RED.**
 
   Run: `cmake --build --preset dev && ctest --preset dev -R "(control_surface|command center)" --output-on-failure`
 
   Expected: compilation fails because `ISwarmControl` does not exist.
 
-- [ ] **Step 3: Define the surface with no state-view leakage.** Move `FormationKind` and `TransitionPhase` out of the concrete class into `control_surface.hpp`. Include subset-aware command methods, `completion`, `transition_phase`, `simulation_time`, and `drone_count`; do not include `state()`, `FrameView`, or device pointers.
+- [x] **Step 3: Define the surface with no state-view leakage.** Move `FormationKind` and `TransitionPhase` out of the concrete class into `control_surface.hpp`. Include subset-aware command methods, `completion`, `transition_phase`, `simulation_time`, and `drone_count`; do not include `state()`, `FrameView`, or device pointers.
 
-- [ ] **Step 4: Make `Simulation` implement the surface and preserve its public defaults.** Keep `Simulation(count, NeighborSearch, seed)` as CPU shorthand and add:
+- [x] **Step 4: Make `Simulation` implement the surface and preserve its public defaults.** Keep `Simulation(count, NeighborSearch, seed)` as CPU shorthand and add:
 
   ```cpp
   Simulation(std::size_t count, BackendKind backend,
@@ -142,15 +142,15 @@
 
   At this task, reject `BackendKind::cuda` with a clear logic error until Task 3 supplies the backend. Delegate completion to existing `completion_reached(state(), ...)` and preserve current transition ordering.
 
-- [ ] **Step 5: Refactor `CommandCenter` and `ScenarioRunner`.** `CommandCenter` calls only `ISwarmControl`. `ScenarioRunner` builds `all_indices_` from `drone_count()` and calls `completion()` instead of reading `Simulation::state()`. Keep command timeout/dwell/tick behavior unchanged.
+- [x] **Step 5: Refactor `CommandCenter` and `ScenarioRunner`.** `CommandCenter` calls only `ISwarmControl`. `ScenarioRunner` builds `all_indices_` from `drone_count()` and calls `completion()` instead of reading `Simulation::state()`. Keep command timeout/dwell/tick behavior unchanged.
 
-- [ ] **Step 6: Run GREEN plus CPU regressions.**
+- [x] **Step 6: Run GREEN plus CPU regressions.**
 
   Run: `cmake --build --preset dev && ctest --preset dev -R "(control_surface|command center|scenario|phase3|golden|seeded|allocation)" --output-on-failure`
 
   Expected: PASS with unchanged CPU traces and command completion ticks.
 
-- [ ] **Step 7: Commit.**
+- [x] **Step 7: Commit.**
 
   ```powershell
   git add CMakeLists.txt src/sim/control_surface.hpp src/sim/simulation_backend.hpp src/sim/simulation.hpp src/sim/simulation.cpp src/control/command_center.hpp src/control/command_center.cpp src/app/scenario.hpp src/app/scenario.cpp tests/test_control_surface.cpp tests/test_command_center.cpp tests/test_scenario.cpp
