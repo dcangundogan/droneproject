@@ -107,18 +107,50 @@ class ForecastArithmetic(unittest.TestCase):
         self.raw = self.dir / "raw"
         self.out = self.dir / "forecast.md"
 
-    def test_zero_errors_give_zero_exponent_and_epsilon_forecast(self) -> None:
+    def test_all_zero_errors_are_not_estimable(self) -> None:
+        # With no checkpoint where both cells measured something, the exponent
+        # would only measure the epsilon guard. The record says so rather than
+        # substituting a value that could read as a pass.
         write_raw(self.raw / "n-25" / "parity.csv", 25, {})
         write_raw(self.raw / "n-100" / "parity.csv", 100, {})
         result = run_forecast(self.raw, self.out)
         self.assertEqual(result.returncode, 0, result.stderr)
         rows = read_forecast_csv(self.out)
-        # ln(eps/eps)/ln 4 = 0, so q clamps to 0 and the forecast is epsilon.
-        self.assertAlmostEqual(float(rows["position_rms@2000"]["exponent"]), 0.0)
+        for key in ("position_rms@2000", "position_max@10000"):
+            self.assertEqual(rows[key]["verdict"], "not_estimable")
+            self.assertEqual(rows[key]["exponent"], "")
+            self.assertEqual(rows[key]["forecast"], "")
+        self.assertIn("not_estimable", self.out.read_text(encoding="utf-8"))
+        # The summary must never describe an unprojected forecast as a pass.
+        summary = result.stdout.lower()
+        self.assertIn("not estimable", summary)
+        self.assertNotIn("all within", summary)
+
+    def test_a_zero_reference_cell_is_not_estimable_even_with_signal(self) -> None:
+        # N=100 diverges but N=25 is bit-identical: this is exactly the epsilon
+        # artefact that produced a 1.99e5 m forecast on the real data.
+        write_raw(self.raw / "n-25" / "parity.csv", 25, {})
+        write_raw(self.raw / "n-100" / "parity.csv", 100,
+                  {h: (1e-6, 5e-6) for h in HORIZONS})
+        result = run_forecast(self.raw, self.out)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rows = read_forecast_csv(self.out)
+        self.assertEqual(rows["position_rms@2000"]["verdict"], "not_estimable")
+
+    def test_only_informative_checkpoints_set_the_exponent(self) -> None:
+        # H=30 would give the largest ratio but N=25 measured zero there, so it
+        # carries no information and must not drive the exponent.
+        write_raw(self.raw / "n-25" / "parity.csv", 25,
+                  {10.0: (3e-9, 7e-9), 2.0: (3e-9, 7e-9)})
+        write_raw(self.raw / "n-100" / "parity.csv", 100,
+                  {10.0: (15e-9, 31e-9), 2.0: (15e-9, 31e-9),
+                   30.0: (1e-3, 1e-3)})
+        result = run_forecast(self.raw, self.out)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rows = read_forecast_csv(self.out)
         self.assertAlmostEqual(
-            float(rows["position_rms@2000"]["forecast"]), EPSILON, places=15)
-        self.assertAlmostEqual(
-            float(rows["position_max@10000"]["forecast"]), EPSILON, places=15)
+            float(rows["position_rms@2000"]["exponent"]), 1.0, places=5)
+        self.assertEqual(rows["position_rms@2000"]["verdict"], "within")
 
     def test_decreasing_error_clamps_the_exponent_at_zero(self) -> None:
         write_raw(self.raw / "n-25" / "parity.csv", 25,
@@ -178,8 +210,10 @@ class ForecastArithmetic(unittest.TestCase):
         # Only H=10 and H=2 carry signal; a tool reading the wrong checkpoint
         # would forecast zero for one of the two targets.
         write_raw(self.raw / "n-25" / "parity.csv", 25,
+                  {h: (1e-6, 1e-6) for h in HORIZONS} |
                   {10.0: (1e-6, 1e-6), 2.0: (5e-7, 5e-7)})
         write_raw(self.raw / "n-100" / "parity.csv", 100,
+                  {h: (2e-6, 2e-6) for h in HORIZONS} |
                   {10.0: (4e-6, 4e-6), 2.0: (2e-6, 2e-6)})
         result = run_forecast(self.raw, self.out)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -196,9 +230,9 @@ class ForecastArithmetic(unittest.TestCase):
         # is a pass rather than a NO-GO.
         target = max_bound(10.0)
         write_raw(self.raw / "n-25" / "parity.csv", 25,
-                  {10.0: (0.0, target - EPSILON)})
+                  {10.0: (1e-9, target - EPSILON)})
         write_raw(self.raw / "n-100" / "parity.csv", 100,
-                  {10.0: (0.0, target - EPSILON)})
+                  {10.0: (1e-9, target - EPSILON)})
         result = run_forecast(self.raw, self.out)
         self.assertEqual(result.returncode, 0, result.stderr)
         rows = read_forecast_csv(self.out)

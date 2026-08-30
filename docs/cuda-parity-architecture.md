@@ -372,6 +372,46 @@ P3 records NO-GO immediately and does not spend the remaining schedule running
 large cells. A passing forecast is only permission to run the large cells; it
 does not replace their measured gates.
 
+#### Amendment, 2026-08-30: checkpoints where the estimator is undefined
+
+**This paragraph was added after the small cells were measured, and is
+therefore a post-hoc change to a precommitted rule.** It was authorised by the
+user on 2026-08-30 after the first small-cell run, and is recorded here rather
+than applied silently. Evidence:
+`docs/evidence/p3-small-cell-acceptance.md`. It must be carried into the
+manuscript's Limitations section.
+
+The measured N=25 cell was bit-identical to the strict CPU reference at every
+checkpoint, so `error_25(H)` was exactly zero throughout. The exponent then
+reduces to `ln((error_100(H) + eps) / eps) / ln 4`, which measures the N=100
+divergence against the guard constant instead of against a measured N=25
+divergence. Extrapolating that exponent to a 100x agent ratio produced a
+forecast of `1.99e5 m`, which is an artefact of fitting a power law through an
+exactly-zero point, not a prediction.
+
+The estimator is defined only where both cells actually measured something.
+A checkpoint is therefore **informative** only when `error_25(H) > 0` **and**
+`error_100(H) > 0`; `q` is estimated over informative checkpoints alone.
+
+- If at least one informative checkpoint exists, the rule above is unchanged,
+  including its NO-GO on a forecast that exceeds a large-cell bound.
+- If no informative checkpoint exists, the forecast is recorded as
+  `not_estimable`. It is **not** replaced by a substitute exponent, a default
+  growth assumption, or any other value that would let it read as a pass.
+
+`not_estimable` does not block the large cells, because there is no measured
+growth that predicts failure — but it does remove the early-stop protection
+the schedule assumed. Two consequences are binding:
+
+1. The large cells are then gated **only** by their own measured `B_rms(H)`
+   and `B_inf(H)`, which was always the real evidence.
+2. Cells are still run smallest first, so N=2,000 must be clean before
+   N=10,000 is attempted. The cheap cell keeps a genuine divergence visible
+   early even without a usable forecast.
+
+The manuscript must state that the pre-large forecast could not be estimated,
+and why, rather than reporting that a forecast passed.
+
 ## 10. Verification and evidence
 
 Implementation follows test-first increments in the required order: common

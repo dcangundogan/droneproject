@@ -89,10 +89,26 @@ Reporting only (2) would tell a reader that CUDA parity degrades with scale.
 The measurements say the opposite. Reporting only (1) would hide that the
 early-stop protection the schedule relied on did not function.
 
-**A decision is required before P3 continues.** The architecture record
-explicitly forbids altering a tolerance or rerunning with changed scenarios
-after a red result, so neither was done. The open question is whether the
-forecast's domain assumption — that both small cells produce a measurable
-divergence — should be addressed in the architecture record before the large
-cells run, and if so, how. That change would be made after seeing data and must
-therefore be authorised and recorded as such, or explicitly declined.
+## Resolution
+
+The user was presented with the choice between recording the NO-GO as computed
+and amending the forecast rule, and authorised the amendment on 2026-08-30. It
+is written into `docs/cuda-parity-architecture.md` under
+*"Amendment, 2026-08-30: checkpoints where the estimator is undefined"*,
+explicitly marked as a post-hoc change to a precommitted rule.
+
+The amendment does not widen any bound and does not substitute a friendlier
+exponent. It restricts the exponent estimate to checkpoints where **both**
+cells measured a nonzero divergence, and where none exists reports the
+forecast as `not_estimable` rather than as any value that could read as a
+pass. No tolerance, scenario, or seed was changed, and the raw evidence above
+was not re-run.
+
+Regenerated under the amended rule, all four projections are `not_estimable`:
+`docs/evidence/p3-divergence-forecast.md`. Two consequences are binding and
+carry into the manuscript's Limitations section:
+
+1. The large cells are gated only by their own measured `B_rms(H)` and
+   `B_inf(H)`.
+2. The early-stop protection the schedule assumed does not apply, so cells are
+   run smallest first and N=2,000 must be clean before N=10,000 is attempted.

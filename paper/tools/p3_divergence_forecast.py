@@ -13,10 +13,16 @@ N=10,000 forecast the H=2 s checkpoint. Bounds are taken from the raw rows
 rather than recomputed here, so the C++ gate stays the single source of truth
 for the tolerance formulas.
 
+Per the 2026-08-30 amendment in that record, the exponent is estimated only
+over checkpoints where both cells measured a nonzero divergence. Where either
+measured exactly zero the ratio is set by the epsilon guard rather than by the
+data. If no such checkpoint exists the forecast is reported `not_estimable`
+and no substitute value is invented.
+
 The tool never writes to its inputs. It exits nonzero when the inputs are not
-two clean small cells, or when a forecast exceeds the bound of the cell it
-projects onto: that is the early NO-GO, taken before the schedule is spent on
-the large runs.
+two clean small cells, or when an estimable forecast exceeds the bound of the
+cell it projects onto: that is the early NO-GO, taken before the schedule is
+spent on the large runs.
 """
 
 from __future__ import annotations
@@ -164,10 +170,24 @@ def load_cell(path: Path) -> dict:
     }
 
 
-def exponent(small: dict, reference: dict, metric: str) -> float:
-    """Worst growth exponent over the checkpoints both cells share."""
+def informative_horizons(small: dict, reference: dict, metric: str) -> list[float]:
+    """Checkpoints where both cells actually measured a divergence.
+
+    Where either cell measured exactly zero, the ratio is set by the epsilon
+    guard rather than by the data, so it says nothing about how divergence
+    scales with agent count. See the 2026-08-30 amendment in
+    docs/cuda-parity-architecture.md.
+    """
+    return [horizon for horizon in EXPECTED_HORIZONS
+            if float(small["rows"][horizon][metric]) > 0.0
+            and float(reference["rows"][horizon][metric]) > 0.0]
+
+
+def exponent(small: dict, reference: dict, metric: str,
+             horizons: list[float]) -> float:
+    """Worst growth exponent over the informative checkpoints."""
     worst = 0.0
-    for horizon in EXPECTED_HORIZONS:
+    for horizon in horizons:
         low = float(small["rows"][horizon][metric]) + EPSILON
         high = float(reference["rows"][horizon][metric]) + EPSILON
         worst = max(worst, max(0.0, math.log(high / low) / math.log(AGENT_RATIO)))
@@ -177,24 +197,34 @@ def exponent(small: dict, reference: dict, metric: str) -> float:
 def build_report(small: dict, reference: dict) -> list[dict]:
     report = []
     for metric in METRICS:
-        power = exponent(small, reference, metric)
+        horizons = informative_horizons(small, reference, metric)
+        power = exponent(small, reference, metric, horizons) if horizons else None
         for drones, horizon in TARGETS:
             row = reference["rows"][horizon]
-            measured = float(row[metric]) + EPSILON
-            forecast = measured * (drones / REFERENCE_DRONES) ** power
             bound = float(row[metric + "_bound"])
-            report.append({
+            entry = {
                 "metric": metric,
                 "target_drones": drones,
                 "source_horizon": horizon,
                 "error_25": float(small["rows"][horizon][metric]),
                 "error_100": float(reference["rows"][horizon][metric]),
-                "exponent": power,
-                "forecast": forecast,
+                "informative_checkpoints": len(horizons),
                 "bound": bound,
-                # The gates are inclusive, so equality is within.
-                "verdict": "within" if forecast <= bound else "exceeds",
-            })
+            }
+            if power is None:
+                # Deliberately left empty: no substitute exponent, no default
+                # growth assumption, nothing that could be read as a pass.
+                entry.update({"exponent": None, "forecast": None,
+                              "verdict": "not_estimable"})
+            else:
+                forecast = (float(row[metric]) + EPSILON) *                     (drones / REFERENCE_DRONES) ** power
+                entry.update({
+                    "exponent": power,
+                    "forecast": forecast,
+                    # The gates are inclusive, so equality is within.
+                    "verdict": "within" if forecast <= bound else "exceeds",
+                })
+            report.append(entry)
     return report
 
 
@@ -215,11 +245,14 @@ def write_artifacts(out: Path, small: dict, reference: dict,
     with csv_path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=(
             "metric", "target_drones", "source_horizon", "error_25",
-            "error_100", "exponent", "forecast", "bound", "verdict"))
+            "error_100", "informative_checkpoints", "exponent", "forecast",
+            "bound", "verdict"))
         writer.writeheader()
         for row in report:
-            writer.writerow({key: repr(value) if isinstance(value, float)
-                             else value for key, value in row.items()})
+            writer.writerow({
+                key: "" if value is None
+                else repr(value) if isinstance(value, float) else value
+                for key, value in row.items()})
 
     lines = [
         "# P3 small-N divergence forecast",
@@ -236,16 +269,29 @@ def write_artifacts(out: Path, small: dict, reference: dict,
         "",
         "## Forecast",
         "",
-        "| Metric | Target N | Source H | error(25) | error(100) | q | Forecast | Bound | Verdict |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|---|",
+        "| Metric | Target N | Source H | error(25) | error(100) | Informative | q | Forecast | Bound | Verdict |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---|",
     ]
     for row in report:
+        power = "n/a" if row["exponent"] is None else f"{row['exponent']:.6g}"
+        forecast = ("n/a" if row["forecast"] is None
+                    else f"{row['forecast']:.6g}")
         lines.append(
             f"| {row['metric']} | {row['target_drones']} | "
             f"{row['source_horizon']} s | {row['error_25']:.6g} | "
-            f"{row['error_100']:.6g} | {row['exponent']:.6g} | "
-            f"{row['forecast']:.6g} | {row['bound']:.6g} | "
+            f"{row['error_100']:.6g} | {row['informative_checkpoints']} | "
+            f"{power} | {forecast} | {row['bound']:.6g} | "
             f"{row['verdict']} |")
+    if any(row["verdict"] == "not_estimable" for row in report):
+        lines += [
+            "",
+            "> **The forecast is not estimable.** No checkpoint had a measured",
+            "> divergence in both cells, so the growth exponent would only",
+            "> describe the epsilon guard. Per the 2026-08-30 amendment in",
+            "> `docs/cuda-parity-architecture.md` no substitute value is used:",
+            "> the large cells are gated only by their own measured bounds, and",
+            "> the early-stop protection the schedule assumed does not apply.",
+        ]
 
     lines += ["", "## Consecutive-checkpoint growth", "",
               "Reported so the fitted exponent is not the only visible",
@@ -311,7 +357,19 @@ def main(argv: list[str]) -> int:
             return 1
 
         write_artifacts(out, cells[25], cells[REFERENCE_DRONES], report)
-        print(f"forecast written to {out} ({len(report)} projections, all within)")
+        estimable = [row for row in report if row["verdict"] != "not_estimable"]
+        if not estimable:
+            # Never summarise this as a pass: nothing was projected.
+            print(f"forecast written to {out}: NOT ESTIMABLE for all "
+                  f"{len(report)} projections; no checkpoint had a measured "
+                  "divergence in both cells. The large cells are gated only "
+                  "by their own measured bounds.")
+        elif len(estimable) != len(report):
+            print(f"forecast written to {out}: {len(estimable)} projection(s) "
+                  f"within bound, {len(report) - len(estimable)} not estimable")
+        else:
+            print(f"forecast written to {out} "
+                  f"({len(report)} projections, all within)")
         return 0
     except ForecastError as error:
         print(f"p3-divergence-forecast: {error}", file=sys.stderr)
