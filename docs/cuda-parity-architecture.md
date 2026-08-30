@@ -135,23 +135,38 @@ drone indices in CPU order instead of the nondeterministic atomic-scatter order
 used by the simplified backend today.
 
 P3 numeric comparison is scoped to one `windows-cuda` build. CPU and CUDA
-objects are instantiated in the same `swarm_tests.exe`; results from the GNU
-`dev` preset are never compared with Windows CUDA results. The CPU model and
-CUDA host code use the same MSVC compiler selected by the preset, while device
-code uses that preset's NVCC with the same MSVC host compiler. The evidence
-manifest records the exact MSVC, NVCC, CUDA runtime, driver, GPU, build type,
-and preset versions.
+objects are instantiated in the same dedicated `p3-parity-tests.exe`; results
+from the GNU `dev` preset are never compared with Windows CUDA results. The CPU
+model and CUDA host code use the same MSVC compiler selected by the preset,
+while device code uses that preset's NVCC with the same MSVC host compiler. The
+evidence manifest records the exact MSVC, NVCC, CUDA runtime, driver, GPU,
+build type, and preset versions.
 
 Floating-point contraction is controlled explicitly in CMake for the parity
-model sources:
+model sources. P3 chooses the separate-parity-translation-unit option rather
+than changing the production objects measured by P1:
 
-- MSVC CPU controller and physics sources: `/fp:strict`.
+- The production `swarm_core`, `swarm-benchmark`, and normal `swarm_tests`
+  targets retain their current MSVC flags. In particular, the
+  `ControllerCpu` and `PhysicsEngine` objects called by P1 end-to-end mode are
+  not rebuilt with `/fp:strict`; the command and measurements retained in
+  `out/p1-cpu-end-to-end-release.csv` remain reproducible under their recorded
+  build contract.
+- A dedicated `p3_parity_core` target compiles the same CPU simulation sources
+  into separate objects for `p3-parity-tests.exe`, with `/fp:strict`. The
+  production and parity variants are linked into different executables, so
+  their duplicate symbols never coexist in one link.
 - NVCC CUDA simulation kernels: `--fmad=false --prec-div=true --prec-sqrt=true`.
 - `--use_fast_math` is prohibited for the parity kernels.
 
-The implementation will add source-scoped CMake options rather than assume
-these flags are defaults. A configuration test will fail if `/fp:strict` or
-`--fmad=false` is removed. Renderer CUDA sources retain their existing flags.
+This choice preserves P1 performance provenance while still giving the CUDA
+formula port a contraction-controlled CPU reference compiled from the same
+source revision. It does not assume `/fp:strict` is performance-inert and does
+not require a P1 evidence addendum because no P1-measured target receives the
+flag. The implementation will add target- and source-scoped CMake options
+rather than assume these flags are defaults. A configuration test will fail if
+`/fp:strict` or `--fmad=false` is removed from the parity targets. Renderer CUDA
+sources retain their existing flags.
 
 ## 6. Control cadence
 
@@ -222,13 +237,16 @@ B_inf(H) = min(0.050 m, 2 * B_rms(H))
 `B_rms` applies to the three-dimensional position RMS over all drones and all
 checkpoints up to `H`. `B_inf` applies to the maximum Euclidean position error
 of any one drone at the checkpoint. Thus the short-horizon gate is about 1 mm
-instead of inheriting the long-horizon 5 cm limit immediately, while the
-long-horizon ceiling remains 5 cm.
+instead of inheriting a 5 cm allowance immediately. Above approximately
+61.25 s, `B_rms` reaches 5 cm, but the simultaneously required 5 cm maximum
+per-drone `B_inf` bound is the binding constraint because maximum error is
+always at least RMS. The long-horizon gate is therefore tighter than a 5 cm RMS
+ceiling by itself.
 
 The parity runner records measured values, the applicable bound, and the
-measured/bound ratio at `H = 0.02, 0.10, 1, 5, 10, 30, 60 s` when present, plus
-the final checkpoint. Every available checkpoint must pass; a final RMS alone
-cannot hide earlier divergence.
+measured/bound ratio at `H = 0.02, 0.10, 1, 2, 5, 10, 30, 60 s` when present,
+plus the final checkpoint. Every available checkpoint must pass; a final RMS
+alone cannot hide earlier divergence.
 
 | Field | Comparison | Precommitted gate | Rationale |
 |---|---|---:|---|
@@ -297,6 +315,62 @@ The N progression uses scenarios whose reference checkpoints remain
 margin-safe; any planned run that becomes ambiguous is reported and makes that
 acceptance cell NO-GO rather than being silently excluded or rerun with a
 post-result tolerance.
+
+A continuously interpreted real collision must pass through the crash margin
+on its way to the 0.3 m threshold. Consequently, P3 cannot use a scale run that
+actually contains a collision as admissible crash-parity evidence. Crash
+semantics are established by the deliberately margin-safe fixtures on both
+sides of the thresholds, including cascade masking; scale parity is established
+by crash-free, margin-safe runs. The scale runs do not validate collision-event
+statistics. This limitation cross-references claim C15 in
+`docs/paper-claims.md`: any collision number must still name the 0.3 m legacy
+trigger or the separate 0.654 m conservative contact threshold, and P3 does not
+make those two counters interchangeable. `docs/evidence/p3-cuda-parity.md` and
+the manuscript Limitations section must state this fixture-versus-scale split
+explicitly.
+
+### Horizon and early-stop plan
+
+The progression does not run every N for 60 simulated seconds. Planned
+horizons and CPU scheduling estimates are fixed before results as follows:
+
+| N | Planned H | Control ticks | Estimated CPU-reference wall time | Execution allowance |
+|---:|---:|---:|---:|---:|
+| 25 | 60 s | 3,000 | 0.09 s | 0.5 s |
+| 100 | 60 s | 3,000 | 0.41 s | 2 s |
+| 2,000 | 10 s | 500 | 1.74 s | 10 s |
+| 10,000 | 2 s | 100 | 1.99 s | 20 s |
+
+The estimates use the retained P1 MSVC Release end-to-end aggregate means of
+0.13635 ms per 20 ms tick at N=100 and 1.64519 ms at N=1,000. The pre-result
+scheduling model is `tick_ms(N) = 0.13635 * (N / 100)^1.081561`; wall time is
+`tick_ms * H / 0.020 / 1000`. These are workload-planning estimates, not P3
+measurements or manuscript performance evidence. The larger allowances account
+for P3 obstacle, command, comparison, and artifact work absent from the P1
+takeoff smoke. Exceeding an allowance is recorded but does not alter a numeric
+parity tolerance.
+
+N=25 and N=100 complete before either large cell. Their measured `B_rms` and
+`B_inf` divergence curves versus H are written to immutable raw CSV and a
+committed `docs/evidence/p3-divergence-forecast.md` before N=2,000 or N=10,000
+runs. With `epsilon = 1e-9 m`, define separately for RMS and maximum error:
+
+```text
+q = max over common small-N checkpoints of
+    max(0, ln((error_100(H) + epsilon) /
+              (error_25(H)  + epsilon)) / ln(4))
+
+forecast(N, H) = (error_100(H) + epsilon) * (N / 100)^q
+```
+
+The forecast uses the measured H=10 s checkpoint for N=2,000 and H=2 s
+checkpoint for N=10,000. The record also reports every consecutive-checkpoint
+growth slope at N=25 and N=100, rather than only the fitted exponent. If either
+small-N cell fails, becomes threshold-ambiguous, or if either precommitted
+forecast exceeds its corresponding `B_rms(H)` or `B_inf(H)` large-cell bound,
+P3 records NO-GO immediately and does not spend the remaining schedule running
+large cells. A passing forecast is only permission to run the large cells; it
+does not replace their measured gates.
 
 ## 10. Verification and evidence
 
