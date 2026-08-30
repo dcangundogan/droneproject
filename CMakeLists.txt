@@ -107,18 +107,18 @@ function(drone_enable_warnings target)
     endif()
 endfunction()
 
-function(drone_enable_sanitizers target)
-    if(NOT DRONE_ENABLE_SANITIZERS)
-        return()
-    endif()
+# Applied to every target rather than per target. The per-target form silently
+# skipped any executable whose author forgot the call: swarm-benchmark compiled
+# against instrumented objects and then failed to link the ASan runtime.
+if(DRONE_ENABLE_SANITIZERS)
     if(MSVC)
-        target_compile_options(${target} PRIVATE /fsanitize=address)
-        target_link_options(${target} PRIVATE /fsanitize=address)
+        add_compile_options(/fsanitize=address)
+        add_link_options(/fsanitize=address)
     else()
-        target_compile_options(${target} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
-        target_link_options(${target} PRIVATE -fsanitize=address,undefined)
+        add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
+        add_link_options(-fsanitize=address,undefined)
     endif()
-endfunction()
+endif()
 
 set(
     DRONE_CORE_SOURCES
@@ -170,7 +170,6 @@ target_compile_definitions(
         DRONE_SYSTEM_VERSION="${CMAKE_SYSTEM_VERSION}"
 )
 drone_enable_warnings(swarm_core)
-drone_enable_sanitizers(swarm_core)
 find_package(OpenMP QUIET)
 if(OpenMP_CXX_FOUND)
     target_link_libraries(swarm_core PUBLIC OpenMP::OpenMP_CXX)
@@ -213,7 +212,6 @@ target_compile_definitions(
     render_core PRIVATE DRONE_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets"
 )
 drone_enable_warnings(render_core)
-drone_enable_sanitizers(render_core)
 
 add_library(render_gl
     src/render/drone_renderer.cpp
@@ -234,7 +232,6 @@ add_library(render_gl
 target_link_libraries(render_gl PUBLIC render_core glad glfw imgui imguizmo)
 target_include_directories(render_gl PRIVATE "${stb_SOURCE_DIR}")
 drone_enable_warnings(render_gl)
-drone_enable_sanitizers(render_gl)
 
 add_executable(drone-view src/app/view_main.cpp)
 target_link_libraries(drone-view PRIVATE render_gl)
@@ -242,7 +239,6 @@ target_compile_definitions(
     drone-view PRIVATE DRONE_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets"
 )
 drone_enable_warnings(drone-view)
-drone_enable_sanitizers(drone-view)
 
 if(DRONE_ENABLE_CUDA)
     enable_language(CUDA)
@@ -318,7 +314,6 @@ target_compile_definitions(
     drone-sim PRIVATE DRONE_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets"
 )
 drone_enable_warnings(drone-sim)
-drone_enable_sanitizers(drone-sim)
 
 if(DRONE_BUILD_TESTS)
     include(CTest)
@@ -401,7 +396,6 @@ if(DRONE_BUILD_TESTS)
     )
     target_link_libraries(swarm_tests PRIVATE swarm_core render_core Catch2::Catch2WithMain)
     drone_enable_warnings(swarm_tests)
-    drone_enable_sanitizers(swarm_tests)
 
     list(APPEND CMAKE_MODULE_PATH "${Catch2_SOURCE_DIR}/extras")
     include(Catch)
@@ -575,7 +569,9 @@ if(DRONE_BUILD_TESTS)
         )
     endif()
 
-    if(DRONE_POWERSHELL_EXECUTABLE)
+    # Windows-only: the gate drives a PowerShell script with .cmd fakes, so it
+    # is meaningless where pwsh exists but cmd.exe does not.
+    if(DRONE_POWERSHELL_EXECUTABLE AND CMAKE_HOST_WIN32)
         add_test(
             NAME p3_acceptance_orchestration
             COMMAND "${CMAKE_COMMAND}"
@@ -588,7 +584,9 @@ if(DRONE_BUILD_TESTS)
             p3_acceptance_orchestration PROPERTIES
             LABELS "p3;parity;tools;integration"
         )
+    endif()
 
+    if(DRONE_POWERSHELL_EXECUTABLE)
         add_test(
             NAME p2_batch_runner
             COMMAND "${CMAKE_COMMAND}"
