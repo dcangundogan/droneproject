@@ -48,6 +48,21 @@
       }
     },
     {
+      "name": "windows-cuda-ci",
+      "inherits": "base",
+      "displayName": "Windows MSVC + CUDA (CI, Ninja, nvcc from PATH)",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "DRONE_ENABLE_CUDA": "ON",
+        "DRONE_CUDA_ARCHITECTURES": "86;89"
+      }
+    },
+    {
       "name": "linux-gcc",
       "inherits": "base",
       "displayName": "Linux GCC Release",
@@ -77,7 +92,10 @@
     }
   ],
   "buildPresets": [
-    { "name": "dev", "configurePreset": "dev" },
+    {
+      "name": "dev",
+      "configurePreset": "dev"
+    },
     {
       "name": "windows-msvc",
       "configurePreset": "windows-msvc",
@@ -88,36 +106,64 @@
       "configurePreset": "windows-cuda",
       "configuration": "Release"
     },
-    { "name": "linux-gcc", "configurePreset": "linux-gcc" },
-    { "name": "sanitizers", "configurePreset": "sanitizers" }
+    {
+      "name": "windows-cuda-ci",
+      "configurePreset": "windows-cuda-ci"
+    },
+    {
+      "name": "linux-gcc",
+      "configurePreset": "linux-gcc"
+    },
+    {
+      "name": "sanitizers",
+      "configurePreset": "sanitizers"
+    }
   ],
   "testPresets": [
     {
       "name": "dev",
       "configurePreset": "dev",
-      "output": { "outputOnFailure": true }
+      "output": {
+        "outputOnFailure": true
+      }
     },
     {
       "name": "windows-msvc",
       "configurePreset": "windows-msvc",
       "configuration": "Release",
-      "output": { "outputOnFailure": true }
+      "output": {
+        "outputOnFailure": true
+      }
     },
     {
       "name": "windows-cuda",
       "configurePreset": "windows-cuda",
       "configuration": "Release",
-      "output": { "outputOnFailure": true }
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "windows-cuda-ci",
+      "configurePreset": "windows-cuda-ci",
+      "configuration": "Release",
+      "output": {
+        "outputOnFailure": true
+      }
     },
     {
       "name": "linux-gcc",
       "configurePreset": "linux-gcc",
-      "output": { "outputOnFailure": true }
+      "output": {
+        "outputOnFailure": true
+      }
     },
     {
       "name": "sanitizers",
       "configurePreset": "sanitizers",
-      "output": { "outputOnFailure": true }
+      "output": {
+        "outputOnFailure": true
+      }
     }
   ]
 }
