@@ -120,8 +120,8 @@ function(drone_enable_sanitizers target)
     endif()
 endfunction()
 
-add_library(
-    swarm_core
+set(
+    DRONE_CORE_SOURCES
     src/app/experiment.cpp
     src/app/options.cpp
     src/app/run_metadata.cpp
@@ -149,6 +149,7 @@ add_library(
     src/sim/subset_control.cpp
     src/sim/transitions.cpp
 )
+add_library(swarm_core ${DRONE_CORE_SOURCES})
 target_include_directories(
     swarm_core
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src"
@@ -244,6 +245,16 @@ drone_enable_sanitizers(drone-view)
 if(DRONE_ENABLE_CUDA)
     enable_language(CUDA)
     find_package(CUDAToolkit REQUIRED)
+    # Full-model parity kernels are added to p3_parity_core in Task 3. Declare
+    # their non-contracting FP policy now so the build contract precedes the
+    # implementation and cannot silently inherit NVCC's FMA default.
+    set_property(
+        SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/cuda/simulation_kernels.cu"
+        APPEND PROPERTY COMPILE_OPTIONS
+            --fmad=false
+            --prec-div=true
+            --prec-sqrt=true
+    )
     target_sources(
         swarm_core PRIVATE
         src/cuda/backend_cuda.cu
@@ -382,6 +393,75 @@ if(DRONE_BUILD_TESTS)
     list(APPEND CMAKE_MODULE_PATH "${Catch2_SOURCE_DIR}/extras")
     include(Catch)
     catch_discover_tests(swarm_tests)
+
+    if(DRONE_ENABLE_CUDA)
+        add_library(
+            p3_parity_core STATIC
+            ${DRONE_CORE_SOURCES}
+            src/render/assets/manifests.cpp
+            src/render/environment/pack.cpp
+        )
+        target_include_directories(
+            p3_parity_core
+            PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src"
+            PRIVATE "${picojson_SOURCE_DIR}"
+        )
+        target_link_libraries(p3_parity_core PUBLIC ixwebsocket::ixwebsocket)
+        target_compile_definitions(
+            p3_parity_core PRIVATE
+                DRONE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+                DRONE_COMPILER_ID="${CMAKE_CXX_COMPILER_ID}"
+                DRONE_COMPILER_VERSION="${CMAKE_CXX_COMPILER_VERSION}"
+                DRONE_CMAKE_VERSION="${CMAKE_VERSION}"
+                DRONE_BUILD_PRESET="${DRONE_BUILD_PRESET}"
+                DRONE_BUILD_TYPE="$<CONFIG>"
+                DRONE_SYSTEM_NAME="${CMAKE_SYSTEM_NAME}"
+                DRONE_SYSTEM_VERSION="${CMAKE_SYSTEM_VERSION}"
+        )
+        if(MSVC)
+            target_compile_options(
+                p3_parity_core PRIVATE
+                $<$<COMPILE_LANGUAGE:CXX>:/fp:strict>
+            )
+        endif()
+        drone_enable_warnings(p3_parity_core)
+        if(OpenMP_CXX_FOUND)
+            target_link_libraries(p3_parity_core PUBLIC OpenMP::OpenMP_CXX)
+        endif()
+
+        add_executable(
+            p3-parity-tests
+            tests/support/golden_trace.cpp
+            tests/test_p3_reference_build.cpp
+        )
+        target_include_directories(
+            p3-parity-tests PRIVATE
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests"
+                "${picojson_SOURCE_DIR}"
+        )
+        target_compile_definitions(
+            p3-parity-tests PRIVATE
+                DRONE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data"
+                DRONE_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets"
+        )
+        target_link_libraries(
+            p3-parity-tests PRIVATE p3_parity_core Catch2::Catch2WithMain
+        )
+        drone_enable_warnings(p3-parity-tests)
+        catch_discover_tests(
+            p3-parity-tests
+            TEST_PREFIX "P3 strict reference: "
+            ADD_TAGS_AS_LABELS
+        )
+    endif()
+
+    add_test(
+        NAME p3_fp_flags
+        COMMAND "${CMAKE_COMMAND}"
+            -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_p3_fp_flags.cmake"
+    )
+    set_tests_properties(p3_fp_flags PROPERTIES LABELS "p3;parity")
 
     add_test(
         NAME phase7_retirement_layout

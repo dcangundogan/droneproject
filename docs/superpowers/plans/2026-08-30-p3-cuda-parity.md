@@ -36,7 +36,7 @@
 - Produces: `p3_parity_core`, `p3-parity-tests`, and CTest label `p3;parity`; production `swarm_core` remains unchanged.
 - Consumes: the existing `swarm_core` source list, Catch2, `DRONE_ENABLE_CUDA`, and `windows-cuda`.
 
-- [ ] **Step 1: Write the failing CMake contract test.** Make `tests/check_p3_fp_flags.cmake` read `CMakeLists.txt` and fail unless it finds a distinct `p3_parity_core`, `/fp:strict` scoped to that target, `--fmad=false`, `--prec-div=true`, and `--prec-sqrt=true` scoped to CUDA simulation kernels. Also fail if `/fp:strict` appears in `target_compile_options(swarm_core ...)`.
+- [x] **Step 1: Write the failing CMake contract test.** Make `tests/check_p3_fp_flags.cmake` read `CMakeLists.txt` and fail unless it finds a distinct `p3_parity_core`, `/fp:strict` scoped to that target, `--fmad=false`, `--prec-div=true`, and `--prec-sqrt=true` scoped to CUDA simulation kernels. Also fail if `/fp:strict` appears in `target_compile_options(swarm_core ...)`.
 
   ```cmake
   file(READ "${SOURCE_DIR}/CMakeLists.txt" cmake_text)
@@ -51,13 +51,13 @@
   endif()
   ```
 
-- [ ] **Step 2: Register and run the contract test to verify RED.**
+- [x] **Step 2: Register and run the contract test to verify RED.**
 
   Run: `cmake --build --preset windows-cuda --config Release && ctest --preset windows-cuda -R p3_fp_flags --output-on-failure`
 
   Expected: FAIL because the separate target and flags do not exist.
 
-- [ ] **Step 3: Factor the current core source list without changing production compilation.** Put the existing entries in `DRONE_CORE_SOURCES`, keep `add_library(swarm_core ${DRONE_CORE_SOURCES})` and all current production options/linkage, and add `p3_parity_core` only inside `DRONE_ENABLE_CUDA AND DRONE_BUILD_TESTS`. Compile the same model/control sources into the parity library with:
+- [x] **Step 3: Factor the current core source list without changing production compilation.** Put the existing entries in `DRONE_CORE_SOURCES`, keep `add_library(swarm_core ${DRONE_CORE_SOURCES})` and all current production options/linkage, and add `p3_parity_core` only inside `DRONE_ENABLE_CUDA AND DRONE_BUILD_TESTS`. Compile the same model/control sources into the parity library with:
 
   ```cmake
   target_compile_options(p3_parity_core PRIVATE
@@ -68,21 +68,21 @@
 
   Do not add the not-yet-created CUDA simulation source until Task 3; initially the flag contract is present and the strict target builds the CPU reference.
 
-- [ ] **Step 4: Add a strict-reference smoke test.** In `test_p3_reference_build.cpp`, construct seed-42 `Simulation(25)`, assert the first and last pinned spawn coordinates used by `tests/test_seeded_initialization.cpp`, run one takeoff tick, and assert time is exactly `0.02F`. Build it only in `p3-parity-tests` linked to `p3_parity_core`, never to `swarm_core`.
+- [x] **Step 4: Add a strict-reference smoke test.** In `test_p3_reference_build.cpp`, construct seed-42 `Simulation(25)`, assert the first and last pinned spawn coordinates used by `tests/test_seeded_initialization.cpp`, run one takeoff tick, and assert time is exactly `0.02F`. Build it only in `p3-parity-tests` linked to `p3_parity_core`, never to `swarm_core`.
 
-- [ ] **Step 5: Verify GREEN and P1 target isolation.**
+- [x] **Step 5: Verify GREEN and P1 target isolation.**
 
   Run: `cmake --build --preset windows-cuda --config Release --target swarm-benchmark p3-parity-tests && ctest --preset windows-cuda -R "(p3_fp_flags|P3 strict reference)" --output-on-failure`
 
   Expected: PASS. Inspect `out/build/windows-cuda/swarm_core.dir/Release/*.tlog` and `p3_parity_core.dir/Release/*.tlog`; only the latter command lines contain `/fp:strict`.
 
-- [ ] **Step 6: Run unchanged CPU reference gates in both production and strict targets.** Add existing golden support and a strict takeoff/formation trace case to `p3-parity-tests`; do not edit fixture data or thresholds.
+- [x] **Step 6: Run unchanged CPU reference gates in both production and strict targets.** Add existing golden support and a strict takeoff/formation trace case to `p3-parity-tests`; do not edit fixture data or thresholds.
 
   Run: `ctest --preset windows-cuda -R "(phase3|golden|seeded|P3 strict)" --output-on-failure`
 
   Expected: production and strict-reference cases pass with exact seed-42 discrete state and the existing `rms <= 0.05` Python-reference gate.
 
-- [ ] **Step 7: Commit.**
+- [x] **Step 7: Commit.**
 
   ```powershell
   git add CMakeLists.txt tests/check_p3_fp_flags.cmake tests/test_p3_reference_build.cpp
