@@ -13,9 +13,11 @@
 namespace drone {
 namespace {
 
-SimulationConfig make_config(std::size_t count) {
+SimulationConfig make_config(
+    std::size_t count, ControllerAblation ablation) {
     SimulationConfig config;
     config.num_drones = count;
+    apply_controller_ablation(config, ablation);
     return config;
 }
 
@@ -43,8 +45,9 @@ private:
 }  // namespace
 
 Simulation::Simulation(
-    std::size_t count, NeighborSearch neighbor_search, std::uint64_t seed)
-    : config_(make_config(count)), seed_(seed), physics_(config_),
+    std::size_t count, NeighborSearch neighbor_search, std::uint64_t seed,
+    ControllerAblation ablation)
+    : config_(make_config(count, ablation)), seed_(seed), physics_(config_),
       controller_(config_, neighbor_search), neighbor_search_(neighbor_search),
       crash_grid_(
           count,
@@ -71,8 +74,9 @@ Simulation::Simulation(
 
 Simulation::Simulation(
     std::size_t count, BackendKind backend,
-    NeighborSearch neighbor_search, std::uint64_t seed)
-    : Simulation(count, neighbor_search, seed) {
+    NeighborSearch neighbor_search, std::uint64_t seed,
+    ControllerAblation ablation)
+    : Simulation(count, neighbor_search, seed, ablation) {
     if (backend == BackendKind::cuda) {
 #ifdef DRONE_HAS_CUDA_SIMULATION
         backend_kind_ = backend;

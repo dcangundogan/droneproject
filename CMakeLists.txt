@@ -135,6 +135,7 @@ set(
     src/control/operations_monitor.cpp
     src/cpu/backend_cpu.cpp
     src/core/backend.cpp
+    src/core/ablation.cpp
     src/core/benchmark_statistics.cpp
     src/core/parity_gate.cpp
     src/net/frame_recorder.cpp
@@ -334,6 +335,7 @@ if(DRONE_BUILD_TESTS)
         tests/test_benchmark_statistics.cpp
         tests/test_physics.cpp
         tests/test_controller_trajectory.cpp
+        tests/test_controller_ablation.cpp
         tests/test_crash.cpp
         tests/test_step_allocations.cpp
         tests/test_obstacles.cpp
