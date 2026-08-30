@@ -47,8 +47,10 @@ constexpr std::array<Cell, 4> permitted_cells{
 
 // Architecture checkpoint schedule; those beyond the cell's horizon are
 // skipped, and the final horizon is always sampled.
-constexpr std::array<double, 7> checkpoint_schedule{
-    0.02, 0.10, 1.0, 5.0, 10.0, 30.0, 60.0};
+// H = 2 s is present because the early-stop plan feeds the N=10,000 forecast
+// from that checkpoint; H = 10 s feeds the N=2,000 forecast.
+constexpr std::array<double, 8> checkpoint_schedule{
+    0.02, 0.10, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0};
 
 struct Options {
     std::size_t drones = 0;

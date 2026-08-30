@@ -555,6 +555,15 @@ if(DRONE_BUILD_TESTS)
 
     if(Python3_Interpreter_FOUND)
         add_test(
+            NAME p3_divergence_forecast_tool
+            COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/paper/tools/test_p3_divergence_forecast.py"
+        )
+        set_tests_properties(
+            p3_divergence_forecast_tool PROPERTIES LABELS "p3;parity;tools"
+        )
+
+        add_test(
             NAME p2_aggregate_metrics
             COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/paper/tools/test_aggregate_metrics.py"
@@ -565,6 +574,19 @@ if(DRONE_BUILD_TESTS)
     endif()
 
     if(DRONE_POWERSHELL_EXECUTABLE)
+        add_test(
+            NAME p3_acceptance_orchestration
+            COMMAND "${CMAKE_COMMAND}"
+                -DPOWERSHELL=${DRONE_POWERSHELL_EXECUTABLE}
+                -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+                -DTEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_p3_acceptance.cmake"
+        )
+        set_tests_properties(
+            p3_acceptance_orchestration PROPERTIES
+            LABELS "p3;parity;tools;integration"
+        )
+
         add_test(
             NAME p2_batch_runner
             COMMAND "${CMAKE_COMMAND}"
