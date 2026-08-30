@@ -495,6 +495,162 @@ __global__ void reduced_order_physics_kernel(
     pitch[i] = 0.9F * pitch[i] + 0.1F * target_pitch;
 }
 
+__device__ __forceinline__ bool collision_with_candidate(
+    const float* positions, const unsigned char* crashed,
+    int i, int j, float radius_squared) {
+    if (i == j || crashed[j] != 0U) return false;
+    const float dx = positions[i * 3] - positions[j * 3];
+    const float dy = positions[i * 3 + 1] - positions[j * 3 + 1];
+    const float dz = positions[i * 3 + 2] - positions[j * 3 + 2];
+    return dx * dx + dy * dy + dz * dz < radius_squared;
+}
+
+__global__ void crash_candidate_kernel(
+    const float* __restrict__ positions,
+    const unsigned char* __restrict__ crashed,
+    unsigned char* __restrict__ candidates,
+    int count,
+    float radius_squared,
+    bool use_grid,
+    float cell_size,
+    std::uint32_t bucket_mask,
+    const std::uint32_t* __restrict__ offsets,
+    const std::uint64_t* __restrict__ sorted_keys,
+    const DeviceObstacle* __restrict__ obstacles,
+    int obstacle_count) {
+    const int i = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
+    if (i >= count || crashed[i] != 0U) return;
+    bool candidate = false;
+    if (use_grid) {
+        const int cell_x = __float2int_rd(positions[i * 3] / cell_size);
+        const int cell_y = __float2int_rd(positions[i * 3 + 1] / cell_size);
+        const int cell_z = __float2int_rd(positions[i * 3 + 2] / cell_size);
+        std::uint32_t visited[27];
+        int visited_count = 0;
+        for (int dz = -1; dz <= 1 && !candidate; ++dz) {
+            for (int dy = -1; dy <= 1 && !candidate; ++dy) {
+                for (int dx = -1; dx <= 1 && !candidate; ++dx) {
+                    const std::uint32_t bucket = hash_cell(
+                        cell_x + dx, cell_y + dy, cell_z + dz, bucket_mask);
+                    bool duplicate = false;
+                    for (int seen = 0; seen < visited_count; ++seen) {
+                        duplicate = duplicate || visited[seen] == bucket;
+                    }
+                    if (duplicate) continue;
+                    visited[visited_count++] = bucket;
+                    for (std::uint32_t slot = offsets[bucket];
+                         slot < offsets[bucket + 1U]; ++slot) {
+                        const int j = static_cast<int>(
+                            static_cast<std::uint32_t>(sorted_keys[slot]));
+                        if (collision_with_candidate(
+                                positions, crashed, i, j, radius_squared)) {
+                            candidate = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        for (int j = 0; j < count; ++j) {
+            if (collision_with_candidate(
+                    positions, crashed, i, j, radius_squared)) {
+                candidate = true;
+                break;
+            }
+        }
+    }
+    for (int obstacle_index = 0;
+         obstacle_index < obstacle_count && !candidate; ++obstacle_index) {
+        candidate = sample_device_sdf(
+            obstacles[obstacle_index], positions[i * 3],
+            positions[i * 3 + 1], positions[i * 3 + 2]).distance < 0.0F;
+    }
+    candidates[i] = candidate ? 1U : 0U;
+}
+
+__global__ void crash_apply_kernel(
+    float* __restrict__ velocities,
+    float* __restrict__ commands,
+    float* __restrict__ motors,
+    unsigned char* __restrict__ armed,
+    unsigned char* __restrict__ crashed,
+    const unsigned char* __restrict__ candidates,
+    int count) {
+    const int i = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
+    if (i >= count) return;
+    if (candidates[i] != 0U && crashed[i] == 0U) {
+        crashed[i] = 1U;
+        armed[i] = 0U;
+        motors[i * 4] = 0.0F;
+        motors[i * 4 + 1] = 0.0F;
+        motors[i * 4 + 2] = 0.0F;
+        motors[i * 4 + 3] = 0.0F;
+    }
+    if (crashed[i] != 0U) {
+        velocities[i * 3] = 0.0F;
+        velocities[i * 3 + 1] = 0.0F;
+        velocities[i * 3 + 2] = 0.0F;
+        commands[i * 3] = 0.0F;
+        commands[i * 3 + 1] = 0.0F;
+        commands[i * 3 + 2] = 0.0F;
+    }
+}
+
+__global__ void transition_advance_kernel(
+    const float* positions,
+    float* targets,
+    const unsigned char* crashed,
+    const float* phase2_targets,
+    const float* final_targets,
+    const unsigned char* layers,
+    const unsigned char* active,
+    const float* layer_z,
+    int* phase,
+    int count) {
+    if (blockIdx.x != 0U || threadIdx.x != 0U) return;
+    if (*phase == 0) return;
+    if (*phase == 1) {
+        for (int i = 0; i < count; ++i) {
+            if (active[i] == 0U || layers[i] == 0U || crashed[i] != 0U) continue;
+            if (fabsf(positions[i * 3 + 2] - layer_z[layers[i]]) > 2.0F) {
+                return;
+            }
+        }
+        for (int i = 0; i < count; ++i) {
+            if (active[i] == 0U) continue;
+            targets[i * 3] = phase2_targets[i * 3];
+            targets[i * 3 + 1] = phase2_targets[i * 3 + 1];
+            targets[i * 3 + 2] = phase2_targets[i * 3 + 2];
+        }
+        *phase = 2;
+        return;
+    }
+    if (*phase == 2) {
+        for (int i = 0; i < count; ++i) {
+            if (active[i] == 0U || crashed[i] != 0U) continue;
+            const float dx = positions[i * 3] - targets[i * 3];
+            const float dy = positions[i * 3 + 1] - targets[i * 3 + 1];
+            if (sqrtf(dx * dx + dy * dy) > 2.5F) return;
+        }
+        for (int i = 0; i < count; ++i) {
+            if (active[i] == 0U) continue;
+            targets[i * 3] = final_targets[i * 3];
+            targets[i * 3 + 1] = final_targets[i * 3 + 1];
+            targets[i * 3 + 2] = final_targets[i * 3 + 2];
+        }
+        *phase = 3;
+        return;
+    }
+    for (int i = 0; i < count; ++i) {
+        if (active[i] == 0U || layers[i] == 0U || crashed[i] != 0U) continue;
+        if (fabsf(positions[i * 3 + 2] - final_targets[i * 3 + 2]) > 1.5F) {
+            return;
+        }
+    }
+    *phase = 0;
+}
+
 int block_count(std::size_t count) {
     return static_cast<int>((count + threads_per_block - 1U) /
         threads_per_block);
@@ -552,6 +708,35 @@ void launch_reduced_order_physics(
         static_cast<int>(launch.count),
         launch.config,
         launch.dt);
+}
+
+void launch_crash_candidate_apply(
+    const CrashLaunch& launch, cudaStream_t stream) {
+    if (launch.count == 0U) return;
+    crash_candidate_kernel<<<
+        block_count(launch.count), threads_per_block, 0, stream>>>(
+        launch.positions, launch.crashed, launch.candidates,
+        static_cast<int>(launch.count),
+        launch.collision_radius * launch.collision_radius,
+        launch.use_grid, launch.cell_size,
+        static_cast<std::uint32_t>(launch.bucket_count - 1U),
+        launch.grid_offsets, launch.sorted_grid_keys,
+        launch.obstacles, static_cast<int>(launch.obstacle_count));
+    crash_apply_kernel<<<
+        block_count(launch.count), threads_per_block, 0, stream>>>(
+        launch.velocities, launch.velocity_commands, launch.motors,
+        launch.armed, launch.crashed, launch.candidates,
+        static_cast<int>(launch.count));
+}
+
+void launch_transition_advance(
+    const TransitionLaunch& launch, cudaStream_t stream) {
+    if (launch.count == 0U) return;
+    transition_advance_kernel<<<1, 1, 0, stream>>>(
+        launch.positions, launch.targets, launch.crashed,
+        launch.phase2_targets, launch.final_targets,
+        launch.transition_layers, launch.active, launch.layer_z,
+        launch.phase, static_cast<int>(launch.count));
 }
 
 }  // namespace drone::cuda

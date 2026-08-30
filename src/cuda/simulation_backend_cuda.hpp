@@ -40,6 +40,7 @@ public:
     [[nodiscard]] const SwarmState* host_state() const noexcept override;
     [[nodiscard]] SwarmState* mutable_host_state() noexcept override;
     [[nodiscard]] SwarmState synchronized_state() const override;
+    [[nodiscard]] TransitionPhase transition_phase() const noexcept override;
     [[nodiscard]] std::optional<DeviceSwarmView> device_state()
         const noexcept override;
 
@@ -47,6 +48,9 @@ public:
     void compute_control_for_test();
     void set_velocity_commands_for_test(const VelocityCommands& commands);
     void run_physics_for_test(float dt, std::size_t substeps);
+    void detect_crashes_for_test();
+    void advance_transition_for_test();
+    [[nodiscard]] TransitionPhase transition_phase_for_test() const noexcept;
     [[nodiscard]] SwarmState download_state_for_test() const;
     [[nodiscard]] std::vector<float>
         download_velocity_commands_for_test() const;

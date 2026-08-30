@@ -103,6 +103,9 @@ struct CudaSimulationBackend::Impl {
         cudaFree(transition_layers);
         cudaFree(crash_candidates);
         cudaFree(obstacles);
+        cudaFree(transition_active);
+        cudaFree(device_layer_z);
+        cudaFree(device_transition_phase);
         positions = nullptr;
         velocities = nullptr;
         targets = nullptr;
@@ -123,6 +126,9 @@ struct CudaSimulationBackend::Impl {
         transition_layers = nullptr;
         crash_candidates = nullptr;
         obstacles = nullptr;
+        transition_active = nullptr;
+        device_layer_z = nullptr;
+        device_transition_phase = nullptr;
         obstacle_capacity = 0U;
         obstacle_count = 0U;
         grid.reset();
@@ -164,6 +170,13 @@ struct CudaSimulationBackend::Impl {
             transition_layers, count, "cudaMalloc simulation transition layers");
         allocate_device(
             crash_candidates, count, "cudaMalloc simulation crash candidates");
+        allocate_device(
+            transition_active, count,
+            "cudaMalloc simulation transition active mask");
+        allocate_device(device_layer_z, 4U, "cudaMalloc simulation layer altitudes");
+        allocate_device(
+            device_transition_phase, 1U,
+            "cudaMalloc simulation transition phase");
 
         const auto packed_positions = pack_xyz(
             initial_state.x, initial_state.y, initial_state.z);
@@ -235,7 +248,18 @@ struct CudaSimulationBackend::Impl {
             check_cuda(cudaMemset(
                 crash_candidates, 0, count * sizeof(unsigned char)),
                 "clear simulation crash candidates");
+            check_cuda(cudaMemset(
+                transition_active, 0, count * sizeof(unsigned char)),
+                "clear simulation transition active mask");
         }
+        check_cuda(cudaMemset(
+            device_layer_z, 0, 4U * sizeof(float)),
+            "clear simulation layer altitudes");
+        const int no_transition = static_cast<int>(TransitionPhase::none);
+        upload_device(
+            device_transition_phase, &no_transition, 1U,
+            "initialize simulation transition phase");
+        host_transition_phase = TransitionPhase::none;
         grid = std::make_unique<cuda::SimulationGrid>(
             count, std::max(
                 config.avoidance_radius, config.collision_radius * 2.0F));
@@ -285,7 +309,8 @@ struct CudaSimulationBackend::Impl {
             if (!valid_float(update.phase2_x) || !valid_float(update.phase2_y) ||
                 !valid_float(update.phase2_z) || !valid_float(update.final_x) ||
                 !valid_float(update.final_y) || !valid_float(update.final_z) ||
-                update.transition_layers.size() != count) {
+                update.transition_layers.size() != count ||
+                update.layer_z.size() != 4U) {
                 throw std::invalid_argument(
                     "CUDA transition control-update count mismatch");
             }
@@ -302,6 +327,26 @@ struct CudaSimulationBackend::Impl {
             upload_device(
                 transition_layers, update.transition_layers.data(), count,
                 "upload changed simulation transition layers");
+            std::vector<unsigned char> active(count,
+                update.transition_indices.empty() ? 1U : 0U);
+            for (const std::size_t index : update.transition_indices) {
+                if (index >= count) {
+                    throw std::invalid_argument(
+                        "CUDA transition index out of range");
+                }
+                active[index] = 1U;
+            }
+            upload_device(
+                transition_active, active.data(), count,
+                "upload changed simulation transition active mask");
+            upload_device(
+                device_layer_z, update.layer_z.data(), 4U,
+                "upload changed simulation layer altitudes");
+            const int phase = static_cast<int>(update.transition_phase);
+            upload_device(
+                device_transition_phase, &phase, 1U,
+                "upload changed simulation transition phase");
+            host_transition_phase = update.transition_phase;
             cached_generations.transition = update.generations.transition;
             ++diagnostics.transition_uploads;
             diagnostics.uploaded_bytes += count * (
@@ -396,6 +441,59 @@ struct CudaSimulationBackend::Impl {
         }
     }
 
+    void detect_crashes() {
+        if (config.num_drones == 0U) return;
+        check_cuda(cudaMemset(
+            crash_candidates, 0,
+            config.num_drones * sizeof(unsigned char)),
+            "clear CUDA crash candidates");
+        if (search == NeighborSearch::spatial_grid && grid != nullptr) {
+            grid->build(positions);
+        }
+        cuda::CrashLaunch launch;
+        launch.positions = positions;
+        launch.velocities = velocities;
+        launch.velocity_commands = velocity_commands;
+        launch.motors = motors;
+        launch.armed = armed;
+        launch.crashed = crashed;
+        launch.candidates = crash_candidates;
+        launch.count = config.num_drones;
+        launch.collision_radius = config.collision_radius;
+        launch.use_grid = search == NeighborSearch::spatial_grid;
+        if (launch.use_grid) {
+            launch.cell_size = grid->cell_size();
+            launch.bucket_count = grid->bucket_count();
+            launch.grid_offsets = grid->offsets();
+            launch.sorted_grid_keys = grid->sorted_keys();
+        }
+        launch.obstacles = obstacles;
+        launch.obstacle_count = obstacle_count;
+        cuda::launch_crash_candidate_apply(launch);
+        check_cuda(cudaGetLastError(), "launch CUDA crash candidate/apply");
+    }
+
+    void advance_transition() {
+        cuda::TransitionLaunch launch;
+        launch.positions = positions;
+        launch.targets = targets;
+        launch.crashed = crashed;
+        launch.phase2_targets = phase2_targets;
+        launch.final_targets = final_targets;
+        launch.transition_layers = transition_layers;
+        launch.active = transition_active;
+        launch.layer_z = device_layer_z;
+        launch.phase = device_transition_phase;
+        launch.count = config.num_drones;
+        cuda::launch_transition_advance(launch);
+        check_cuda(cudaGetLastError(), "launch CUDA transition advance");
+        int phase = 0;
+        download_device(
+            &phase, device_transition_phase, 1U,
+            "download simulation transition phase");
+        host_transition_phase = static_cast<TransitionPhase>(phase);
+    }
+
     [[nodiscard]] SwarmState download_state() const {
         const std::size_t count = config.num_drones;
         SwarmState result;
@@ -452,6 +550,7 @@ struct CudaSimulationBackend::Impl {
     std::unique_ptr<cuda::SimulationGrid> grid;
     CudaSimulationDiagnostics diagnostics;
     ControlGenerations cached_generations;
+    TransitionPhase host_transition_phase = TransitionPhase::none;
     float* positions = nullptr;
     float* velocities = nullptr;
     float* targets = nullptr;
@@ -474,6 +573,9 @@ struct CudaSimulationBackend::Impl {
     cuda::DeviceObstacle* obstacles = nullptr;
     std::size_t obstacle_capacity = 0U;
     std::size_t obstacle_count = 0U;
+    unsigned char* transition_active = nullptr;
+    float* device_layer_z = nullptr;
+    int* device_transition_phase = nullptr;
 };
 
 CudaSimulationBackend::CudaSimulationBackend(
@@ -494,6 +596,8 @@ void CudaSimulationBackend::step(const SimulationStepInput& input) {
     impl_->upload_speed_limits(input.speed_limits);
     impl_->compute_control();
     impl_->run_physics(input.physics_dt, input.physics_substeps);
+    impl_->detect_crashes();
+    impl_->advance_transition();
 }
 
 CompletionResult CudaSimulationBackend::completion(
@@ -513,6 +617,10 @@ SwarmState* CudaSimulationBackend::mutable_host_state() noexcept {
 
 SwarmState CudaSimulationBackend::synchronized_state() const {
     return impl_->download_state();
+}
+
+TransitionPhase CudaSimulationBackend::transition_phase() const noexcept {
+    return impl_->host_transition_phase;
 }
 
 std::optional<DeviceSwarmView> CudaSimulationBackend::device_state()
@@ -547,6 +655,19 @@ void CudaSimulationBackend::set_velocity_commands_for_test(
 void CudaSimulationBackend::run_physics_for_test(
     float dt, std::size_t substeps) {
     impl_->run_physics(dt, substeps);
+}
+
+void CudaSimulationBackend::detect_crashes_for_test() {
+    impl_->detect_crashes();
+}
+
+void CudaSimulationBackend::advance_transition_for_test() {
+    impl_->advance_transition();
+}
+
+TransitionPhase CudaSimulationBackend::transition_phase_for_test()
+    const noexcept {
+    return impl_->host_transition_phase;
 }
 
 SwarmState CudaSimulationBackend::download_state_for_test() const {

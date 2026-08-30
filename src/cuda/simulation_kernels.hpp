@@ -56,9 +56,45 @@ struct PhysicsLaunch {
     float dt = 0.004F;
 };
 
+struct CrashLaunch {
+    float* positions = nullptr;
+    float* velocities = nullptr;
+    float* velocity_commands = nullptr;
+    float* motors = nullptr;
+    unsigned char* armed = nullptr;
+    unsigned char* crashed = nullptr;
+    unsigned char* candidates = nullptr;
+    std::size_t count = 0U;
+    float collision_radius = 0.3F;
+    bool use_grid = false;
+    float cell_size = 1.0F;
+    std::size_t bucket_count = 0U;
+    const std::uint32_t* grid_offsets = nullptr;
+    const std::uint64_t* sorted_grid_keys = nullptr;
+    const DeviceObstacle* obstacles = nullptr;
+    std::size_t obstacle_count = 0U;
+};
+
+struct TransitionLaunch {
+    const float* positions = nullptr;
+    float* targets = nullptr;
+    const unsigned char* crashed = nullptr;
+    const float* phase2_targets = nullptr;
+    const float* final_targets = nullptr;
+    const unsigned char* transition_layers = nullptr;
+    const unsigned char* active = nullptr;
+    const float* layer_z = nullptr;
+    int* phase = nullptr;
+    std::size_t count = 0U;
+};
+
 void launch_simulation_controller(
     const ControllerLaunch& launch, cudaStream_t stream = nullptr);
 void launch_reduced_order_physics(
     const PhysicsLaunch& launch, cudaStream_t stream = nullptr);
+void launch_crash_candidate_apply(
+    const CrashLaunch& launch, cudaStream_t stream = nullptr);
+void launch_transition_advance(
+    const TransitionLaunch& launch, cudaStream_t stream = nullptr);
 
 }  // namespace drone::cuda

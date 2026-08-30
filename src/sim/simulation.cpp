@@ -122,7 +122,10 @@ void Simulation::publish_control_updates() {
     update.final_y = final_y_;
     update.final_z = final_z_;
     update.transition_layers = transition_layer_;
+    update.transition_indices = transition_indices_;
+    update.layer_z = layer_z_;
     update.obstacles = obstacles_;
+    update.transition_phase = transition_phase_;
     update.generations = control_generations_;
     simulation_backend_->apply_control_updates(update);
 }
@@ -285,6 +288,7 @@ void Simulation::step() {
                 : std::span<const float>{
                     speed_limit_.data(), speed_limit_.size()},
             obstacles_, control_dt_, config_.physics_dt, 5U});
+        transition_phase_ = simulation_backend_->transition_phase();
         time_ += control_dt_;
         return;
     }

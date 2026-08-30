@@ -4,6 +4,7 @@
 #include "core/backend.hpp"
 #include "core/state.hpp"
 #include "sim/obstacles.hpp"
+#include "sim/control_surface.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -37,7 +38,10 @@ struct ControlUpdate {
     std::span<const float> final_y;
     std::span<const float> final_z;
     std::span<const unsigned char> transition_layers;
+    std::span<const std::size_t> transition_indices;
+    std::span<const float> layer_z;
     std::span<const Obstacle> obstacles;
+    TransitionPhase transition_phase = TransitionPhase::none;
     ControlGenerations generations;
 };
 
@@ -58,6 +62,7 @@ public:
     [[nodiscard]] virtual SwarmState* mutable_host_state() noexcept = 0;
     // Explicit synchronization boundary for command-time snapshots and tests.
     [[nodiscard]] virtual SwarmState synchronized_state() const = 0;
+    [[nodiscard]] virtual TransitionPhase transition_phase() const noexcept = 0;
     [[nodiscard]] virtual std::optional<DeviceSwarmView> device_state()
         const noexcept {
         return std::nullopt;
