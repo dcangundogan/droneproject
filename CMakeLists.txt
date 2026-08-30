@@ -245,6 +245,12 @@ drone_enable_sanitizers(drone-view)
 if(DRONE_ENABLE_CUDA)
     enable_language(CUDA)
     find_package(CUDAToolkit REQUIRED)
+    set(
+        P3_CUDA_SIMULATION_SOURCES
+        src/cuda/simulation_backend_cuda.cu
+        src/cuda/simulation_grid.cu
+        src/cuda/simulation_kernels.cu
+    )
     # Full-model parity kernels are added to p3_parity_core in Task 3. Declare
     # their non-contracting FP policy now so the build contract precedes the
     # implementation and cannot silently inherit NVCC's FMA default.
@@ -260,9 +266,11 @@ if(DRONE_ENABLE_CUDA)
         src/cuda/backend_cuda.cu
         src/cuda/kernels.cu
         src/cuda/spatial_grid_cuda.cu
+        ${P3_CUDA_SIMULATION_SOURCES}
     )
     target_link_libraries(swarm_core PUBLIC CUDA::cudart)
-    target_compile_definitions(swarm_core PUBLIC DRONE_HAS_CUDA=1)
+    target_compile_definitions(
+        swarm_core PUBLIC DRONE_HAS_CUDA=1 DRONE_HAS_CUDA_SIMULATION=1)
     set_target_properties(
         swarm_core PROPERTIES
         CUDA_ARCHITECTURES "${DRONE_CUDA_ARCHITECTURES}"
@@ -408,6 +416,11 @@ if(DRONE_BUILD_TESTS)
             PRIVATE "${picojson_SOURCE_DIR}"
         )
         target_link_libraries(p3_parity_core PUBLIC ixwebsocket::ixwebsocket)
+        target_sources(
+            p3_parity_core PRIVATE ${P3_CUDA_SIMULATION_SOURCES})
+        target_link_libraries(p3_parity_core PUBLIC CUDA::cudart)
+        target_compile_definitions(
+            p3_parity_core PUBLIC DRONE_HAS_CUDA_SIMULATION=1)
         target_compile_definitions(
             p3_parity_core PRIVATE
                 DRONE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
@@ -425,6 +438,13 @@ if(DRONE_BUILD_TESTS)
                 $<$<COMPILE_LANGUAGE:CXX>:/fp:strict>
             )
         endif()
+        set_target_properties(
+            p3_parity_core PROPERTIES
+            CUDA_ARCHITECTURES "${DRONE_CUDA_ARCHITECTURES}"
+            CUDA_SEPARABLE_COMPILATION OFF
+            CUDA_STANDARD 20
+            CUDA_STANDARD_REQUIRED ON
+        )
         drone_enable_warnings(p3_parity_core)
         if(OpenMP_CXX_FOUND)
             target_link_libraries(p3_parity_core PUBLIC OpenMP::OpenMP_CXX)
@@ -434,6 +454,7 @@ if(DRONE_BUILD_TESTS)
             p3-parity-tests
             tests/support/golden_trace.cpp
             tests/test_p3_reference_build.cpp
+            tests/test_cuda_simulation_controller.cpp
         )
         target_include_directories(
             p3-parity-tests PRIVATE

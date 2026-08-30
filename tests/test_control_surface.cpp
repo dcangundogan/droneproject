@@ -189,10 +189,14 @@ TEST_CASE("command center dispatches every command through ISwarmControl",
     REQUIRE(control.completion_indices == expected_indices);
 }
 
-TEST_CASE("Simulation preserves CPU shorthand and rejects CUDA before its backend",
+TEST_CASE("Simulation preserves CPU shorthand and gates CUDA by build capability",
           "[control_surface][p3]") {
     REQUIRE_NOTHROW(drone::Simulation(1, drone::BackendKind::cpu_parallel));
+#ifdef DRONE_HAS_CUDA_SIMULATION
+    REQUIRE_NOTHROW(drone::Simulation(1, drone::BackendKind::cuda));
+#else
     REQUIRE_THROWS_WITH(
         drone::Simulation(1, drone::BackendKind::cuda),
         "full-model CUDA simulation backend is not available until P3 Task 3");
+#endif
 }

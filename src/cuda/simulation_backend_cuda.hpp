@@ -1,0 +1,53 @@
+#pragma once
+
+#include "core/backend.hpp"
+#include "core/config.hpp"
+#include "sim/simulation_backend.hpp"
+
+#include <cstddef>
+#include <memory>
+#include <span>
+#include <vector>
+
+namespace drone {
+
+struct CudaSimulationDiagnostics {
+    std::size_t control_launches = 0U;
+    std::size_t physics_launches = 0U;
+};
+
+class CudaSimulationBackend final : public ISimulationBackend {
+public:
+    CudaSimulationBackend(
+        const SimulationConfig& config, NeighborSearch neighbor_search);
+    ~CudaSimulationBackend() override;
+    CudaSimulationBackend(const CudaSimulationBackend&) = delete;
+    CudaSimulationBackend& operator=(const CudaSimulationBackend&) = delete;
+
+    void reset(const SwarmState& initial_state) override;
+    void step(const SimulationStepInput& input) override;
+    [[nodiscard]] CompletionResult completion(
+        std::span<const std::size_t> indices,
+        const CompletionGate& gate,
+        bool transition_active) const override;
+    [[nodiscard]] const SwarmState* host_state() const noexcept override;
+    [[nodiscard]] SwarmState* mutable_host_state() noexcept override;
+    [[nodiscard]] std::optional<DeviceSwarmView> device_state()
+        const noexcept override;
+
+    void set_speed_limits_for_test(std::span<const float> speed_limits);
+    void compute_control_for_test();
+    [[nodiscard]] std::vector<float>
+        download_velocity_commands_for_test() const;
+    [[nodiscard]] CudaSimulationDiagnostics diagnostics_for_test() const noexcept;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+[[nodiscard]] std::unique_ptr<CudaSimulationBackend>
+make_cuda_simulation_backend(
+    const SimulationConfig& config, NeighborSearch neighbor_search);
+
+}  // namespace drone

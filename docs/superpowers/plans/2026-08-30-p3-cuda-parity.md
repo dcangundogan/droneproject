@@ -174,31 +174,31 @@
 - Produces: `make_cuda_simulation_backend(...)`, device `SimulationBuffers`, deterministic `(bucket, drone_index)` ordering, and one APF control launch per 0.020 s tick.
 - Consumes: `ISimulationBackend`, `SimulationConfig`, common initialized `SwarmState`, targets, speed limits, obstacles, and the approved ControllerCpu expression order.
 
-- [ ] **Step 1: Write the failing one-tick controller tests.** In the strict `p3-parity-tests` target, build CPU and CUDA simulations from identical hand-authored states for attraction-only, perpendicular damping, pair repulsion, closing-rate boost, speed-limit clamp, and deadband. Run controller computation without physics through a test-only backend seam and compare command components with `<= 1e-6F` for these isolated cases.
+- [x] **Step 1: Write the failing one-tick controller tests.** In the strict `p3-parity-tests` target, build CPU and CUDA simulations from identical hand-authored states for attraction-only, perpendicular damping, pair repulsion, closing-rate boost, speed-limit clamp, and deadband. Run controller computation without physics through a test-only backend seam and compare command components with `<= 1e-6F` for these isolated cases.
 
-- [ ] **Step 2: Write the failing deterministic-grid test.** Place indices in colliding hash buckets, build the CUDA simulation grid 20 times, read back sorted indices explicitly in the test, and require identical `(bucket, increasing index)` order on every run and equality with `SpatialGridCpu` traversal.
+- [x] **Step 2: Write the failing deterministic-grid test.** Place indices in colliding hash buckets, build the CUDA simulation grid 20 times, read back sorted indices explicitly in the test, and require identical `(bucket, increasing index)` order on every run and equality with `SpatialGridCpu` traversal.
 
-- [ ] **Step 3: Run RED.**
+- [x] **Step 3: Run RED.**
 
   Run: `cmake --build --preset windows-cuda --config Release --target p3-parity-tests && ctest --preset windows-cuda -R "P3 (controller|grid)" --output-on-failure`
 
   Expected: compilation fails because full-model CUDA types do not exist.
 
-- [ ] **Step 4: Add RAII device buffers and exact initialization upload.** Allocate positions/velocities plus roll, pitch, motors, battery, armed/crashed, targets, velocity commands, speed limits, home/cruise, transitions, and crash scratch. Upload the common seed-aware initialized state. Do not reuse `initialize_benchmark_workload`.
+- [x] **Step 4: Add RAII device buffers and exact initialization upload.** Allocate positions/velocities plus roll, pitch, motors, battery, armed/crashed, targets, velocity commands, speed limits, home/cruise, transitions, and crash scratch. Upload the common seed-aware initialized state. Do not reuse `initialize_benchmark_workload`.
 
-- [ ] **Step 5: Implement deterministic grid construction.** Preallocate CUB radix-sort temporary storage during reset. Sort key/value pairs by bucket with original drone index as the stable value order; preserve CPU neighbor-cell visitation and increasing candidate index. No allocations occur in build or step.
+- [x] **Step 5: Implement deterministic grid construction.** Preallocate CUB radix-sort temporary storage during reset. Sort key/value pairs by bucket with original drone index as the stable value order; preserve CPU neighbor-cell visitation and increasing candidate index. No allocations occur in build or step.
 
-- [ ] **Step 6: Port controller terms in approved order.** Use explicit intermediate variables mirroring `ControllerCpu::compute`, `sqrtf` with `--prec-sqrt=true`, and the same clamps/denominator constants. Include per-drone target and speed buffers. Do not call the existing boids `launch_swarm_step` or tune constants.
+- [x] **Step 6: Port controller terms in approved order.** Use explicit intermediate variables mirroring `ControllerCpu::compute`, `sqrtf` with `--prec-sqrt=true`, and the same clamps/denominator constants. Include per-drone target and speed buffers. Do not call the existing boids `launch_swarm_step` or tune constants.
 
-- [ ] **Step 7: Enforce cadence in the backend seam.** `Simulation::step()` launches control once, leaves commands stable, and records five pending physics substeps for Task 4. A test hook reports `control_launches == 1` and `physics_launches == 5`; until Task 4, the physics launch may be a no-op kernel that makes the test fail on state transition but passes call-count assertions only after the real kernel lands.
+- [x] **Step 7: Enforce cadence in the backend seam.** `Simulation::step()` launches control once, leaves commands stable, and records five pending physics substeps for Task 4. A test hook reports `control_launches == 1` and `physics_launches == 5`; until Task 4, the physics launch may be a no-op kernel that makes the test fail on state transition but passes call-count assertions only after the real kernel lands.
 
-- [ ] **Step 8: Run GREEN for controller/grid and strict CPU gates.**
+- [x] **Step 8: Run GREEN for controller/grid and strict CPU gates.**
 
   Run: `ctest --preset windows-cuda -R "(P3 controller|P3 grid|P3 strict|seeded)" --output-on-failure`
 
   Expected: controller/grid cases pass; no production CUDA renderer test changes.
 
-- [ ] **Step 9: Commit.**
+- [x] **Step 9: Commit.**
 
   ```powershell
   git add CMakeLists.txt src/cuda/simulation_backend_cuda.hpp src/cuda/simulation_backend_cuda.cu src/cuda/simulation_kernels.hpp src/cuda/simulation_kernels.cu src/cuda/simulation_grid.hpp src/cuda/simulation_grid.cu src/sim/simulation.cpp tests/test_cuda_simulation_controller.cpp

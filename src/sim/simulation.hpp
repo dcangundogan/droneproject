@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -14,6 +15,7 @@
 #include "sim/obstacles.hpp"
 #include "sim/physics.hpp"
 #include "sim/spatial_grid.hpp"
+#include "sim/simulation_backend.hpp"
 
 namespace drone {
 
@@ -76,6 +78,11 @@ public:
     [[nodiscard]] double simulation_time() const noexcept override {
         return static_cast<double>(time_);
     }
+    [[nodiscard]] std::optional<DeviceSwarmView> device_state() const noexcept {
+        return simulation_backend_ != nullptr
+            ? simulation_backend_->device_state()
+            : std::nullopt;
+    }
     [[nodiscard]] const std::vector<Obstacle>& obstacles() const noexcept {
         return obstacles_;
     }
@@ -99,6 +106,8 @@ private:
     [[nodiscard]] bool spawn_blocked(float x, float y) const noexcept;
 
     SimulationConfig config_;
+    BackendKind backend_kind_ = BackendKind::cpu_parallel;
+    std::unique_ptr<ISimulationBackend> simulation_backend_;
     std::uint64_t seed_ = 42U;
     PhysicsEngine physics_;
     ControllerCpu controller_;

@@ -1,5 +1,9 @@
 #include "sim/simulation.hpp"
 
+#ifdef DRONE_HAS_CUDA_SIMULATION
+#include "cuda/simulation_backend_cuda.hpp"
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <numeric>
@@ -70,13 +74,24 @@ Simulation::Simulation(
     NeighborSearch neighbor_search, std::uint64_t seed)
     : Simulation(count, neighbor_search, seed) {
     if (backend == BackendKind::cuda) {
+#ifdef DRONE_HAS_CUDA_SIMULATION
+        backend_kind_ = backend;
+        simulation_backend_ = make_cuda_simulation_backend(
+            config_, neighbor_search_);
+        simulation_backend_->reset(state());
+#else
         throw std::logic_error(
             "full-model CUDA simulation backend is not available until P3 Task 3");
+#endif
     }
 }
 
 CompletionResult Simulation::completion(
     std::span<const std::size_t> indices, const CompletionGate& gate) {
+    if (simulation_backend_ != nullptr) {
+        return simulation_backend_->completion(
+            indices, gate, transition_phase_ != TransitionPhase::none);
+    }
     return completion_reached(
         state(), indices, gate, transition_phase_ != TransitionPhase::none);
 }
@@ -174,6 +189,9 @@ void Simulation::reset() {
     transition_phase_ = TransitionPhase::none;
     transition_indices_.clear();
     time_ = 0.0F;
+    if (simulation_backend_ != nullptr) {
+        simulation_backend_->reset(state);
+    }
 }
 
 void Simulation::takeoff(float altitude) {
@@ -222,6 +240,16 @@ void Simulation::set_waypoint(float x, float y, float z) {
 }
 
 void Simulation::step() {
+    if (simulation_backend_ != nullptr) {
+        simulation_backend_->step({
+            speed_limit_.empty()
+                ? std::span<const float>{}
+                : std::span<const float>{
+                    speed_limit_.data(), speed_limit_.size()},
+            obstacles_, control_dt_, config_.physics_dt, 5U});
+        time_ += control_dt_;
+        return;
+    }
     controller_.compute(
         physics_.state(), physics_.velocity_commands(), control_dt_,
         speed_limit_.empty()
