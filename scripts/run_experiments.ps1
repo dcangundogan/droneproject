@@ -34,8 +34,12 @@ function Convert-ToRunToken([string]$Value) {
 
 function Write-Utf8Csv([string]$PathValue, [object[]]$Rows) {
     $lines = @($Rows | ConvertTo-Csv -NoTypeInformation)
+    # Evidence artifacts are hashed byte-for-byte, so the line ending is fixed
+    # to LF rather than left to WriteAllLines' platform default. This matches
+    # the C++ recorders, which all open their outputs in binary mode.
     $encoding = New-Object System.Text.UTF8Encoding($false)
-    [System.IO.File]::WriteAllLines($PathValue, $lines, $encoding)
+    [System.IO.File]::WriteAllText(
+        $PathValue, (($lines -join "`n") + "`n"), $encoding)
 }
 
 function Test-Finite([double]$Value) {
