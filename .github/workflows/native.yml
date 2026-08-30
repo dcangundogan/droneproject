@@ -17,13 +17,30 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
+          # Pinned, not `windows-latest`: the windows-msvc preset uses the
+          # "Visual Studio 17 2022" generator, and the latest image no longer
+          # ships that toolset.
+          - os: windows-2022
             preset: windows-msvc
           - os: ubuntu-latest
             preset: linux-gcc
     runs-on: ${{ matrix.os }}
     steps:
+      # assets/ is tracked with Git LFS (.gitattributes). Without this the
+      # checkout leaves pointer files in place and every test that parses a
+      # .glb, .hdr, .png or .jpg fails on unreadable input.
       - uses: actions/checkout@v4
+        with:
+          lfs: true
+      # GLFW 3.4 builds both the X11 and Wayland backends on Linux and refuses
+      # to configure without their development packages and wayland-scanner.
+      - name: Install GLFW system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
+            libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev
       - name: Configure MSVC environment
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
@@ -36,28 +53,45 @@ jobs:
 
   cuda-compile-only:
     name: CUDA compile-only (no GPU runtime claim)
-    runs-on: windows-2022
+    # Linux, not Windows: the NVIDIA Windows installer refuses to run on the
+    # hosted image (exit 0xE0E00019) for every toolkit version tried, while the
+    # Linux install is reliable. This job only proves the CUDA sources compile;
+    # runtime behaviour is the opt-in real-GPU job below, and every measurement
+    # under docs/evidence/ records the Windows 12.9 toolchain that produced it.
+    runs-on: ubuntu-latest
     steps:
+      # assets/ is tracked with Git LFS (.gitattributes). Without this the
+      # checkout leaves pointer files in place and every test that parses a
+      # .glb, .hdr, .png or .jpg fails on unreadable input.
       - uses: actions/checkout@v4
-      - name: Configure MSVC environment
-        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          lfs: true
+      - name: Install GLFW system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends             libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev             libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev
       - name: Install CUDA 12.9 toolkit
         uses: Jimver/cuda-toolkit@v0.2.36
         with:
           cuda: '12.9.1'
           method: network
-          sub-packages: '["nvcc", "cudart", "cccl", "visual_studio_integration"]'
+          sub-packages: '["nvcc", "cudart", "cccl"]'
       - name: Configure CUDA build
-        run: cmake --preset windows-cuda
+        run: cmake --preset linux-cuda
       - name: Compile CUDA targets without executing them
-        run: cmake --build --preset windows-cuda --target swarm-benchmark swarm_tests
+        run: cmake --build --preset linux-cuda --target swarm-benchmark swarm_tests
 
   cuda-runtime-real-gpu:
     name: CUDA runtime (opt-in real GPU)
     if: github.event_name == 'workflow_dispatch' && inputs.cuda_runtime
     runs-on: [self-hosted, Windows, X64, cuda-12.9, gpu]
     steps:
+      # assets/ is tracked with Git LFS (.gitattributes). Without this the
+      # checkout leaves pointer files in place and every test that parses a
+      # .glb, .hdr, .png or .jpg fails on unreadable input.
       - uses: actions/checkout@v4
+        with:
+          lfs: true
       - name: Configure MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
       - name: Configure
@@ -75,7 +109,18 @@ jobs:
   sanitizers:
     runs-on: ubuntu-latest
     steps:
+      # assets/ is tracked with Git LFS (.gitattributes). Without this the
+      # checkout leaves pointer files in place and every test that parses a
+      # .glb, .hdr, .png or .jpg fails on unreadable input.
       - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - name: Install GLFW system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
+            libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev
       - name: Configure
         run: cmake --preset sanitizers
       - name: Build

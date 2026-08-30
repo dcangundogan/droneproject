@@ -62,6 +62,15 @@
       }
     },
     {
+      "name": "linux-cuda",
+      "inherits": "linux-gcc",
+      "displayName": "Linux GCC + CUDA (compile check)",
+      "cacheVariables": {
+        "DRONE_ENABLE_CUDA": "ON",
+        "DRONE_CUDA_ARCHITECTURES": "86;89"
+      }
+    },
+    {
       "name": "sanitizers",
       "inherits": "base",
       "displayName": "ASan and UBSan",
@@ -77,7 +86,10 @@
     }
   ],
   "buildPresets": [
-    { "name": "dev", "configurePreset": "dev" },
+    {
+      "name": "dev",
+      "configurePreset": "dev"
+    },
     {
       "name": "windows-msvc",
       "configurePreset": "windows-msvc",
@@ -88,36 +100,56 @@
       "configurePreset": "windows-cuda",
       "configuration": "Release"
     },
-    { "name": "linux-gcc", "configurePreset": "linux-gcc" },
-    { "name": "sanitizers", "configurePreset": "sanitizers" }
+    {
+      "name": "linux-gcc",
+      "configurePreset": "linux-gcc"
+    },
+    {
+      "name": "linux-cuda",
+      "configurePreset": "linux-cuda"
+    },
+    {
+      "name": "sanitizers",
+      "configurePreset": "sanitizers"
+    }
   ],
   "testPresets": [
     {
       "name": "dev",
       "configurePreset": "dev",
-      "output": { "outputOnFailure": true }
+      "output": {
+        "outputOnFailure": true
+      }
     },
     {
       "name": "windows-msvc",
       "configurePreset": "windows-msvc",
       "configuration": "Release",
-      "output": { "outputOnFailure": true }
+      "output": {
+        "outputOnFailure": true
+      }
     },
     {
       "name": "windows-cuda",
       "configurePreset": "windows-cuda",
       "configuration": "Release",
-      "output": { "outputOnFailure": true }
+      "output": {
+        "outputOnFailure": true
+      }
     },
     {
       "name": "linux-gcc",
       "configurePreset": "linux-gcc",
-      "output": { "outputOnFailure": true }
+      "output": {
+        "outputOnFailure": true
+      }
     },
     {
       "name": "sanitizers",
       "configurePreset": "sanitizers",
-      "output": { "outputOnFailure": true }
+      "output": {
+        "outputOnFailure": true
+      }
     }
   ]
 }
