@@ -48,21 +48,6 @@
       }
     },
     {
-      "name": "windows-cuda-ci",
-      "inherits": "base",
-      "displayName": "Windows MSVC + CUDA (CI, Ninja, nvcc from PATH)",
-      "condition": {
-        "type": "equals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Windows"
-      },
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "DRONE_ENABLE_CUDA": "ON",
-        "DRONE_CUDA_ARCHITECTURES": "86;89"
-      }
-    },
-    {
       "name": "linux-gcc",
       "inherits": "base",
       "displayName": "Linux GCC Release",
@@ -74,6 +59,15 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "CMAKE_CXX_COMPILER": "g++"
+      }
+    },
+    {
+      "name": "linux-cuda",
+      "inherits": "linux-gcc",
+      "displayName": "Linux GCC + CUDA (compile check)",
+      "cacheVariables": {
+        "DRONE_ENABLE_CUDA": "ON",
+        "DRONE_CUDA_ARCHITECTURES": "86;89"
       }
     },
     {
@@ -107,12 +101,12 @@
       "configuration": "Release"
     },
     {
-      "name": "windows-cuda-ci",
-      "configurePreset": "windows-cuda-ci"
-    },
-    {
       "name": "linux-gcc",
       "configurePreset": "linux-gcc"
+    },
+    {
+      "name": "linux-cuda",
+      "configurePreset": "linux-cuda"
     },
     {
       "name": "sanitizers",
@@ -138,14 +132,6 @@
     {
       "name": "windows-cuda",
       "configurePreset": "windows-cuda",
-      "configuration": "Release",
-      "output": {
-        "outputOnFailure": true
-      }
-    },
-    {
-      "name": "windows-cuda-ci",
-      "configurePreset": "windows-cuda-ci",
       "configuration": "Release",
       "output": {
         "outputOnFailure": true
