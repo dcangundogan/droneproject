@@ -1,6 +1,7 @@
 #include "control/command_center.hpp"
 #include "core/parity_gate.hpp"
 #include "sim/obstacles.hpp"
+#include "sim/parity_geometry.hpp"
 #include "sim/simulation.hpp"
 
 #include <cmath>
@@ -41,39 +42,6 @@ std::vector<drone::Obstacle> parity_obstacles() {
     };
     drone::normalize_obstacles(obstacles);
     return obstacles;
-}
-
-// Distances from the reference state to each guarded threshold. Measured on
-// the CPU reference only, so the guard does not depend on the value under test.
-drone::parity::GuardGeometry measure_geometry(
-    const drone::SwarmState& state,
-    const std::vector<drone::Obstacle>& obstacles) {
-    drone::parity::GuardGeometry geometry;
-    const auto note = [](double& worst, double gap) {
-        worst = std::min(worst, std::abs(gap));
-    };
-    for (std::size_t i = 0; i < state.size(); ++i) {
-        if (state.crashed[i] != 0U) continue;
-        for (std::size_t j = i + 1U; j < state.size(); ++j) {
-            if (state.crashed[j] != 0U) continue;
-            const double dx = state.x[i] - state.x[j];
-            const double dy = state.y[i] - state.y[j];
-            const double dz = state.z[i] - state.z[j];
-            const double distance = std::sqrt(dx * dx + dy * dy + dz * dz);
-            note(geometry.closest_gap_to_crash,
-                 distance - drone::parity::crash_pair_distance_metres);
-            note(geometry.closest_gap_to_warning,
-                 distance - drone::parity::separation_warning_distance_metres);
-            note(geometry.closest_gap_to_exact_separation,
-                 distance - drone::parity::separation_exact_distance_metres);
-        }
-        const drone::Vec3 position{state.x[i], state.y[i], state.z[i]};
-        for (const auto& obstacle : obstacles) {
-            note(geometry.closest_abs_obstacle_sdf,
-                 drone::sample_sdf(obstacle, position).distance);
-        }
-    }
-    return geometry;
 }
 
 std::string describe(const ParityCheckpoint& checkpoint, ParityOutcome outcome) {
@@ -132,7 +100,7 @@ ParityRun run_parity(std::size_t drones, const std::vector<double>& horizons) {
         auto checkpoint = drone::parity::compare_states(
             horizons[next], cpu.state(), cuda.synchronized_state());
         drone::parity::apply_guard_bands(
-            measure_geometry(cpu.state(), obstacles), checkpoint);
+            drone::measure_guard_geometry(cpu.state(), obstacles), checkpoint);
         run.outcomes.push_back(run.ledger.classify(checkpoint));
         run.checkpoints.push_back(checkpoint);
         ++next;

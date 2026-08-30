@@ -144,6 +144,7 @@ set(
     src/sim/controller.cpp
     src/sim/formations.cpp
     src/sim/obstacles.cpp
+    src/sim/parity_geometry.cpp
     src/sim/physics.cpp
     src/sim/simulation.cpp
     src/sim/spatial_grid.cpp
@@ -343,6 +344,7 @@ if(DRONE_BUILD_TESTS)
         tests/test_obstacles.cpp
         tests/test_options.cpp
         tests/test_parity_gate.cpp
+        tests/test_parity_geometry.cpp
         tests/test_phase3_trajectory.cpp
         tests/test_protocol.cpp
         tests/test_protocol_decoder.cpp

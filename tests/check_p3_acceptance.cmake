@@ -53,7 +53,7 @@ exit /b 0
 
 function(run_gate case_name output_root expect_success)
     set(options)
-    set(one_value FAIL_DRONES FAIL_FORECAST CONTINUE_LARGE)
+    set(one_value FAIL_DRONES FAIL_FORECAST CONTINUE_LARGE FORECAST_NAME MAXIMUM_N)
     cmake_parse_arguments(ARG "" "${one_value}" "" ${ARGN})
     set(environment "P3_CALL_LOG=${log}")
     if(DEFINED ARG_FAIL_DRONES)
@@ -66,13 +66,20 @@ function(run_gate case_name output_root expect_success)
     if(DEFINED ARG_CONTINUE_LARGE)
         set(extra_flags -ContinueLarge)
     endif()
+    if(DEFINED ARG_MAXIMUM_N)
+        list(APPEND extra_flags -MaximumN ${ARG_MAXIMUM_N})
+    endif()
+    set(forecast_name "${case_name}")
+    if(DEFINED ARG_FORECAST_NAME)
+        set(forecast_name "${ARG_FORECAST_NAME}")
+    endif()
     file(WRITE "${log}" "")
     execute_process(
         COMMAND "${CMAKE_COMMAND}" -E env ${environment}
             "${POWERSHELL}" -NoProfile -ExecutionPolicy Bypass
             -File "${SOURCE_DIR}/scripts/p3_acceptance.ps1"
             -OutputRoot "${output_root}"
-            -ForecastOut "${root}/${case_name}-forecast.md"
+            -ForecastOut "${root}/${forecast_name}-forecast.md"
             -AcceptanceCommand "${root}/fake-acceptance.cmd"
             -PythonExe "${root}/fake-forecast.cmd"
             -ForecastScript "unused"
@@ -153,7 +160,44 @@ if(NOT immutable_output MATCHES "immutable")
         "rerunning over existing raw evidence was not refused:\n${immutable_output}")
 endif()
 
-# 7. A forecast output that aliases a raw path is refused before anything runs.
+# 7. A second run with the same forecast output reuses the pinned small cells
+#    instead of re-measuring them, and reaches the large cells.
+# raw-ordered holds only the two small cells, pinned by case 1's forecast.
+run_gate(reuse "${root}/raw-ordered" TRUE CONTINUE_LARGE 1
+    FORECAST_NAME ordered)
+string(REGEX REPLACE "[ \t\r\n]+" " " reuse_flat "${reuse_calls}")
+string(STRIP "${reuse_flat}" reuse_flat)
+if(NOT reuse_flat STREQUAL "forecast acceptance 2000 acceptance 10000")
+    message(FATAL_ERROR
+        "a reused run re-measured a small cell or skipped a large one: ${reuse_flat}")
+endif()
+if(NOT reuse_output MATCHES "reusing measured N=25")
+    message(FATAL_ERROR "the gate did not report reusing the pinned cells")
+endif()
+
+# 8. Reuse requires the pin to still describe the file on disk.
+file(APPEND "${root}/raw-ordered/n-25/parity.csv" "tampered")
+run_gate(tampered "${root}/raw-ordered" FALSE CONTINUE_LARGE 1
+    FORECAST_NAME ordered)
+if(NOT tampered_output MATCHES "immutable")
+    message(FATAL_ERROR
+        "tampered raw evidence was reused:
+${tampered_output}")
+endif()
+
+# 9. -MaximumN takes the large cells one at a time.
+run_gate(staged "${root}/raw-staged" TRUE CONTINUE_LARGE 1 MAXIMUM_N 2000)
+string(REGEX REPLACE "[ \t\r\n]+" " " staged_flat "${staged_calls}")
+string(STRIP "${staged_flat}" staged_flat)
+if(NOT staged_flat STREQUAL
+   "acceptance 25 acceptance 100 forecast acceptance 2000")
+    message(FATAL_ERROR "-MaximumN did not stop after N=2000: ${staged_flat}")
+endif()
+if(NOT staged_output MATCHES "N=10000 not attempted")
+    message(FATAL_ERROR "-MaximumN did not report the skipped cell")
+endif()
+
+# 10. A forecast output that aliases a raw path is refused before anything runs.
 file(WRITE "${log}" "")
 execute_process(
     COMMAND "${CMAKE_COMMAND}" -E env "P3_CALL_LOG=${log}"

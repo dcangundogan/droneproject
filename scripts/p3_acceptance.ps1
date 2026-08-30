@@ -15,6 +15,9 @@ param(
     [string]$OutputRoot = "docs/evidence/p3-raw",
     [string]$ForecastOut = "docs/evidence/p3-divergence-forecast.md",
     [switch]$ContinueLarge,
+    # Highest agent count to run. Lets the large cells be taken one at a time
+    # so a red cell is recorded before the next is attempted.
+    [long]$MaximumN = 0,
     [string]$AcceptanceCommand = "",
     [string]$PythonExe = "python",
     [string]$ForecastScript = "paper/tools/p3_divergence_forecast.py",
@@ -73,6 +76,19 @@ foreach ($cell in ($smallCells + $largeCells)) {
     }
 }
 
+# Hashes pinned by a previous run of this gate. A small cell whose raw files
+# are already present may be reused only when it is byte-for-byte the evidence
+# that pin describes; anything else is treated as evidence that must not be
+# overwritten.
+$pinnedHashes = @{}
+if (Test-Path -LiteralPath $hashPath -PathType Leaf) {
+    foreach ($line in [System.IO.File]::ReadAllLines($hashPath)) {
+        if ($line -match '^([0-9A-Fa-f]{64})\s\s(.+)$') {
+            $pinnedHashes[(Resolve-FullPath $Matches[2])] = $Matches[1]
+        }
+    }
+}
+
 if ($AcceptanceCommand -eq "") {
     $AcceptanceCommand = Join-Path (Get-Location) `
         "out/build/$Preset/Release/p3-parity-acceptance.exe"
@@ -99,13 +115,28 @@ if (-not (Test-Path -LiteralPath $AcceptanceCommand -PathType Leaf)) {
 # Deliberately returns nothing: anything this function wrote to the pipeline
 # would be collected by the caller alongside the value it expects.
 function Invoke-Cell($cell, $paths) {
-    foreach ($existing in @($paths.Csv, $paths.Metadata)) {
-        if (Test-Path -LiteralPath $existing) {
-            Stop-NoGo "raw evidence already exists and is immutable: $existing"
+    $hasCsv = Test-Path -LiteralPath $paths.Csv -PathType Leaf
+    $hasMetadata = Test-Path -LiteralPath $paths.Metadata -PathType Leaf
+    if ($hasCsv -or $hasMetadata) {
+        if (-not ($hasCsv -and $hasMetadata)) {
+            Stop-NoGo ("raw evidence is incomplete and is immutable: " +
+                       "$($paths.Directory)")
         }
+        $pinned = $pinnedHashes[(Resolve-FullPath $paths.Csv)]
+        if ($null -eq $pinned) {
+            Stop-NoGo "raw evidence already exists and is immutable: $($paths.Csv)"
+        }
+        $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $paths.Csv).Hash
+        if ($actual -ne $pinned) {
+            Stop-NoGo "raw evidence already exists and is immutable: $($paths.Csv)"
+        }
+        [Console]::Out.WriteLine(
+            "P3 ACCEPTANCE: reusing measured N=$($cell.Drones) cell")
+        return
     }
     New-Item -ItemType Directory -Force -Path $paths.Directory | Out-Null
-    Write-Output "P3 ACCEPTANCE: running N=$($cell.Drones) H=$($cell.Horizon)s"
+    [Console]::Out.WriteLine(
+        "P3 ACCEPTANCE: running N=$($cell.Drones) H=$($cell.Horizon)s")
     & $AcceptanceCommand --drones $cell.Drones --horizon $cell.Horizon `
         --seed 42 --scenario patrol --csv $paths.Csv --metadata $paths.Metadata
     if ($LASTEXITCODE -ne 0) {
@@ -179,6 +210,11 @@ foreach ($line in [System.IO.File]::ReadAllLines($hashPath)) {
 }
 
 foreach ($cell in $largeCells) {
+    if ($MaximumN -gt 0 -and $cell.Drones -gt $MaximumN) {
+        Write-Output ("P3 ACCEPTANCE: stopping at N=$MaximumN; " +
+                      "N=$($cell.Drones) not attempted")
+        break
+    }
     Invoke-Cell $cell (Get-CellPaths $cell)
 }
 
