@@ -136,6 +136,7 @@ set(
     src/cpu/backend_cpu.cpp
     src/core/backend.cpp
     src/core/benchmark_statistics.cpp
+    src/core/parity_gate.cpp
     src/net/frame_recorder.cpp
     src/net/protocol.cpp
     src/net/unified_websocket_server.cpp
@@ -341,6 +342,7 @@ if(DRONE_BUILD_TESTS)
         tests/test_step_allocations.cpp
         tests/test_obstacles.cpp
         tests/test_options.cpp
+        tests/test_parity_gate.cpp
         tests/test_phase3_trajectory.cpp
         tests/test_protocol.cpp
         tests/test_protocol_decoder.cpp
@@ -450,6 +452,20 @@ if(DRONE_BUILD_TESTS)
             target_link_libraries(p3_parity_core PUBLIC OpenMP::OpenMP_CXX)
         endif()
 
+        add_executable(p3-parity-acceptance src/app/p3_parity_main.cpp)
+        target_link_libraries(p3-parity-acceptance PRIVATE p3_parity_core)
+        target_compile_definitions(
+            p3-parity-acceptance PRIVATE
+                DRONE_COMPILER_ID="${CMAKE_CXX_COMPILER_ID}"
+                DRONE_COMPILER_VERSION="${CMAKE_CXX_COMPILER_VERSION}"
+                DRONE_CMAKE_VERSION="${CMAKE_VERSION}"
+                DRONE_BUILD_PRESET="${DRONE_BUILD_PRESET}"
+                DRONE_BUILD_TYPE="$<CONFIG>"
+                DRONE_SYSTEM_NAME="${CMAKE_SYSTEM_NAME}"
+                DRONE_SYSTEM_VERSION="${CMAKE_SYSTEM_VERSION}"
+        )
+        drone_enable_warnings(p3-parity-acceptance)
+
         add_executable(
             p3-parity-tests
             tests/support/golden_trace.cpp
@@ -461,6 +477,7 @@ if(DRONE_BUILD_TESTS)
         tests/test_cuda_transition_semantics.cpp
         tests/test_p3_command_parity.cpp
         tests/test_cuda_operational_readback.cpp
+        tests/test_cuda_end_to_end_parity.cpp
         )
         target_include_directories(
             p3-parity-tests PRIVATE
