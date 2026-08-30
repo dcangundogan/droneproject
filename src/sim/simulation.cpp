@@ -1,8 +1,13 @@
 #include "sim/simulation.hpp"
 
+#ifdef DRONE_HAS_CUDA_SIMULATION
+#include "cuda/simulation_backend_cuda.hpp"
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <stdexcept>
 #include <vector>
 
 namespace drone {
@@ -62,6 +67,86 @@ Simulation::Simulation(
     home_y_.resize(count);
     home_z_.resize(count);
     reset();
+}
+
+Simulation::Simulation(
+    std::size_t count, BackendKind backend,
+    NeighborSearch neighbor_search, std::uint64_t seed)
+    : Simulation(count, neighbor_search, seed) {
+    if (backend == BackendKind::cuda) {
+#ifdef DRONE_HAS_CUDA_SIMULATION
+        backend_kind_ = backend;
+        simulation_backend_ = make_cuda_simulation_backend(
+            config_, neighbor_search_);
+        simulation_backend_->reset(state());
+#else
+        throw std::logic_error(
+            "full-model CUDA simulation backend is not available until P3 Task 3");
+#endif
+    }
+}
+
+CompletionResult Simulation::completion(
+    std::span<const std::size_t> indices, const CompletionGate& gate) {
+    if (simulation_backend_ != nullptr) {
+        return simulation_backend_->completion(
+            indices, gate, transition_phase_ != TransitionPhase::none);
+    }
+    return completion_reached(
+        state(), indices, gate, transition_phase_ != TransitionPhase::none);
+}
+
+SwarmState Simulation::synchronized_state() const {
+    if (simulation_backend_ != nullptr) {
+        return simulation_backend_->synchronized_state();
+    }
+    return state();
+}
+
+void Simulation::begin_state_readback() {
+    if (simulation_backend_ != nullptr) simulation_backend_->begin_state_readback();
+}
+
+bool Simulation::state_readback_ready() const noexcept {
+    return simulation_backend_ != nullptr
+        ? simulation_backend_->state_readback_ready() : true;
+}
+
+const SwarmState& Simulation::finish_state_readback() {
+    return simulation_backend_ != nullptr
+        ? simulation_backend_->finish_state_readback() : state();
+}
+
+const SwarmState* Simulation::latest_snapshot() const noexcept {
+    return simulation_backend_ != nullptr
+        ? simulation_backend_->latest_snapshot() : &state();
+}
+
+SwarmState& Simulation::synchronized_control_state() {
+    if (simulation_backend_ != nullptr) {
+        physics_.state() = simulation_backend_->synchronized_state();
+    }
+    return physics_.state();
+}
+
+void Simulation::publish_control_updates() {
+    if (simulation_backend_ == nullptr) return;
+    ControlUpdate update;
+    update.state = &physics_.state();
+    update.speed_limits = speed_limit_;
+    update.phase2_x = phase2_x_;
+    update.phase2_y = phase2_y_;
+    update.phase2_z = phase2_z_;
+    update.final_x = final_x_;
+    update.final_y = final_y_;
+    update.final_z = final_z_;
+    update.transition_layers = transition_layer_;
+    update.transition_indices = transition_indices_;
+    update.layer_z = layer_z_;
+    update.obstacles = obstacles_;
+    update.transition_phase = transition_phase_;
+    update.generations = control_generations_;
+    simulation_backend_->apply_control_updates(update);
 }
 
 void Simulation::reset() {
@@ -157,31 +242,38 @@ void Simulation::reset() {
     transition_phase_ = TransitionPhase::none;
     transition_indices_.clear();
     time_ = 0.0F;
+    if (simulation_backend_ != nullptr) {
+        simulation_backend_->reset(state);
+    }
 }
 
 void Simulation::takeoff(float altitude) {
-    auto& state = physics_.state();
+    auto& state = synchronized_control_state();
     for (std::size_t i = 0; i < state.size(); ++i) {
         state.armed[i] = state.crashed[i] == 0U ? 1U : 0U;
         state.target_z[i] = altitude;
         cruise_altitudes_[i] = altitude;
     }
     cruise_altitude_ = altitude;
+    mark_targets_changed();
+    publish_control_updates();
 }
 
 void Simulation::land() {
     transition_phase_ = TransitionPhase::none;
-    auto& state = physics_.state();
+    auto& state = synchronized_control_state();
     for (std::size_t i = 0; i < state.size(); ++i) {
         if (state.crashed[i] == 0U) state.target_z[i] = 0.1F;
         cruise_altitudes_[i] = 0.1F;
     }
     cruise_altitude_ = 0.1F;
+    mark_targets_changed();
+    publish_control_updates();
 }
 
 void Simulation::set_waypoint(float x, float y, float z) {
     transition_phase_ = TransitionPhase::none;
-    auto& state = physics_.state();
+    auto& state = synchronized_control_state();
     float center_x = 0.0F;
     float center_y = 0.0F;
     for (std::size_t i = 0; i < state.size(); ++i) {
@@ -202,9 +294,23 @@ void Simulation::set_waypoint(float x, float y, float z) {
     formation_center_x_ = x;
     formation_center_y_ = y;
     formation_center_z_ = z;
+    mark_targets_changed();
+    publish_control_updates();
 }
 
 void Simulation::step() {
+    if (simulation_backend_ != nullptr) {
+        publish_control_updates();
+        simulation_backend_->step({
+            speed_limit_.empty()
+                ? std::span<const float>{}
+                : std::span<const float>{
+                    speed_limit_.data(), speed_limit_.size()},
+            obstacles_, control_dt_, config_.physics_dt, 5U});
+        transition_phase_ = simulation_backend_->transition_phase();
+        time_ += control_dt_;
+        return;
+    }
     controller_.compute(
         physics_.state(), physics_.velocity_commands(), control_dt_,
         speed_limit_.empty()

@@ -2,6 +2,7 @@
 
 #include "control/completion_gate.hpp"
 #include "control/group_registry.hpp"
+#include "sim/control_surface.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -13,8 +14,6 @@
 #include <vector>
 
 namespace drone {
-
-class Simulation;
 
 enum class CommandType {
     takeoff,
@@ -84,7 +83,7 @@ public:
         std::span<const CommandRequest> requests,
         std::span<const std::size_t> selection,
         std::size_t drone_count, double simulation_time);
-    void tick(Simulation& simulation, double simulation_time);
+    void tick(ISwarmControl& simulation, double simulation_time);
 
     [[nodiscard]] GroupRegistry& groups() noexcept { return groups_; }
     [[nodiscard]] const GroupRegistry& groups() const noexcept { return groups_; }
@@ -116,7 +115,7 @@ private:
     void configure_pending(PendingCommand& pending,
                            CommandType type,
                            const CommandParameters& parameters) const noexcept;
-    void execute(Simulation& simulation, PendingCommand& pending,
+    void execute(ISwarmControl& simulation, PendingCommand& pending,
                  CommandRecord& record);
     void finish(PendingCommand& pending, CommandStatus status,
                 double simulation_time, std::string failure = {});

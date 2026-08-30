@@ -134,6 +134,8 @@ void Simulation::set_obstacles(std::vector<Obstacle> obstacles) {
     obstacles_ = std::move(obstacles);
     controller_.set_obstacles(obstacles_);
     ++obstacle_generation_;
+    ++control_generations_.obstacle;
+    publish_control_updates();
 }
 
 bool Simulation::spawn_blocked(float x, float y) const noexcept {

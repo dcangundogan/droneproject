@@ -1,0 +1,5 @@
+metric,target_drones,source_horizon,error_25,error_100,informative_checkpoints,exponent,forecast,bound,verdict
+position_rms,2000,10.0,0.0,1.2189842066894508e-07,0,,,0.009000000000000001,not_estimable
+position_rms,10000,2.0,0.0,1.1922385478705906e-08,0,,,0.0026,not_estimable
+position_max,2000,10.0,0.0,9.830249847454215e-07,0,,,0.018000000000000002,not_estimable
+position_max,10000,2.0,0.0,1.1920928955078125e-07,0,,,0.0052,not_estimable

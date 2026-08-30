@@ -120,8 +120,8 @@ function(drone_enable_sanitizers target)
     endif()
 endfunction()
 
-add_library(
-    swarm_core
+set(
+    DRONE_CORE_SOURCES
     src/app/experiment.cpp
     src/app/options.cpp
     src/app/run_metadata.cpp
@@ -136,6 +136,7 @@ add_library(
     src/cpu/backend_cpu.cpp
     src/core/backend.cpp
     src/core/benchmark_statistics.cpp
+    src/core/parity_gate.cpp
     src/net/frame_recorder.cpp
     src/net/protocol.cpp
     src/net/unified_websocket_server.cpp
@@ -143,12 +144,14 @@ add_library(
     src/sim/controller.cpp
     src/sim/formations.cpp
     src/sim/obstacles.cpp
+    src/sim/parity_geometry.cpp
     src/sim/physics.cpp
     src/sim/simulation.cpp
     src/sim/spatial_grid.cpp
     src/sim/subset_control.cpp
     src/sim/transitions.cpp
 )
+add_library(swarm_core ${DRONE_CORE_SOURCES})
 target_include_directories(
     swarm_core
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src"
@@ -244,14 +247,32 @@ drone_enable_sanitizers(drone-view)
 if(DRONE_ENABLE_CUDA)
     enable_language(CUDA)
     find_package(CUDAToolkit REQUIRED)
+    set(
+        P3_CUDA_SIMULATION_SOURCES
+        src/cuda/simulation_backend_cuda.cu
+        src/cuda/simulation_grid.cu
+        src/cuda/simulation_kernels.cu
+    )
+    # Full-model parity kernels are added to p3_parity_core in Task 3. Declare
+    # their non-contracting FP policy now so the build contract precedes the
+    # implementation and cannot silently inherit NVCC's FMA default.
+    set_property(
+        SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/cuda/simulation_kernels.cu"
+        APPEND PROPERTY COMPILE_OPTIONS
+            --fmad=false
+            --prec-div=true
+            --prec-sqrt=true
+    )
     target_sources(
         swarm_core PRIVATE
         src/cuda/backend_cuda.cu
         src/cuda/kernels.cu
         src/cuda/spatial_grid_cuda.cu
+        ${P3_CUDA_SIMULATION_SOURCES}
     )
     target_link_libraries(swarm_core PUBLIC CUDA::cudart)
-    target_compile_definitions(swarm_core PUBLIC DRONE_HAS_CUDA=1)
+    target_compile_definitions(
+        swarm_core PUBLIC DRONE_HAS_CUDA=1 DRONE_HAS_CUDA_SIMULATION=1)
     set_target_properties(
         swarm_core PROPERTIES
         CUDA_ARCHITECTURES "${DRONE_CUDA_ARCHITECTURES}"
@@ -322,6 +343,8 @@ if(DRONE_BUILD_TESTS)
         tests/test_step_allocations.cpp
         tests/test_obstacles.cpp
         tests/test_options.cpp
+        tests/test_parity_gate.cpp
+        tests/test_parity_geometry.cpp
         tests/test_phase3_trajectory.cpp
         tests/test_protocol.cpp
         tests/test_protocol_decoder.cpp
@@ -341,6 +364,7 @@ if(DRONE_BUILD_TESTS)
         tests/test_camera.cpp
         tests/test_camera_input.cpp
         tests/test_command_center.cpp
+        tests/test_control_surface.cpp
         tests/test_command_recording.cpp
         tests/test_selection_state.cpp
         tests/test_selection_marker.cpp
@@ -383,6 +407,124 @@ if(DRONE_BUILD_TESTS)
     include(Catch)
     catch_discover_tests(swarm_tests)
 
+    if(DRONE_ENABLE_CUDA)
+        add_library(
+            p3_parity_core STATIC
+            ${DRONE_CORE_SOURCES}
+            src/render/assets/manifests.cpp
+            src/render/environment/pack.cpp
+        )
+        target_include_directories(
+            p3_parity_core
+            PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src"
+            PRIVATE "${picojson_SOURCE_DIR}"
+        )
+        target_link_libraries(p3_parity_core PUBLIC ixwebsocket::ixwebsocket)
+        target_sources(
+            p3_parity_core PRIVATE ${P3_CUDA_SIMULATION_SOURCES})
+        target_link_libraries(p3_parity_core PUBLIC CUDA::cudart)
+        target_compile_definitions(
+            p3_parity_core PUBLIC DRONE_HAS_CUDA_SIMULATION=1)
+        target_compile_definitions(
+            p3_parity_core PRIVATE
+                DRONE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+                DRONE_COMPILER_ID="${CMAKE_CXX_COMPILER_ID}"
+                DRONE_COMPILER_VERSION="${CMAKE_CXX_COMPILER_VERSION}"
+                DRONE_CMAKE_VERSION="${CMAKE_VERSION}"
+                DRONE_BUILD_PRESET="${DRONE_BUILD_PRESET}"
+                DRONE_BUILD_TYPE="$<CONFIG>"
+                DRONE_SYSTEM_NAME="${CMAKE_SYSTEM_NAME}"
+                DRONE_SYSTEM_VERSION="${CMAKE_SYSTEM_VERSION}"
+        )
+        if(MSVC)
+            target_compile_options(
+                p3_parity_core PRIVATE
+                $<$<COMPILE_LANGUAGE:CXX>:/fp:strict>
+            )
+        endif()
+        set_target_properties(
+            p3_parity_core PROPERTIES
+            CUDA_ARCHITECTURES "${DRONE_CUDA_ARCHITECTURES}"
+            CUDA_SEPARABLE_COMPILATION OFF
+            CUDA_STANDARD 20
+            CUDA_STANDARD_REQUIRED ON
+        )
+        drone_enable_warnings(p3_parity_core)
+        if(OpenMP_CXX_FOUND)
+            target_link_libraries(p3_parity_core PUBLIC OpenMP::OpenMP_CXX)
+        endif()
+
+        add_executable(p3-parity-acceptance src/app/p3_parity_main.cpp)
+        target_link_libraries(p3-parity-acceptance PRIVATE p3_parity_core)
+        target_compile_definitions(
+            p3-parity-acceptance PRIVATE
+                DRONE_COMPILER_ID="${CMAKE_CXX_COMPILER_ID}"
+                DRONE_COMPILER_VERSION="${CMAKE_CXX_COMPILER_VERSION}"
+                DRONE_CMAKE_VERSION="${CMAKE_VERSION}"
+                DRONE_BUILD_PRESET="${DRONE_BUILD_PRESET}"
+                DRONE_BUILD_TYPE="$<CONFIG>"
+                DRONE_SYSTEM_NAME="${CMAKE_SYSTEM_NAME}"
+                DRONE_SYSTEM_VERSION="${CMAKE_SYSTEM_VERSION}"
+        )
+        drone_enable_warnings(p3-parity-acceptance)
+
+        add_executable(
+            p3-parity-tests
+            tests/support/golden_trace.cpp
+            tests/test_p3_reference_build.cpp
+            tests/test_cuda_simulation_controller.cpp
+        tests/test_cuda_simulation_physics.cpp
+        tests/test_cuda_simulation_uploads.cpp
+        tests/test_cuda_crash_semantics.cpp
+        tests/test_cuda_transition_semantics.cpp
+        tests/test_p3_command_parity.cpp
+        tests/test_cuda_operational_readback.cpp
+        tests/test_cuda_end_to_end_parity.cpp
+        )
+        target_include_directories(
+            p3-parity-tests PRIVATE
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests"
+                "${picojson_SOURCE_DIR}"
+        )
+        target_compile_definitions(
+            p3-parity-tests PRIVATE
+                DRONE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data"
+                DRONE_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets"
+        )
+        target_link_libraries(
+            p3-parity-tests PRIVATE p3_parity_core Catch2::Catch2WithMain
+        )
+        drone_enable_warnings(p3-parity-tests)
+        catch_discover_tests(
+            p3-parity-tests
+            TEST_PREFIX "P3 strict reference: "
+            ADD_TAGS_AS_LABELS
+        )
+    endif()
+
+    add_test(
+        NAME p3_fp_flags
+        COMMAND "${CMAKE_COMMAND}"
+            -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_p3_fp_flags.cmake"
+    )
+    set_tests_properties(p3_fp_flags PROPERTIES LABELS "p3;parity")
+
+    if(DRONE_ENABLE_CUDA)
+        add_test(
+            NAME p3_cuda_scripted_runner
+            COMMAND "${CMAKE_COMMAND}"
+                -DDRONE_SIM=$<TARGET_FILE:drone-sim>
+                -DTEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_p3_cuda_runner.cmake"
+        )
+        set_tests_properties(
+            p3_cuda_scripted_runner PROPERTIES
+            LABELS "p3;cuda;runner;integration"
+            SKIP_RETURN_CODE 77
+        )
+    endif()
+
     add_test(
         NAME phase7_retirement_layout
         COMMAND "${CMAKE_COMMAND}"
@@ -415,6 +557,15 @@ if(DRONE_BUILD_TESTS)
 
     if(Python3_Interpreter_FOUND)
         add_test(
+            NAME p3_divergence_forecast_tool
+            COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/paper/tools/test_p3_divergence_forecast.py"
+        )
+        set_tests_properties(
+            p3_divergence_forecast_tool PROPERTIES LABELS "p3;parity;tools"
+        )
+
+        add_test(
             NAME p2_aggregate_metrics
             COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/paper/tools/test_aggregate_metrics.py"
@@ -425,6 +576,19 @@ if(DRONE_BUILD_TESTS)
     endif()
 
     if(DRONE_POWERSHELL_EXECUTABLE)
+        add_test(
+            NAME p3_acceptance_orchestration
+            COMMAND "${CMAKE_COMMAND}"
+                -DPOWERSHELL=${DRONE_POWERSHELL_EXECUTABLE}
+                -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+                -DTEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_p3_acceptance.cmake"
+        )
+        set_tests_properties(
+            p3_acceptance_orchestration PROPERTIES
+            LABELS "p3;parity;tools;integration"
+        )
+
         add_test(
             NAME p2_batch_runner
             COMMAND "${CMAKE_COMMAND}"

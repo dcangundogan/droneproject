@@ -23,8 +23,9 @@ public:
     LiveSource(std::size_t count, BackendKind backend);
     ~LiveSource();
 
-    // Advances at the engine's fixed 0.004 s physics cadence. Work is capped
-    // after a long pause so moving/debugging the window cannot create a spiral.
+    // Advances only in complete 0.020 s control ticks, each five 0.004 s
+    // physics substeps, identically on CPU and CUDA. Work is capped after a
+    // long pause so moving/debugging the window cannot create a spiral.
     void advance(double wall_delta_seconds);
 
     [[nodiscard]] FrameView current() const noexcept;
@@ -87,7 +88,11 @@ public:
     }
 
 private:
-    std::unique_ptr<ISwarmBackend> backend_;
+    // Newest host state available for inspection: the resident state on CPU,
+    // and on CUDA the most recent completed asynchronous readback. Null until
+    // the first CUDA copy lands, so no render frame ever waits for one.
+    [[nodiscard]] const SwarmState* inspection_state() const noexcept;
+
     std::unique_ptr<Simulation> simulation_;
     std::vector<Obstacle> obstacles_;
     std::uint64_t obstacle_generation_ = 0;

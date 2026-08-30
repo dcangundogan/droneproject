@@ -69,6 +69,12 @@ public:
     // Optional non-blocking state readback used by low-rate operational
     // telemetry. CPU backends are immediately ready; GPU backends can stage
     // device copies without stalling the render frame.
+    //
+    // This trio belongs to the simplified P1 benchmark backend and covers only
+    // the fields that workload touches. The full model has its own trio of the
+    // same names on ISimulationBackend, which stages every parity field into
+    // double-buffered pinned memory. The two are not interchangeable; live and
+    // headless execution use the ISimulationBackend one.
     virtual void begin_state_readback() const noexcept {}
     [[nodiscard]] virtual bool state_readback_ready() const noexcept {
         return true;

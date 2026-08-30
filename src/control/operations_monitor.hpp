@@ -77,7 +77,7 @@ public:
     explicit OperationsMonitor(std::size_t drone_count);
 
     // Allocation-free after construction. `transition_phase` uses the stable
-    // numeric values of Simulation::TransitionPhase, with zero meaning none.
+    // numeric values of TransitionPhase, with zero meaning none.
     void update(const SwarmState& state, double simulation_time,
                 int transition_phase,
                 const std::deque<CommandRecord>& command_history) noexcept;

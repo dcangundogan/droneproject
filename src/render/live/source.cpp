@@ -9,22 +9,18 @@
 
 namespace drone::render {
 namespace {
-constexpr double physics_dt = 0.004;
 constexpr double control_dt = 0.020;
 constexpr int maximum_steps_per_frame = 32;
 }
 
 LiveSource::LiveSource(std::size_t count, BackendKind backend)
     : count_(count), backend_kind_(backend), operations_(count) {
-    if (backend == BackendKind::cpu_parallel) {
-        simulation_ = std::make_unique<Simulation>(count);
-        simulation_->takeoff(default_altitude_);
-        simulation_->set_waypoint(80.0F, 80.0F, default_altitude_);
-    } else {
-        SimulationConfig config;
-        config.num_drones = count;
-        backend_ = make_backend(backend, config, NeighborSearch::spatial_grid);
-    }
+    // One authoritative full-model facade for both backends. Rendering picks
+    // between current() and device_state(); execution no longer forks.
+    simulation_ = std::make_unique<Simulation>(
+        count, backend, NeighborSearch::spatial_grid);
+    simulation_->takeoff(default_altitude_);
+    simulation_->set_waypoint(80.0F, 80.0F, default_altitude_);
 }
 
 LiveSource::~LiveSource() = default;
@@ -36,56 +32,54 @@ void LiveSource::advance(double wall_delta_seconds) {
     }
     accumulator_ += std::clamp(wall_delta_seconds * speed_, 0.0, 0.25);
     int frame_steps = 0;
-    while (accumulator_ >= physics_dt && frame_steps < maximum_steps_per_frame) {
-        if (simulation_ != nullptr) {
-            // The authoritative CPU Simulation owns obstacle avoidance and
-            // advances five physics substeps per 20 ms control tick.
-            if (accumulator_ < control_dt ||
-                frame_steps + 5 > maximum_steps_per_frame) break;
-            if (command_playback_ != nullptr) {
-                command_playback_->tick(command_center_, count_, sim_time_);
-            }
-            command_center_.tick(*simulation_, sim_time_);
-            simulation_->step();
-            accumulator_ -= control_dt;
-            sim_time_ += control_dt;
-            steps_ += 5;
-            frame_steps += 5;
-        } else {
-            backend_->build_neighbors();
-            backend_->compute_control(static_cast<float>(physics_dt));
-            backend_->integrate(static_cast<float>(physics_dt));
-            accumulator_ -= physics_dt;
-            sim_time_ += physics_dt;
-            ++steps_;
-            ++frame_steps;
+    // The full model advances only in complete 20 ms control ticks, each of
+    // which is exactly five physics substeps on both backends.
+    while (accumulator_ >= control_dt &&
+           frame_steps + 5 <= maximum_steps_per_frame) {
+        if (command_playback_ != nullptr) {
+            command_playback_->tick(command_center_, count_, sim_time_);
         }
+        command_center_.tick(*simulation_, sim_time_);
+        simulation_->step();
+        accumulator_ -= control_dt;
+        sim_time_ += control_dt;
+        steps_ += 5;
+        frame_steps += 5;
     }
     if (frame_steps >= maximum_steps_per_frame - 4) {
-        accumulator_ = std::min(
-            accumulator_, simulation_ != nullptr ? control_dt : physics_dt);
+        accumulator_ = std::min(accumulator_, control_dt);
     }
 }
 
 FrameView LiveSource::current() const noexcept {
     if (backend_kind_ == BackendKind::cuda) {
+        // Device-resident state is rendered zero-copy through device_state().
+        // Returning null host pointers keeps a render frame from ever
+        // initiating a device-to-host copy.
         return FrameView{sim_time_, count_, nullptr, nullptr, nullptr,
                          nullptr, nullptr, nullptr};
     }
-    const SwarmState& state = simulation_ != nullptr
-        ? simulation_->state() : backend_->read_state();
+    const SwarmState& state = simulation_->state();
     return FrameView{sim_time_, state.size(), state.x.data(), state.y.data(),
                      state.z.data(), state.yaw.data(), state.armed.data(),
                      state.crashed.data()};
 }
 
 std::optional<DeviceSwarmView> LiveSource::device_state() const noexcept {
-    return backend_ != nullptr ? backend_->device_state() : std::nullopt;
+    return simulation_->device_state();
+}
+
+const SwarmState* LiveSource::inspection_state() const noexcept {
+    // Ordinary GCS inspection reads the newest completed snapshot. It never
+    // issues a per-drone synchronous copy, so it reports nothing until the
+    // first operational readback lands.
+    return simulation_->latest_snapshot();
 }
 
 std::optional<DroneTelemetry> LiveSource::drone(std::size_t index) const noexcept {
-    if (simulation_ == nullptr) return backend_->read_drone(index);
-    const SwarmState& state = simulation_->state();
+    const SwarmState* snapshot = inspection_state();
+    if (snapshot == nullptr) return std::nullopt;
+    const SwarmState& state = *snapshot;
     if (index >= state.size()) return std::nullopt;
     return DroneTelemetry{
         state.x[index], state.y[index], state.z[index],
@@ -100,25 +94,20 @@ const std::vector<Obstacle>& LiveSource::obstacles() const noexcept {
 
 void LiveSource::set_obstacles(std::vector<Obstacle> obstacles) {
     normalize_obstacles(obstacles);
-    if (simulation_ != nullptr) {
-        const bool initialize = obstacle_generation_ == 0 && steps_ == 0;
-        simulation_->set_obstacles(std::move(obstacles));
-        if (initialize) {
-            simulation_->reset();
-            simulation_->takeoff(default_altitude_);
-            simulation_->set_waypoint(80.0F, 80.0F, default_altitude_);
-        }
-        obstacles_ = simulation_->obstacles();
-        obstacle_generation_ = simulation_->obstacle_generation();
-    } else {
-        obstacles_ = std::move(obstacles);
-        ++obstacle_generation_;
+    const bool initialize = obstacle_generation_ == 0 && steps_ == 0;
+    simulation_->set_obstacles(std::move(obstacles));
+    if (initialize) {
+        simulation_->reset();
+        simulation_->takeoff(default_altitude_);
+        simulation_->set_waypoint(80.0F, 80.0F, default_altitude_);
     }
+    obstacles_ = simulation_->obstacles();
+    obstacle_generation_ = simulation_->obstacle_generation();
 }
 
 void LiveSource::set_default_altitude(float altitude) {
     default_altitude_ = std::max(altitude, 0.1F);
-    if (simulation_ != nullptr && steps_ != 0) {
+    if (steps_ != 0) {
         simulation_->takeoff(default_altitude_);
     }
 }
@@ -177,13 +166,9 @@ bool LiveSource::operations_due() const noexcept {
 void LiveSource::refresh_operations() noexcept {
     if (!operations_due()) return;
     if (operations_state_ == nullptr) prepare_operations();
-    if (operations_state_ == nullptr && backend_ != nullptr) {
-        operations_state_ = &backend_->read_state();
-        operations_readback_pending_ = false;
-    }
     if (operations_state_ == nullptr) return;
-    const int transition_phase = simulation_ != nullptr
-        ? static_cast<int>(simulation_->transition_phase()) : 0;
+    const int transition_phase =
+        static_cast<int>(simulation_->transition_phase());
     operations_.update(*operations_state_, sim_time_, transition_phase,
                        command_center_.history());
     operations_state_ = nullptr;
@@ -193,17 +178,26 @@ void LiveSource::refresh_operations() noexcept {
 
 void LiveSource::prepare_operations() noexcept {
     if (!operations_due()) return;
-    if (simulation_ != nullptr) {
+    if (backend_kind_ != BackendKind::cuda) {
         operations_state_ = &simulation_->state();
         return;
     }
-    if (!operations_readback_pending_) {
-        backend_->begin_state_readback();
-        operations_readback_pending_ = true;
-        return;
-    }
-    if (backend_->state_readback_ready()) {
-        operations_state_ = &backend_->finish_state_readback();
+    // Device state reaches the host only through the asynchronous trio, at the
+    // 0.25 s operations cadence. The first call starts the copy and returns;
+    // later calls publish it once the event reports it has landed. A frame
+    // never waits, and an outstanding copy leaves the previous snapshot in
+    // place.
+    try {
+        if (!operations_readback_pending_) {
+            simulation_->begin_state_readback();
+            operations_readback_pending_ = true;
+            return;
+        }
+        if (simulation_->state_readback_ready()) {
+            operations_state_ = &simulation_->finish_state_readback();
+            operations_readback_pending_ = false;
+        }
+    } catch (...) {
         operations_readback_pending_ = false;
     }
 }
@@ -211,7 +205,7 @@ void LiveSource::prepare_operations() noexcept {
 bool LiveSource::start_command_recording(
     const std::filesystem::path& path) noexcept {
     if (!commands_available()) {
-        command_io_error_ = "CPU live backend required for command recording";
+        command_io_error_ = "live simulation unavailable for command recording";
         return false;
     }
     try {
@@ -249,7 +243,7 @@ std::size_t LiveSource::command_recording_dropped() const noexcept {
 bool LiveSource::load_command_playback(
     const std::filesystem::path& path) noexcept {
     if (!commands_available()) {
-        command_io_error_ = "CPU live backend required for command playback";
+        command_io_error_ = "live simulation unavailable for command playback";
         return false;
     }
     try {

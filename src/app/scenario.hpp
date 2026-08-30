@@ -5,13 +5,13 @@
 #include <string_view>
 #include <vector>
 
-#include "sim/simulation.hpp"
+#include "sim/control_surface.hpp"
 
 namespace drone {
 
 class ScenarioRunner {
 public:
-    ScenarioRunner(Simulation& simulation, std::string name, bool loop = true);
+    ScenarioRunner(ISwarmControl& simulation, std::string name, bool loop = true);
     void tick();
     [[nodiscard]] bool finished() const noexcept { return finished_; }
     [[nodiscard]] std::size_t step_index() const noexcept { return index_; }
@@ -48,7 +48,7 @@ private:
     void issue(const Step& step);
     [[nodiscard]] bool gate_reached(const Step& step) const;
 
-    Simulation& simulation_;
+    ISwarmControl& simulation_;
     std::string name_;
     bool loop_;
     std::vector<Step> steps_;

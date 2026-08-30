@@ -18,10 +18,10 @@ std::string_view ScenarioRunner::names() noexcept {
     return "none, demo, patrol, survey, orbit, showcase, arrow_dance";
 }
 
-ScenarioRunner::ScenarioRunner(Simulation& simulation, std::string name, bool loop)
+ScenarioRunner::ScenarioRunner(ISwarmControl& simulation, std::string name, bool loop)
     : simulation_(simulation), name_(std::move(name)), loop_(loop) {
     if (!valid_name(name_)) throw std::invalid_argument("unknown scenario: " + name_);
-    all_indices_.resize(simulation_.state().size());
+    all_indices_.resize(simulation_.drone_count());
     std::iota(all_indices_.begin(), all_indices_.end(), std::size_t{0});
     build();
 }
@@ -36,23 +36,31 @@ float ScenarioRunner::completion_tolerance() const noexcept {
 
 void ScenarioRunner::issue(const Step& step) {
     switch (step.action) {
-    case Action::takeoff: simulation_.takeoff(step.z); break;
-    case Action::land: simulation_.land(); break;
-    case Action::grid: simulation_.formation_grid(); break;
-    case Action::circle: simulation_.formation_circle(step.x); break;
-    case Action::v: simulation_.formation_v(); break;
-    case Action::column: simulation_.formation_column(); break;
-    case Action::arrow: simulation_.formation_arrow(); break;
-    case Action::helix: simulation_.formation_helix(); break;
-    case Action::rings: simulation_.formation_rings(); break;
-    case Action::waypoint: simulation_.set_waypoint(step.x, step.y, step.z); break;
+    case Action::takeoff: simulation_.takeoff(all_indices_, step.z); break;
+    case Action::land: simulation_.land(all_indices_); break;
+    case Action::grid:
+        simulation_.set_formation(all_indices_, FormationKind::grid); break;
+    case Action::circle:
+        simulation_.set_formation(all_indices_, FormationKind::circle, step.x); break;
+    case Action::v:
+        simulation_.set_formation(all_indices_, FormationKind::v); break;
+    case Action::column:
+        simulation_.set_formation(all_indices_, FormationKind::column); break;
+    case Action::arrow:
+        simulation_.set_formation(all_indices_, FormationKind::arrow); break;
+    case Action::helix:
+        simulation_.set_formation(all_indices_, FormationKind::helix); break;
+    case Action::rings:
+        simulation_.set_formation(all_indices_, FormationKind::rings); break;
+    case Action::waypoint:
+        simulation_.set_waypoint(all_indices_, step.x, step.y, step.z); break;
     }
 }
 
 void ScenarioRunner::tick() {
     if (finished_ || steps_.empty()) return;
     const Step& step = steps_[index_];
-    const double now = simulation_.time();
+    const double now = simulation_.simulation_time();
     if (phase_ == Phase::idle) {
         issue(step);
         phase_ = Phase::pending;
@@ -96,9 +104,7 @@ bool ScenarioRunner::gate_reached(const Step& step) const {
     gate.position_tolerance = step.position_tolerance;
     gate.altitude_tolerance = step.altitude_tolerance;
     gate.include_unarmed = step.include_unarmed;
-    return completion_reached(
-        simulation_.state(), all_indices_, gate,
-        simulation_.transition_phase() != Simulation::TransitionPhase::none).reached;
+    return simulation_.completion(all_indices_, gate).reached;
 }
 
 void ScenarioRunner::build() {

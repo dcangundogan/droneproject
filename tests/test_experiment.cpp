@@ -23,9 +23,13 @@ TEST_CASE("P2 duration rejects a tick count outside uint64", "[p2][experiment]")
         std::invalid_argument);
 }
 
-TEST_CASE("P2 backend tick sizes preserve current execution semantics", "[p2][experiment]") {
+TEST_CASE("P3 both backends run the end-to-end model on one tick size",
+          "[p3][experiment]") {
+    // P3 Task 7 unifies headless execution: CUDA no longer runs the 0.004 s
+    // simplified backend loop. That cadence survives only inside the P1
+    // benchmark, which owns its own timing.
     REQUIRE(drone::tick_seconds_for(drone::BackendKind::cpu_parallel) == 0.02);
-    REQUIRE(drone::tick_seconds_for(drone::BackendKind::cuda) == 0.004);
+    REQUIRE(drone::tick_seconds_for(drone::BackendKind::cuda) == 0.02);
 }
 
 TEST_CASE("P2 finite experiment completion requires every requested tick", "[p2][experiment]") {

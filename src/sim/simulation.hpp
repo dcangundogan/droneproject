@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -10,25 +11,24 @@
 #include "core/config.hpp"
 #include "core/state.hpp"
 #include "sim/controller.hpp"
+#include "sim/control_surface.hpp"
 #include "sim/obstacles.hpp"
 #include "sim/physics.hpp"
 #include "sim/spatial_grid.hpp"
+#include "sim/simulation_backend.hpp"
 
 namespace drone {
 
-class Simulation {
+class Simulation : public ISwarmControl {
 public:
-    enum class FormationKind { grid, circle, v, column, arrow, helix, rings };
-
-    enum class TransitionPhase {
-        none,
-        elevate,
-        move,
-        descend,
-    };
-
     explicit Simulation(
         std::size_t count,
+        NeighborSearch neighbor_search = NeighborSearch::spatial_grid,
+        std::uint64_t seed = 42U
+    );
+    Simulation(
+        std::size_t count,
+        BackendKind backend,
         NeighborSearch neighbor_search = NeighborSearch::spatial_grid,
         std::uint64_t seed = 42U
     );
@@ -45,25 +45,54 @@ public:
     void formation_arrow(float spacing = 0.0F);
     void formation_helix();
     void formation_rings(float spacing = 0.0F);
-    void takeoff(std::span<const std::size_t> indices, float altitude);
-    void land(std::span<const std::size_t> indices);
-    void hold_position(std::span<const std::size_t> indices);
+    void takeoff(
+        std::span<const std::size_t> indices, float altitude) override;
+    void land(std::span<const std::size_t> indices) override;
+    void hold_position(std::span<const std::size_t> indices) override;
     void set_waypoint(
-        std::span<const std::size_t> indices, float x, float y, float z);
-    void set_altitude(std::span<const std::size_t> indices, float altitude);
-    void set_speed_limit(std::span<const std::size_t> indices, float speed);
-    void return_home(std::span<const std::size_t> indices);
+        std::span<const std::size_t> indices,
+        float x, float y, float z) override;
+    void set_altitude(
+        std::span<const std::size_t> indices, float altitude) override;
+    void set_speed_limit(
+        std::span<const std::size_t> indices, float speed) override;
+    void return_home(std::span<const std::size_t> indices) override;
     void set_formation(
         std::span<const std::size_t> indices, FormationKind formation,
-        float parameter = 0.0F);
+        float parameter = 0.0F) override;
     void detect_crashes() noexcept;
     void step();
 
     [[nodiscard]] const SwarmState& state() const noexcept { return physics_.state(); }
     [[nodiscard]] SwarmState& mutable_state() noexcept { return physics_.state(); }
     [[nodiscard]] float time() const noexcept { return time_; }
-    [[nodiscard]] TransitionPhase transition_phase() const noexcept {
+    [[nodiscard]] SwarmState synchronized_state() const;
+    // Non-blocking operational readback. On the CPU model the state is already
+    // resident, so the trio resolves immediately against it; on CUDA it drives
+    // the backend's double-buffered pinned copies.
+    void begin_state_readback();
+    [[nodiscard]] bool state_readback_ready() const noexcept;
+    [[nodiscard]] const SwarmState& finish_state_readback();
+    [[nodiscard]] const SwarmState* latest_snapshot() const noexcept;
+    [[nodiscard]] ControlGenerations control_generations_for_test() const noexcept {
+        return control_generations_;
+    }
+    [[nodiscard]] std::size_t drone_count() const noexcept override {
+        return state().size();
+    }
+    [[nodiscard]] CompletionResult completion(
+        std::span<const std::size_t> indices,
+        const CompletionGate& gate) override;
+    [[nodiscard]] TransitionPhase transition_phase() const noexcept override {
         return transition_phase_;
+    }
+    [[nodiscard]] double simulation_time() const noexcept override {
+        return static_cast<double>(time_);
+    }
+    [[nodiscard]] std::optional<DeviceSwarmView> device_state() const noexcept {
+        return simulation_backend_ != nullptr
+            ? simulation_backend_->device_state()
+            : std::nullopt;
     }
     [[nodiscard]] const std::vector<Obstacle>& obstacles() const noexcept {
         return obstacles_;
@@ -76,6 +105,14 @@ public:
     }
 
 private:
+    [[nodiscard]] SwarmState& synchronized_control_state();
+    void publish_control_updates();
+    void mark_targets_changed() noexcept { ++control_generations_.target; }
+    void mark_speed_changed() noexcept { ++control_generations_.speed; }
+    void mark_transition_changed() noexcept {
+        ++control_generations_.target;
+        ++control_generations_.transition;
+    }
     void install_transition(std::span<const Vec3> slots);
     void install_transition(
         std::span<const Vec3> slots,
@@ -88,6 +125,8 @@ private:
     [[nodiscard]] bool spawn_blocked(float x, float y) const noexcept;
 
     SimulationConfig config_;
+    BackendKind backend_kind_ = BackendKind::cpu_parallel;
+    std::unique_ptr<ISimulationBackend> simulation_backend_;
     std::uint64_t seed_ = 42U;
     PhysicsEngine physics_;
     ControllerCpu controller_;
@@ -95,6 +134,7 @@ private:
     SpatialGridCpu crash_grid_;
     std::vector<Obstacle> obstacles_;
     std::uint64_t obstacle_generation_ = 0;
+    ControlGenerations control_generations_{};
     StateBuffer<float> offset_x_;
     StateBuffer<float> offset_y_;
     StateBuffer<float> offset_z_;
