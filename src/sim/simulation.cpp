@@ -103,6 +103,30 @@ SwarmState Simulation::synchronized_state() const {
     return state();
 }
 
+SwarmState& Simulation::synchronized_control_state() {
+    if (simulation_backend_ != nullptr) {
+        physics_.state() = simulation_backend_->synchronized_state();
+    }
+    return physics_.state();
+}
+
+void Simulation::publish_control_updates() {
+    if (simulation_backend_ == nullptr) return;
+    ControlUpdate update;
+    update.state = &physics_.state();
+    update.speed_limits = speed_limit_;
+    update.phase2_x = phase2_x_;
+    update.phase2_y = phase2_y_;
+    update.phase2_z = phase2_z_;
+    update.final_x = final_x_;
+    update.final_y = final_y_;
+    update.final_z = final_z_;
+    update.transition_layers = transition_layer_;
+    update.obstacles = obstacles_;
+    update.generations = control_generations_;
+    simulation_backend_->apply_control_updates(update);
+}
+
 void Simulation::reset() {
     physics_.reset(config_.num_drones);
     auto& state = physics_.state();
@@ -202,28 +226,32 @@ void Simulation::reset() {
 }
 
 void Simulation::takeoff(float altitude) {
-    auto& state = physics_.state();
+    auto& state = synchronized_control_state();
     for (std::size_t i = 0; i < state.size(); ++i) {
         state.armed[i] = state.crashed[i] == 0U ? 1U : 0U;
         state.target_z[i] = altitude;
         cruise_altitudes_[i] = altitude;
     }
     cruise_altitude_ = altitude;
+    mark_targets_changed();
+    publish_control_updates();
 }
 
 void Simulation::land() {
     transition_phase_ = TransitionPhase::none;
-    auto& state = physics_.state();
+    auto& state = synchronized_control_state();
     for (std::size_t i = 0; i < state.size(); ++i) {
         if (state.crashed[i] == 0U) state.target_z[i] = 0.1F;
         cruise_altitudes_[i] = 0.1F;
     }
     cruise_altitude_ = 0.1F;
+    mark_targets_changed();
+    publish_control_updates();
 }
 
 void Simulation::set_waypoint(float x, float y, float z) {
     transition_phase_ = TransitionPhase::none;
-    auto& state = physics_.state();
+    auto& state = synchronized_control_state();
     float center_x = 0.0F;
     float center_y = 0.0F;
     for (std::size_t i = 0; i < state.size(); ++i) {
@@ -244,10 +272,13 @@ void Simulation::set_waypoint(float x, float y, float z) {
     formation_center_x_ = x;
     formation_center_y_ = y;
     formation_center_z_ = z;
+    mark_targets_changed();
+    publish_control_updates();
 }
 
 void Simulation::step() {
     if (simulation_backend_ != nullptr) {
+        publish_control_updates();
         simulation_backend_->step({
             speed_limit_.empty()
                 ? std::span<const float>{}

@@ -6,6 +6,7 @@
 #include "sim/obstacles.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <span>
 
@@ -19,6 +20,27 @@ struct SimulationStepInput {
     std::size_t physics_substeps = 5;
 };
 
+struct ControlGenerations {
+    std::uint64_t target = 0U;
+    std::uint64_t speed = 0U;
+    std::uint64_t transition = 0U;
+    std::uint64_t obstacle = 0U;
+};
+
+struct ControlUpdate {
+    const SwarmState* state = nullptr;
+    std::span<const float> speed_limits;
+    std::span<const float> phase2_x;
+    std::span<const float> phase2_y;
+    std::span<const float> phase2_z;
+    std::span<const float> final_x;
+    std::span<const float> final_y;
+    std::span<const float> final_z;
+    std::span<const unsigned char> transition_layers;
+    std::span<const Obstacle> obstacles;
+    ControlGenerations generations;
+};
+
 // Internal full-model backend seam. Unlike ISwarmBackend, this represents one
 // complete controller tick and its reduced-order physics substeps. Host state
 // may be absent for a device-resident implementation.
@@ -26,6 +48,7 @@ class ISimulationBackend {
 public:
     virtual ~ISimulationBackend() = default;
     virtual void reset(const SwarmState& initial_state) = 0;
+    virtual void apply_control_updates(const ControlUpdate& update) = 0;
     virtual void step(const SimulationStepInput& input) = 0;
     [[nodiscard]] virtual CompletionResult completion(
         std::span<const std::size_t> indices,

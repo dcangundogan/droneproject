@@ -15,6 +15,11 @@ namespace drone {
 struct CudaSimulationDiagnostics {
     std::size_t control_launches = 0U;
     std::size_t physics_launches = 0U;
+    std::size_t target_uploads = 0U;
+    std::size_t speed_uploads = 0U;
+    std::size_t transition_uploads = 0U;
+    std::size_t obstacle_uploads = 0U;
+    std::size_t uploaded_bytes = 0U;
 };
 
 class CudaSimulationBackend final : public ISimulationBackend {
@@ -26,6 +31,7 @@ public:
     CudaSimulationBackend& operator=(const CudaSimulationBackend&) = delete;
 
     void reset(const SwarmState& initial_state) override;
+    void apply_control_updates(const ControlUpdate& update) override;
     void step(const SimulationStepInput& input) override;
     [[nodiscard]] CompletionResult completion(
         std::span<const std::size_t> indices,

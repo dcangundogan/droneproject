@@ -51,9 +51,9 @@ void download_device(
 }
 
 std::vector<float> pack_xyz(
-    const StateBuffer<float>& x,
-    const StateBuffer<float>& y,
-    const StateBuffer<float>& z) {
+    std::span<const float> x,
+    std::span<const float> y,
+    std::span<const float> z) {
     std::vector<float> packed(x.size() * 3U);
     for (std::size_t i = 0; i < x.size(); ++i) {
         packed[i * 3U] = x[i];
@@ -61,6 +61,16 @@ std::vector<float> pack_xyz(
         packed[i * 3U + 2U] = z[i];
     }
     return packed;
+}
+
+std::vector<float> pack_xyz(
+    const StateBuffer<float>& x,
+    const StateBuffer<float>& y,
+    const StateBuffer<float>& z) {
+    return pack_xyz(
+        std::span<const float>{x.data(), x.size()},
+        std::span<const float>{y.data(), y.size()},
+        std::span<const float>{z.data(), z.size()});
 }
 
 }  // namespace
@@ -92,6 +102,7 @@ struct CudaSimulationBackend::Impl {
         cudaFree(final_targets);
         cudaFree(transition_layers);
         cudaFree(crash_candidates);
+        cudaFree(obstacles);
         positions = nullptr;
         velocities = nullptr;
         targets = nullptr;
@@ -111,6 +122,9 @@ struct CudaSimulationBackend::Impl {
         final_targets = nullptr;
         transition_layers = nullptr;
         crash_candidates = nullptr;
+        obstacles = nullptr;
+        obstacle_capacity = 0U;
+        obstacle_count = 0U;
         grid.reset();
     }
 
@@ -225,7 +239,101 @@ struct CudaSimulationBackend::Impl {
         grid = std::make_unique<cuda::SimulationGrid>(
             count, std::max(
                 config.avoidance_radius, config.collision_radius * 2.0F));
+        cached_generations = {};
         diagnostics = {};
+        diagnostics.target_uploads = 1U;
+        diagnostics.speed_uploads = 1U;
+        diagnostics.transition_uploads = 1U;
+        diagnostics.obstacle_uploads = 1U;
+        diagnostics.uploaded_bytes = count * (
+            3U * sizeof(float) + sizeof(unsigned char) + sizeof(float) +
+            6U * sizeof(float) + sizeof(unsigned char));
+    }
+
+    void apply_control_updates(const ControlUpdate& update) {
+        if (update.state == nullptr ||
+            update.state->size() != config.num_drones) {
+            throw std::invalid_argument("CUDA control-update state mismatch");
+        }
+        const std::size_t count = config.num_drones;
+        if (update.generations.target != cached_generations.target) {
+            const auto packed_targets = pack_xyz(
+                update.state->target_x, update.state->target_y,
+                update.state->target_z);
+            upload_device(
+                targets, packed_targets.data(), packed_targets.size(),
+                "upload changed simulation targets");
+            upload_device(
+                armed, update.state->armed.data(), count,
+                "upload changed simulation armed state");
+            cached_generations.target = update.generations.target;
+            ++diagnostics.target_uploads;
+            diagnostics.uploaded_bytes +=
+                packed_targets.size() * sizeof(float) +
+                count * sizeof(unsigned char);
+        }
+        if (update.generations.speed != cached_generations.speed) {
+            upload_speed_limits(update.speed_limits);
+            cached_generations.speed = update.generations.speed;
+            ++diagnostics.speed_uploads;
+            diagnostics.uploaded_bytes += count * sizeof(float);
+        }
+        if (update.generations.transition != cached_generations.transition) {
+            const auto valid_float = [count](std::span<const float> values) {
+                return values.size() == count;
+            };
+            if (!valid_float(update.phase2_x) || !valid_float(update.phase2_y) ||
+                !valid_float(update.phase2_z) || !valid_float(update.final_x) ||
+                !valid_float(update.final_y) || !valid_float(update.final_z) ||
+                update.transition_layers.size() != count) {
+                throw std::invalid_argument(
+                    "CUDA transition control-update count mismatch");
+            }
+            const auto packed_phase2 = pack_xyz(
+                update.phase2_x, update.phase2_y, update.phase2_z);
+            const auto packed_final = pack_xyz(
+                update.final_x, update.final_y, update.final_z);
+            upload_device(
+                phase2_targets, packed_phase2.data(), packed_phase2.size(),
+                "upload changed simulation phase2 targets");
+            upload_device(
+                final_targets, packed_final.data(), packed_final.size(),
+                "upload changed simulation final targets");
+            upload_device(
+                transition_layers, update.transition_layers.data(), count,
+                "upload changed simulation transition layers");
+            cached_generations.transition = update.generations.transition;
+            ++diagnostics.transition_uploads;
+            diagnostics.uploaded_bytes += count * (
+                6U * sizeof(float) + sizeof(unsigned char));
+        }
+        if (update.generations.obstacle != cached_generations.obstacle) {
+            std::vector<cuda::DeviceObstacle> packed;
+            packed.reserve(update.obstacles.size());
+            for (const auto& obstacle : update.obstacles) {
+                packed.push_back({
+                    static_cast<int>(obstacle.type),
+                    obstacle.center.x, obstacle.center.y, obstacle.center.z,
+                    obstacle.extents.x, obstacle.extents.y, obstacle.extents.z,
+                    obstacle.radius, obstacle.half_height});
+            }
+            if (packed.size() > obstacle_capacity) {
+                cudaFree(obstacles);
+                obstacles = nullptr;
+                allocate_device(
+                    obstacles, packed.size(),
+                    "cudaMalloc simulation obstacles");
+                obstacle_capacity = packed.size();
+            }
+            upload_device(
+                obstacles, packed.data(), packed.size(),
+                "upload changed simulation obstacles");
+            obstacle_count = packed.size();
+            cached_generations.obstacle = update.generations.obstacle;
+            ++diagnostics.obstacle_uploads;
+            diagnostics.uploaded_bytes +=
+                packed.size() * sizeof(cuda::DeviceObstacle);
+        }
     }
 
     void upload_speed_limits(std::span<const float> values) {
@@ -261,6 +369,8 @@ struct CudaSimulationBackend::Impl {
             launch.grid_offsets = grid->offsets();
             launch.sorted_grid_keys = grid->sorted_keys();
         }
+        launch.obstacles = obstacles;
+        launch.obstacle_count = obstacle_count;
         cuda::launch_simulation_controller(launch);
         check_cuda(cudaGetLastError(), "launch full-model simulation controller");
         ++diagnostics.control_launches;
@@ -341,6 +451,7 @@ struct CudaSimulationBackend::Impl {
     std::vector<float> host_cruise_altitudes;
     std::unique_ptr<cuda::SimulationGrid> grid;
     CudaSimulationDiagnostics diagnostics;
+    ControlGenerations cached_generations;
     float* positions = nullptr;
     float* velocities = nullptr;
     float* targets = nullptr;
@@ -360,6 +471,9 @@ struct CudaSimulationBackend::Impl {
     float* final_targets = nullptr;
     unsigned char* transition_layers = nullptr;
     unsigned char* crash_candidates = nullptr;
+    cuda::DeviceObstacle* obstacles = nullptr;
+    std::size_t obstacle_capacity = 0U;
+    std::size_t obstacle_count = 0U;
 };
 
 CudaSimulationBackend::CudaSimulationBackend(
@@ -370,6 +484,10 @@ CudaSimulationBackend::~CudaSimulationBackend() = default;
 
 void CudaSimulationBackend::reset(const SwarmState& initial_state) {
     impl_->reset(initial_state);
+}
+
+void CudaSimulationBackend::apply_control_updates(const ControlUpdate& update) {
+    impl_->apply_control_updates(update);
 }
 
 void CudaSimulationBackend::step(const SimulationStepInput& input) {

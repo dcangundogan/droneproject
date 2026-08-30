@@ -26,6 +26,20 @@ struct ControllerLaunch {
     std::size_t bucket_count = 0U;
     const std::uint32_t* grid_offsets = nullptr;
     const std::uint64_t* sorted_grid_keys = nullptr;
+    struct DeviceObstacle* obstacles = nullptr;
+    std::size_t obstacle_count = 0U;
+};
+
+struct DeviceObstacle {
+    int type = 0;
+    float center_x = 0.0F;
+    float center_y = 0.0F;
+    float center_z = 0.0F;
+    float extent_x = 0.0F;
+    float extent_y = 0.0F;
+    float extent_z = 0.0F;
+    float radius = 0.0F;
+    float half_height = 0.0F;
 };
 
 struct PhysicsLaunch {

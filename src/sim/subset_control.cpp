@@ -26,30 +26,34 @@ void Simulation::takeoff(
     std::span<const std::size_t> indices, float altitude) {
     transition_phase_ = TransitionPhase::none;
     transition_indices_.clear();
-    auto& state = physics_.state();
+    auto& state = synchronized_control_state();
     for (const std::size_t index : indices) {
         if (index >= state.size()) continue;
         state.armed[index] = state.crashed[index] == 0U ? 1U : 0U;
         state.target_z[index] = altitude;
         cruise_altitudes_[index] = altitude;
     }
+    mark_targets_changed();
+    publish_control_updates();
 }
 
 void Simulation::land(std::span<const std::size_t> indices) {
     transition_phase_ = TransitionPhase::none;
     transition_indices_.clear();
-    auto& state = physics_.state();
+    auto& state = synchronized_control_state();
     for (const std::size_t index : indices) {
         if (index >= state.size()) continue;
         if (state.crashed[index] == 0U) state.target_z[index] = 0.1F;
         cruise_altitudes_[index] = 0.1F;
     }
+    mark_targets_changed();
+    publish_control_updates();
 }
 
 void Simulation::hold_position(std::span<const std::size_t> indices) {
     transition_phase_ = TransitionPhase::none;
     transition_indices_.clear();
-    auto& state = physics_.state();
+    auto& state = synchronized_control_state();
     for (const std::size_t index : indices) {
         if (index >= state.size()) continue;
         state.target_x[index] = state.x[index];
@@ -57,13 +61,15 @@ void Simulation::hold_position(std::span<const std::size_t> indices) {
         state.target_z[index] = state.z[index];
         cruise_altitudes_[index] = state.z[index];
     }
+    mark_targets_changed();
+    publish_control_updates();
 }
 
 void Simulation::set_waypoint(
     std::span<const std::size_t> indices, float x, float y, float z) {
     transition_phase_ = TransitionPhase::none;
     transition_indices_.clear();
-    auto& state = physics_.state();
+    auto& state = synchronized_control_state();
     const auto valid = valid_indices(indices, state.size());
     if (valid.empty()) return;
     float center_x = 0.0F;
@@ -84,18 +90,22 @@ void Simulation::set_waypoint(
         state.target_z[index] = z;
         cruise_altitudes_[index] = z;
     }
+    mark_targets_changed();
+    publish_control_updates();
 }
 
 void Simulation::set_altitude(
     std::span<const std::size_t> indices, float altitude) {
     transition_phase_ = TransitionPhase::none;
     transition_indices_.clear();
-    auto& state = physics_.state();
+    auto& state = synchronized_control_state();
     for (const std::size_t index : indices) {
         if (index >= state.size()) continue;
         state.target_z[index] = altitude;
         cruise_altitudes_[index] = altitude;
     }
+    mark_targets_changed();
+    publish_control_updates();
 }
 
 void Simulation::set_speed_limit(
@@ -104,26 +114,31 @@ void Simulation::set_speed_limit(
     for (const std::size_t index : indices) {
         if (index < speed_limit_.size()) speed_limit_[index] = bounded;
     }
+    mark_speed_changed();
+    publish_control_updates();
 }
 
 void Simulation::return_home(std::span<const std::size_t> indices) {
     transition_phase_ = TransitionPhase::none;
     transition_indices_.clear();
-    auto& state = physics_.state();
+    auto& state = synchronized_control_state();
     for (const std::size_t index : indices) {
         if (index >= state.size()) continue;
         state.target_x[index] = home_x_[index];
         state.target_y[index] = home_y_[index];
         state.target_z[index] = std::max(cruise_altitudes_[index], 3.0F);
     }
+    mark_targets_changed();
+    publish_control_updates();
 }
 
 void Simulation::set_formation(
     std::span<const std::size_t> indices, FormationKind formation,
     float parameter) {
-    const auto valid = valid_indices(indices, physics_.state().size());
+    const auto& synchronized = synchronized_control_state();
+    const auto valid = valid_indices(indices, synchronized.size());
     if (valid.empty()) return;
-    const auto& state = physics_.state();
+    const auto& state = synchronized;
     float center_x = 0.0F;
     float center_y = 0.0F;
     float altitude = 0.0F;

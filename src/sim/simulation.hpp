@@ -67,6 +67,9 @@ public:
     [[nodiscard]] SwarmState& mutable_state() noexcept { return physics_.state(); }
     [[nodiscard]] float time() const noexcept { return time_; }
     [[nodiscard]] SwarmState synchronized_state() const;
+    [[nodiscard]] ControlGenerations control_generations_for_test() const noexcept {
+        return control_generations_;
+    }
     [[nodiscard]] std::size_t drone_count() const noexcept override {
         return state().size();
     }
@@ -95,6 +98,14 @@ public:
     }
 
 private:
+    [[nodiscard]] SwarmState& synchronized_control_state();
+    void publish_control_updates();
+    void mark_targets_changed() noexcept { ++control_generations_.target; }
+    void mark_speed_changed() noexcept { ++control_generations_.speed; }
+    void mark_transition_changed() noexcept {
+        ++control_generations_.target;
+        ++control_generations_.transition;
+    }
     void install_transition(std::span<const Vec3> slots);
     void install_transition(
         std::span<const Vec3> slots,
@@ -116,6 +127,7 @@ private:
     SpatialGridCpu crash_grid_;
     std::vector<Obstacle> obstacles_;
     std::uint64_t obstacle_generation_ = 0;
+    ControlGenerations control_generations_{};
     StateBuffer<float> offset_x_;
     StateBuffer<float> offset_y_;
     StateBuffer<float> offset_z_;

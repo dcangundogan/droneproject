@@ -261,29 +261,29 @@
 - Produces: monotonically increasing `target_generation`, `speed_generation`, `transition_generation`, and `obstacle_generation`; CUDA cached uploaded generations.
 - Consumes: normalized `Obstacle`, common formation assignment arrays, and command-time control snapshots.
 
-- [ ] **Step 1: Write failing generation/upload-count tests.** Use a backend diagnostic counter available only to tests. Assert reset uploads once, ten unchanged ticks upload zero additional target/obstacle bytes, replacing identical-normalized obstacles increments once by policy, a waypoint increments target generation once, and speed/formation changes touch only their declared buffers.
+- [x] **Step 1: Write failing generation/upload-count tests.** Use a backend diagnostic counter available only to tests. Assert reset uploads once, ten unchanged ticks upload zero additional target/obstacle bytes, replacing identical-normalized obstacles increments once by policy, a waypoint increments target generation once, and speed/formation changes touch only their declared buffers.
 
-- [ ] **Step 2: Write failing obstacle controller fixtures.** Cover box/sphere/cylinder roof adjustment, present SDF, lookahead minimum, penetration evacuation, approach boost, tangent projection, fallback sign, and obstacle order. Compare strict CPU/CUDA command outputs before physics.
+- [x] **Step 2: Write failing obstacle controller fixtures.** Cover box/sphere/cylinder roof adjustment, present SDF, lookahead minimum, penetration evacuation, approach boost, tangent projection, fallback sign, and obstacle order. Compare strict CPU/CUDA command outputs before physics.
 
-- [ ] **Step 3: Run RED.**
+- [x] **Step 3: Run RED.**
 
   Run: `ctest --preset windows-cuda -R "P3 (uploads|obstacle controller)" --output-on-failure`
 
   Expected: FAIL because generations and full CUDA obstacle APF do not exist.
 
-- [ ] **Step 4: Add common generation ownership.** Increment host generations only from state-changing facade methods. `ISimulationBackend::apply_control_updates(const ControlUpdate&)` receives immutable spans plus generations; CUDA owns capacity and cached generation values. Allocate outside `step()` when capacity grows.
+- [x] **Step 4: Add common generation ownership.** Increment host generations only from state-changing facade methods. `ISimulationBackend::apply_control_updates(const ControlUpdate&)` receives immutable spans plus generations; CUDA owns capacity and cached generation values. Allocate outside `step()` when capacity grows.
 
-- [ ] **Step 5: Port obstacle data and SDF helpers.** Define a POD device obstacle matching normalized type/center/extents/radius/half-height. Port the CPU SDF evaluation and roof logic without changing obstacle order or constants; integrate it at the approved controller point.
+- [x] **Step 5: Port obstacle data and SDF helpers.** Define a POD device obstacle matching normalized type/center/extents/radius/half-height. Port the CPU SDF evaluation and roof logic without changing obstacle order or constants; integrate it at the approved controller point.
 
-- [ ] **Step 6: Implement command-time control snapshots.** Hold/waypoint/formation operations that depend on current positions call an explicitly named synchronized control snapshot, never `FrameView`. Common host formation assignment then uploads target and transition arrays once.
+- [x] **Step 6: Implement command-time control snapshots.** Hold/waypoint/formation operations that depend on current positions call an explicitly named synchronized control snapshot, never `FrameView`. Common host formation assignment then uploads target and transition arrays once.
 
-- [ ] **Step 7: Run GREEN plus CPU obstacle/formation regressions.**
+- [x] **Step 7: Run GREEN plus CPU obstacle/formation regressions.**
 
   Run: `ctest --preset windows-cuda -R "(P3 uploads|P3 obstacle|obstacles|trajectory|formation|allocation)" --output-on-failure`
 
   Expected: PASS; warmed CPU and CUDA step/upload paths allocate zero host heap memory.
 
-- [ ] **Step 8: Commit.**
+- [x] **Step 8: Commit.**
 
   ```powershell
   git add src/sim/simulation.hpp src/sim/simulation.cpp src/sim/obstacles.cpp src/sim/formations.cpp src/sim/subset_control.cpp src/sim/transitions.cpp src/sim/simulation_backend.hpp src/cuda/simulation_backend_cuda.cu src/cuda/simulation_kernels.hpp src/cuda/simulation_kernels.cu tests/test_cuda_simulation_uploads.cpp

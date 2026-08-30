@@ -157,6 +157,8 @@ void Simulation::install_transition(
     formation_center_z_ = mean_z;
     transition_indices_.assign(indices.begin(), indices.end());
     transition_phase_ = TransitionPhase::elevate;
+    mark_transition_changed();
+    publish_control_updates();
 }
 
 void Simulation::install_helix_transition(std::span<const Vec3> slots) {
@@ -243,6 +245,8 @@ void Simulation::install_helix_transition(
     }
     transition_indices_.assign(indices.begin(), indices.end());
     transition_phase_ = TransitionPhase::elevate;
+    mark_transition_changed();
+    publish_control_updates();
 }
 
 void Simulation::advance_transition() noexcept {
@@ -271,6 +275,7 @@ void Simulation::advance_transition() noexcept {
             state.target_z[drone] = phase2_z_[drone];
         }
         transition_phase_ = TransitionPhase::move;
+        mark_targets_changed();
         return;
     }
     if (transition_phase_ == TransitionPhase::move) {
@@ -292,6 +297,7 @@ void Simulation::advance_transition() noexcept {
             state.target_z[drone] = final_z_[drone];
         }
         transition_phase_ = TransitionPhase::descend;
+        mark_targets_changed();
         return;
     }
     for (std::size_t i = 0; i < active_count; ++i) {

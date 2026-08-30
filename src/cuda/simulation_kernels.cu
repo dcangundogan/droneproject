@@ -21,6 +21,78 @@ struct Repulsion {
     float z = 0.0F;
 };
 
+struct DeviceSdfSample {
+    float distance = 0.0F;
+    float normal_x = 0.0F;
+    float normal_y = 0.0F;
+    float normal_z = 0.0F;
+};
+
+__device__ __forceinline__ float sign_nonzero(float value) {
+    return value < 0.0F ? -1.0F : 1.0F;
+}
+
+__device__ __forceinline__ DeviceSdfSample sample_device_sdf(
+    const DeviceObstacle& obstacle, float x, float y, float z) {
+    const float dx = x - obstacle.center_x;
+    const float dy = y - obstacle.center_y;
+    const float dz = z - obstacle.center_z;
+    if (obstacle.type == 0) {
+        const float magnitude = sqrtf(dx * dx + dy * dy + dz * dz);
+        const float safe = fmaxf(magnitude, 1.0e-6F);
+        return {magnitude - obstacle.radius,
+                dx / safe, dy / safe, dz / safe};
+    }
+    if (obstacle.type == 1) {
+        const float radial = sqrtf(dx * dx + dy * dy);
+        const float sdf_xy = radial - obstacle.radius;
+        const float sdf_z = fabsf(dz) - obstacle.half_height;
+        const float outside_xy = fmaxf(sdf_xy, 0.0F);
+        const float outside_z = fmaxf(sdf_z, 0.0F);
+        const float outside = sqrtf(
+            outside_xy * outside_xy + outside_z * outside_z);
+        const float distance = outside + fminf(fmaxf(sdf_xy, sdf_z), 0.0F);
+        const float safe_radial = fmaxf(radial, 1.0e-6F);
+        const float radial_x = dx / safe_radial;
+        const float radial_y = dy / safe_radial;
+        const float axial_sign = sign_nonzero(dz);
+        if (outside > 0.0F) {
+            const float safe_outside = fmaxf(outside, 1.0e-6F);
+            return {distance,
+                    outside_xy / safe_outside * radial_x,
+                    outside_xy / safe_outside * radial_y,
+                    outside_z / safe_outside * axial_sign};
+        }
+        if (sdf_xy >= sdf_z) {
+            return {distance, radial_x, radial_y, 0.0F};
+        }
+        return {distance, 0.0F, 0.0F, axial_sign};
+    }
+
+    const float qx = fabsf(dx) - obstacle.extent_x;
+    const float qy = fabsf(dy) - obstacle.extent_y;
+    const float qz = fabsf(dz) - obstacle.extent_z;
+    const float px = fmaxf(qx, 0.0F);
+    const float py = fmaxf(qy, 0.0F);
+    const float pz = fmaxf(qz, 0.0F);
+    const float outside = sqrtf(px * px + py * py + pz * pz);
+    const float distance = outside + fminf(fmaxf(fmaxf(qx, qy), qz), 0.0F);
+    if (outside > 0.0F) {
+        const float safe = fmaxf(outside, 1.0e-6F);
+        return {distance,
+                px * sign_nonzero(dx) / safe,
+                py * sign_nonzero(dy) / safe,
+                pz * sign_nonzero(dz) / safe};
+    }
+    if (qx >= qy && qx >= qz) {
+        return {distance, sign_nonzero(dx), 0.0F, 0.0F};
+    }
+    if (qy >= qz) {
+        return {distance, 0.0F, sign_nonzero(dy), 0.0F};
+    }
+    return {distance, 0.0F, 0.0F, sign_nonzero(dz)};
+}
+
 __device__ __forceinline__ void accumulate_repulsion(
     const float* positions, const float* velocities,
     int i, int j, float position_x, float position_y, float position_z,
@@ -71,7 +143,14 @@ __global__ void simulation_controller_kernel(
     float cell_size,
     std::uint32_t bucket_mask,
     const std::uint32_t* __restrict__ offsets,
-    const std::uint64_t* __restrict__ sorted_keys) {
+    const std::uint64_t* __restrict__ sorted_keys,
+    const DeviceObstacle* __restrict__ obstacles,
+    int obstacle_count,
+    float obstacle_avoidance_margin,
+    float obstacle_repulsion_gain,
+    float obstacle_tangent_gain,
+    float obstacle_approach_boost,
+    float obstacle_lookahead_time) {
     const int i = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
     if (i >= count) return;
 
@@ -82,9 +161,32 @@ __global__ void simulation_controller_kernel(
     const float velocity_y = velocities[i * 3 + 1];
     const float velocity_z = velocities[i * 3 + 2];
 
+    float effective_target_z = targets[i * 3 + 2];
+    for (int obstacle_index = 0; obstacle_index < obstacle_count;
+         ++obstacle_index) {
+        const DeviceObstacle obstacle = obstacles[obstacle_index];
+        const float dx = position_x - obstacle.center_x;
+        const float dy = position_y - obstacle.center_y;
+        float top = obstacle.center_z;
+        bool in_xy = false;
+        if (obstacle.type == 2) {
+            top += obstacle.extent_z;
+            in_xy = fabsf(dx) <= obstacle.extent_x + 2.0F &&
+                fabsf(dy) <= obstacle.extent_y + 2.0F;
+        } else {
+            const float footprint = obstacle.radius + 2.0F;
+            top += obstacle.type == 0
+                ? obstacle.radius : obstacle.half_height;
+            in_xy = dx * dx + dy * dy <= footprint * footprint;
+        }
+        if (in_xy && position_z > top) {
+            effective_target_z = fmaxf(effective_target_z, top + 1.5F);
+        }
+    }
+
     const float error_x = targets[i * 3] - position_x;
     const float error_y = targets[i * 3 + 1] - position_y;
-    const float error_z = targets[i * 3 + 2] - position_z;
+    const float error_z = effective_target_z - position_z;
     const float error_magnitude = sqrtf(
         error_x * error_x + error_y * error_y + error_z * error_z);
     const float safe_magnitude = fmaxf(error_magnitude, 1.0e-6F);
@@ -160,9 +262,112 @@ __global__ void simulation_controller_kernel(
         repulsive.z *= scale;
     }
 
-    float command_x = attractive_x + repulsive.x;
-    float command_y = attractive_y + repulsive.y;
-    float command_z = attractive_z + repulsive.z;
+    const float base_x = attractive_x + repulsive.x;
+    const float base_y = attractive_y + repulsive.y;
+    const float base_z = attractive_z + repulsive.z;
+    float obstacle_x = 0.0F;
+    float obstacle_y = 0.0F;
+    float obstacle_z = 0.0F;
+    for (int obstacle_index = 0; obstacle_index < obstacle_count;
+         ++obstacle_index) {
+        const DeviceObstacle obstacle = obstacles[obstacle_index];
+        const DeviceSdfSample actual = sample_device_sdf(
+            obstacle, position_x, position_y, position_z);
+        float sdf = actual.distance;
+        if (obstacle_lookahead_time > 0.0F) {
+            const DeviceSdfSample lookahead = sample_device_sdf(
+                obstacle,
+                position_x + velocity_x * obstacle_lookahead_time,
+                position_y + velocity_y * obstacle_lookahead_time,
+                position_z + velocity_z * obstacle_lookahead_time);
+            sdf = fminf(sdf, lookahead.distance);
+        }
+        if (sdf >= obstacle_avoidance_margin) continue;
+
+        const bool inside = actual.distance < 0.0F;
+        const float distance = fmaxf(sdf, 0.1F);
+        float magnitude = obstacle_repulsion_gain *
+            (1.0F / distance - 1.0F / obstacle_avoidance_margin) /
+            (distance * distance);
+        if (inside) {
+            magnitude = vmax * 8.0F +
+                25.0F * fmaxf(-actual.distance, 0.0F);
+        }
+        const float velocity_into = fmaxf(
+            -(velocity_x * actual.normal_x +
+              velocity_y * actual.normal_y +
+              velocity_z * actual.normal_z), 0.0F);
+        magnitude *= 1.0F + obstacle_approach_boost *
+            fminf(velocity_into / (vmax + 0.001F), 1.0F);
+
+        const float base_into = fmaxf(
+            -(base_x * actual.normal_x + base_y * actual.normal_y +
+              base_z * actual.normal_z), 0.0F);
+        const float deflection = base_into + (inside ? 0.5F * vmax : 0.0F);
+        const float target_dx = targets[i * 3] - position_x;
+        const float target_dy = targets[i * 3 + 1] - position_y;
+        const float target_dz = targets[i * 3 + 2] - position_z;
+        const float target_norm = sqrtf(
+            target_dx * target_dx + target_dy * target_dy +
+            target_dz * target_dz);
+        const float safe_target = fmaxf(target_norm, 1.0e-6F);
+        const float target_direction_x = target_dx / safe_target;
+        const float target_direction_y = target_dy / safe_target;
+        const float target_direction_z = target_dz / safe_target;
+        const float target_dot_normal =
+            target_direction_x * actual.normal_x +
+            target_direction_y * actual.normal_y +
+            target_direction_z * actual.normal_z;
+        const float target_tangent_x = target_direction_x -
+            target_dot_normal * actual.normal_x;
+        const float target_tangent_y = target_direction_y -
+            target_dot_normal * actual.normal_y;
+        const float target_tangent_z = target_direction_z -
+            target_dot_normal * actual.normal_z;
+        const float tangent_norm = sqrtf(
+            target_tangent_x * target_tangent_x +
+            target_tangent_y * target_tangent_y +
+            target_tangent_z * target_tangent_z);
+        const float fallback_x = -actual.normal_y;
+        const float fallback_y = actual.normal_x;
+        const float fallback_norm = sqrtf(
+            fallback_x * fallback_x + fallback_y * fallback_y);
+        const float fallback_dot_velocity =
+            velocity_x * fallback_x + velocity_y * fallback_y;
+        const float fallback_sign =
+            fallback_dot_velocity >= 0.0F ? 1.0F : -1.0F;
+        const float weight = fminf(tangent_norm / 0.1F, 1.0F);
+        const float safe_tangent = fmaxf(tangent_norm, 1.0e-6F);
+        const float safe_fallback = fmaxf(fallback_norm, 1.0e-6F);
+        float tangent_x = weight * target_tangent_x / safe_tangent +
+            (1.0F - weight) * fallback_x * fallback_sign / safe_fallback;
+        float tangent_y = weight * target_tangent_y / safe_tangent +
+            (1.0F - weight) * fallback_y * fallback_sign / safe_fallback;
+        float tangent_z = weight * target_tangent_z / safe_tangent;
+        const float combined_norm = sqrtf(
+            tangent_x * tangent_x + tangent_y * tangent_y +
+            tangent_z * tangent_z);
+        const float safe_combined = fmaxf(combined_norm, 1.0e-6F);
+        tangent_x /= safe_combined;
+        tangent_y /= safe_combined;
+        tangent_z /= safe_combined;
+        const float proximity = fminf(fmaxf(
+            1.0F - fmaxf(sdf, 0.0F) / obstacle_avoidance_margin,
+            0.0F), 1.0F);
+        const float tangent_magnitude = inside ? 0.0F :
+            obstacle_tangent_gain * proximity * proximity * magnitude;
+        const float radial_and_deflection = magnitude + deflection;
+        obstacle_x += actual.normal_x * radial_and_deflection +
+            tangent_x * tangent_magnitude;
+        obstacle_y += actual.normal_y * radial_and_deflection +
+            tangent_y * tangent_magnitude;
+        obstacle_z += actual.normal_z * radial_and_deflection +
+            tangent_z * tangent_magnitude;
+    }
+
+    float command_x = base_x + obstacle_x;
+    float command_y = base_y + obstacle_y;
+    float command_z = base_z + obstacle_z;
     const float xy_speed = sqrtf(command_x * command_x + command_y * command_y);
     const float drone_speed_limit = fminf(
         fmaxf(speed_limits[i], 0.1F), vmax);
@@ -321,7 +526,14 @@ void launch_simulation_controller(
         launch.cell_size,
         static_cast<std::uint32_t>(launch.bucket_count - 1U),
         launch.grid_offsets,
-        launch.sorted_grid_keys);
+        launch.sorted_grid_keys,
+        launch.obstacles,
+        static_cast<int>(launch.obstacle_count),
+        launch.config.obstacle_avoidance_margin,
+        launch.config.obstacle_repulsion_gain,
+        launch.config.obstacle_tangent_gain,
+        launch.config.obstacle_approach_boost,
+        launch.config.obstacle_lookahead_time);
 }
 
 void launch_reduced_order_physics(
