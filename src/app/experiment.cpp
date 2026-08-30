@@ -5,8 +5,11 @@
 
 namespace drone {
 
-double tick_seconds_for(BackendKind backend) noexcept {
-    return backend == BackendKind::cuda ? 0.004 : 0.02;
+double tick_seconds_for(BackendKind) noexcept {
+    // Both backends run the same end-to-end model on one 0.020 s control tick
+    // of five 0.004 s physics substeps. The historical 0.004 s CUDA cadence
+    // belongs to the P1 simplified backend benchmark, which times itself.
+    return 0.02;
 }
 
 std::uint64_t tick_count_for_duration(double duration, double tick_seconds) {

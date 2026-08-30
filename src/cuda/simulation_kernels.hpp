@@ -88,6 +88,28 @@ struct TransitionLaunch {
     std::size_t count = 0U;
 };
 
+// Device evaluation of CompletionGate. Only the two result bits cross the bus;
+// the full swarm state stays resident. Kind uses the numeric values of
+// CompletionGateKind, and `immediate` is resolved on the host without a launch.
+struct CompletionLaunch {
+    const float* positions = nullptr;
+    const float* targets = nullptr;
+    const unsigned char* armed = nullptr;
+    const unsigned char* crashed = nullptr;
+    const std::uint32_t* indices = nullptr;
+    std::size_t index_count = 0U;
+    std::size_t count = 0U;
+    int kind = 2;
+    float altitude = 0.0F;
+    float position_tolerance = 2.5F;
+    float altitude_tolerance = 1.0F;
+    bool include_unarmed = false;
+    // flags[0] receives "saw an active drone", flags[1] "some active drone is
+    // outside tolerance". Both are set with atomicOr, so the result does not
+    // depend on thread order.
+    unsigned int* flags = nullptr;
+};
+
 void launch_simulation_controller(
     const ControllerLaunch& launch, cudaStream_t stream = nullptr);
 void launch_reduced_order_physics(
@@ -96,5 +118,7 @@ void launch_crash_candidate_apply(
     const CrashLaunch& launch, cudaStream_t stream = nullptr);
 void launch_transition_advance(
     const TransitionLaunch& launch, cudaStream_t stream = nullptr);
+void launch_completion_reduction(
+    const CompletionLaunch& launch, cudaStream_t stream = nullptr);
 
 }  // namespace drone::cuda

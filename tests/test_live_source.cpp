@@ -74,3 +74,85 @@ TEST_CASE("R10 live operations refresh at a fixed lower rate", "[r10][live]") {
     source.refresh_operations();
     REQUIRE(source.telemetry().timestamp == Catch::Approx(source.time()));
 }
+
+#ifdef DRONE_HAS_CUDA_SIMULATION
+
+#include "sim/obstacles.hpp"
+
+#include <cuda_runtime_api.h>
+
+namespace {
+
+bool live_cuda_available() {
+    int count = 0;
+    return cudaGetDeviceCount(&count) == cudaSuccess && count > 0;
+}
+
+}  // namespace
+
+TEST_CASE("P3 CUDA live source runs the full model on 20 ms ticks",
+          "[p3][cuda][live]") {
+    if (!live_cuda_available()) SKIP("CUDA runtime/device unavailable");
+    drone::render::LiveSource source(64, drone::BackendKind::cuda);
+    REQUIRE(source.backend() == drone::BackendKind::cuda);
+    REQUIRE(source.commands_available());
+
+    // A partial control tick must not advance the full model at all.
+    source.advance(0.010);
+    REQUIRE(source.steps() == 0);
+    REQUIRE(source.time() == 0.0);
+
+    // One complete 20 ms tick advances exactly five physics substeps.
+    source.advance(0.010);
+    REQUIRE(source.steps() == 5);
+    REQUIRE(source.time() == Catch::Approx(0.020));
+
+    source.advance(0.020);
+    REQUIRE(source.steps() == 10);
+    REQUIRE(source.time() == Catch::Approx(0.040));
+}
+
+TEST_CASE("P3 CUDA live source keeps rendering zero-copy", "[p3][cuda][live]") {
+    if (!live_cuda_available()) SKIP("CUDA runtime/device unavailable");
+    drone::render::LiveSource source(64, drone::BackendKind::cuda);
+    source.advance(0.020);
+
+    const auto device = source.device_state();
+    REQUIRE(device.has_value());
+    REQUIRE(device->positions_xyz != nullptr);
+    REQUIRE(device->velocities_xyz != nullptr);
+    REQUIRE(device->count == 64);
+
+    // The host frame carries time and count but never device-backed state, so
+    // a render frame cannot trigger a device-to-host copy.
+    const auto frame = source.current();
+    REQUIRE(frame.count == 64);
+    REQUIRE(frame.x == nullptr);
+    REQUIRE(frame.y == nullptr);
+    REQUIRE(frame.z == nullptr);
+    REQUIRE(frame.armed == nullptr);
+    REQUIRE(frame.crashed == nullptr);
+}
+
+TEST_CASE("P3 CUDA live source accepts obstacles and commands",
+          "[p3][cuda][live]") {
+    if (!live_cuda_available()) SKIP("CUDA runtime/device unavailable");
+    drone::render::LiveSource source(16, drone::BackendKind::cuda);
+    std::vector<drone::Obstacle> obstacles{
+        drone::Obstacle::sphere({30.0F, 30.0F, 6.0F}, 2.0F)};
+    source.set_obstacles(obstacles);
+    REQUIRE(source.obstacles().size() == 1);
+    REQUIRE(source.obstacle_generation() != 0);
+
+    const drone::CommandRequest request{
+        drone::CommandType::set_speed,
+        {drone::CommandTargetKind::single, 0, 2},
+        {.value = 2.0F}};
+    REQUIRE(source.issue_command(request, {}).has_value());
+    source.advance(0.04);
+    REQUIRE(source.command_center().history().back().status ==
+            drone::CommandStatus::completed);
+    REQUIRE(source.command_center().history().back().affected_count == 1);
+}
+
+#endif  // DRONE_HAS_CUDA_SIMULATION

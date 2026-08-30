@@ -4,6 +4,8 @@
 #include "cuda/simulation_kernels.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -106,6 +108,8 @@ struct CudaSimulationBackend::Impl {
         cudaFree(transition_active);
         cudaFree(device_layer_z);
         cudaFree(device_transition_phase);
+        cudaFree(completion_indices);
+        cudaFree(completion_flags);
         positions = nullptr;
         velocities = nullptr;
         targets = nullptr;
@@ -129,6 +133,8 @@ struct CudaSimulationBackend::Impl {
         transition_active = nullptr;
         device_layer_z = nullptr;
         device_transition_phase = nullptr;
+        completion_indices = nullptr;
+        completion_flags = nullptr;
         obstacle_capacity = 0U;
         obstacle_count = 0U;
         grid.reset();
@@ -142,7 +148,6 @@ struct CudaSimulationBackend::Impl {
                 "CUDA simulation backend supports at most INT_MAX drones");
         }
         config.num_drones = initial_state.size();
-        host_initial_state = initial_state;
         const std::size_t count = config.num_drones;
         allocate_device(positions, count * 3U, "cudaMalloc simulation positions");
         allocate_device(velocities, count * 3U, "cudaMalloc simulation velocities");
@@ -177,6 +182,13 @@ struct CudaSimulationBackend::Impl {
         allocate_device(
             device_transition_phase, 1U,
             "cudaMalloc simulation transition phase");
+        allocate_device(
+            completion_indices, count,
+            "cudaMalloc simulation completion indices");
+        allocate_device(
+            completion_flags, 2U, "cudaMalloc simulation completion flags");
+        completion_index_scratch.assign(count, 0U);
+        cached_completion_indices.clear();
 
         const auto packed_positions = pack_xyz(
             initial_state.x, initial_state.y, initial_state.z);
@@ -494,6 +506,61 @@ struct CudaSimulationBackend::Impl {
         host_transition_phase = static_cast<TransitionPhase>(phase);
     }
 
+    [[nodiscard]] CompletionResult completion(
+        std::span<const std::size_t> indices, const CompletionGate& gate,
+        bool transition_active) {
+        CompletionResult result;
+        if (gate.kind == CompletionGateKind::immediate) {
+            result.saw_active = !indices.empty();
+            result.reached = result.saw_active;
+            return result;
+        }
+        if (indices.empty() || config.num_drones == 0U) return result;
+
+        if (cached_completion_indices.size() != indices.size() ||
+            !std::equal(indices.begin(), indices.end(),
+                        cached_completion_indices.begin())) {
+            cached_completion_indices.assign(indices.begin(), indices.end());
+            for (std::size_t entry = 0; entry < indices.size(); ++entry) {
+                completion_index_scratch[entry] =
+                    static_cast<std::uint32_t>(indices[entry]);
+            }
+            upload_device(
+                completion_indices, completion_index_scratch.data(),
+                indices.size(), "upload completion indices");
+        }
+
+        check_cuda(
+            cudaMemset(completion_flags, 0, 2U * sizeof(unsigned int)),
+            "clear completion flags");
+        cuda::CompletionLaunch launch;
+        launch.positions = positions;
+        launch.targets = targets;
+        launch.armed = armed;
+        launch.crashed = crashed;
+        launch.indices = completion_indices;
+        launch.index_count = indices.size();
+        launch.count = config.num_drones;
+        launch.kind = static_cast<int>(gate.kind);
+        launch.altitude = gate.altitude;
+        launch.position_tolerance = gate.position_tolerance;
+        launch.altitude_tolerance = gate.altitude_tolerance;
+        launch.include_unarmed = gate.include_unarmed;
+        launch.flags = completion_flags;
+        cuda::launch_completion_reduction(launch);
+        check_cuda(cudaGetLastError(), "launch completion reduction");
+
+        std::array<unsigned int, 2> flags{};
+        download_device(
+            flags.data(), completion_flags, 2U, "download completion flags");
+        result.saw_active = flags[0] != 0U;
+        if (gate.kind == CompletionGateKind::transition && transition_active) {
+            return result;
+        }
+        result.reached = result.saw_active && flags[1] == 0U;
+        return result;
+    }
+
     [[nodiscard]] SwarmState download_state() const {
         const std::size_t count = config.num_drones;
         SwarmState result;
@@ -544,7 +611,6 @@ struct CudaSimulationBackend::Impl {
 
     SimulationConfig config;
     NeighborSearch search;
-    SwarmState host_initial_state;
     std::vector<float> host_speed_limits;
     std::vector<float> host_cruise_altitudes;
     std::unique_ptr<cuda::SimulationGrid> grid;
@@ -576,6 +642,12 @@ struct CudaSimulationBackend::Impl {
     unsigned char* transition_active = nullptr;
     float* device_layer_z = nullptr;
     int* device_transition_phase = nullptr;
+    std::uint32_t* completion_indices = nullptr;
+    unsigned int* completion_flags = nullptr;
+    // Uploading the index list only when it changes keeps a multi-tick command
+    // from re-sending an identical list across the bus every control tick.
+    std::vector<std::size_t> cached_completion_indices;
+    std::vector<std::uint32_t> completion_index_scratch;
 };
 
 CudaSimulationBackend::CudaSimulationBackend(
@@ -603,8 +675,7 @@ void CudaSimulationBackend::step(const SimulationStepInput& input) {
 CompletionResult CudaSimulationBackend::completion(
     std::span<const std::size_t> indices, const CompletionGate& gate,
     bool transition_active) const {
-    return completion_reached(
-        impl_->host_initial_state, indices, gate, transition_active);
+    return impl_->completion(indices, gate, transition_active);
 }
 
 const SwarmState* CudaSimulationBackend::host_state() const noexcept {

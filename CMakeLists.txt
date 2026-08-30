@@ -459,6 +459,7 @@ if(DRONE_BUILD_TESTS)
         tests/test_cuda_simulation_uploads.cpp
         tests/test_cuda_crash_semantics.cpp
         tests/test_cuda_transition_semantics.cpp
+        tests/test_p3_command_parity.cpp
         )
         target_include_directories(
             p3-parity-tests PRIVATE
@@ -488,6 +489,21 @@ if(DRONE_BUILD_TESTS)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_p3_fp_flags.cmake"
     )
     set_tests_properties(p3_fp_flags PROPERTIES LABELS "p3;parity")
+
+    if(DRONE_ENABLE_CUDA)
+        add_test(
+            NAME p3_cuda_scripted_runner
+            COMMAND "${CMAKE_COMMAND}"
+                -DDRONE_SIM=$<TARGET_FILE:drone-sim>
+                -DTEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_p3_cuda_runner.cmake"
+        )
+        set_tests_properties(
+            p3_cuda_scripted_runner PROPERTIES
+            LABELS "p3;cuda;runner;integration"
+            SKIP_RETURN_CODE 77
+        )
+    endif()
 
     add_test(
         NAME phase7_retirement_layout

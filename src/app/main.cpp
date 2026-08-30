@@ -64,11 +64,6 @@ int main(int argc, const char* const* argv) {
 
         const auto backend_kind = select_backend(options);
         const bool scripted = options.scenario != "none";
-        if (scripted && backend_kind == drone::BackendKind::cuda) {
-            throw std::invalid_argument(
-                "scripted scenarios require --backend cpu until the full flight controller is CUDA-backed"
-            );
-        }
         const double tick_seconds = drone::tick_seconds_for(backend_kind);
         const std::uint64_t tick_target =
             drone::tick_count_for_duration(options.duration, tick_seconds);
@@ -131,9 +126,13 @@ int main(int argc, const char* const* argv) {
         std::string backend_failure;
         const std::deque<drone::CommandRecord> no_commands;
 
-        if (scripted || backend_kind == drone::BackendKind::cpu_parallel) {
+        {
+            // One full-model path for both backends. The CUDA facade keeps
+            // state on the device; headless evidence capture is the explicit
+            // synchronization boundary, taken at most once per tick.
             drone::Simulation simulation(
-                options.drones, options.neighbor_search, options.seed);
+                options.drones, backend_kind, options.neighbor_search,
+                options.seed);
             simulation.set_obstacles(environment.obstacle_placements);
             simulation.reset();
             drone::ScenarioRunner scenario(
@@ -143,59 +142,27 @@ int main(int argc, const char* const* argv) {
             std::optional<drone::OperationsMonitor> operations;
             if (metrics) operations.emplace(options.drones);
 
+            const bool device_resident = backend_kind == drone::BackendKind::cuda;
+            drone::SwarmState snapshot;
+            bool snapshot_fresh = false;
+            const auto host_state = [&]() -> const drone::SwarmState& {
+                if (!device_resident) return simulation.state();
+                if (!snapshot_fresh) {
+                    snapshot = simulation.synchronized_state();
+                    snapshot_fresh = true;
+                }
+                return snapshot;
+            };
+
             const auto record_sample = [&](double sample_time, double state_time) {
                 if (!metrics) return;
+                const auto& state = host_state();
                 operations->update(
-                    simulation.state(), state_time,
+                    state, state_time,
                     static_cast<int>(simulation.transition_phase()), no_commands);
                 (void)metrics->sample(
-                    operations->telemetry(), simulation.state(), lifecycle_of(scenario),
+                    operations->telemetry(), state, lifecycle_of(scenario),
                     sample_time, state_time);
-                last_sample_time = sample_time;
-            };
-            record_sample(0.0, 0.0);
-            next_sample_time = options.metrics_period;
-
-            while (!stop_requested.load() &&
-                   (tick_target == 0U || completed_ticks < tick_target)) {
-                scenario.tick();
-                simulation.step();
-                ++completed_ticks;
-                sim_time = static_cast<double>(completed_ticks) * tick_seconds;
-                const auto now = std::chrono::steady_clock::now();
-                if (now >= next_publish) {
-                    publisher.broadcast_state(simulation.state(), sim_time);
-                    next_publish = now + std::chrono::milliseconds(34);
-                }
-                while (metrics && next_sample_time <= sim_time + 1.0e-12) {
-                    record_sample(next_sample_time, sim_time);
-                    next_sample_time += options.metrics_period;
-                }
-            }
-            if (metrics && std::abs(last_sample_time - sim_time) > 1.0e-12) {
-                record_sample(sim_time, sim_time);
-            }
-        } else {
-            drone::SimulationConfig config;
-            config.num_drones = options.drones;
-            config.benchmark_seed = options.seed;
-            auto backend = drone::make_backend(
-                backend_kind, config, options.neighbor_search);
-            std::optional<drone::OperationsMonitor> operations;
-            if (metrics) operations.emplace(options.drones);
-            const drone::ScenarioLifecycle lifecycle{
-                0U, 0U, false, options.scenario_loop, 0.0F};
-
-            const auto record_sample = [&](double sample_time, double state_time) {
-                if (!metrics) return;
-                const auto& state = backend->read_state();
-                if (!backend->healthy()) {
-                    backend_failure = backend->error();
-                    return;
-                }
-                operations->update(state, state_time, 0, no_commands);
-                (void)metrics->sample(
-                    operations->telemetry(), state, lifecycle, sample_time, state_time);
                 last_sample_time = sample_time;
             };
             record_sample(0.0, 0.0);
@@ -203,21 +170,26 @@ int main(int argc, const char* const* argv) {
 
             while (!stop_requested.load() && backend_failure.empty() &&
                    (tick_target == 0U || completed_ticks < tick_target)) {
-                backend->build_neighbors();
-                backend->compute_control(static_cast<float>(tick_seconds));
-                backend->integrate(static_cast<float>(tick_seconds));
-                ++completed_ticks;
-                sim_time = static_cast<double>(completed_ticks) * tick_seconds;
-                const auto now = std::chrono::steady_clock::now();
-                if (now >= next_publish) {
-                    const auto& state = backend->read_state();
-                    if (!backend->healthy()) backend_failure = backend->error();
-                    else publisher.broadcast_state(state, sim_time);
-                    next_publish = now + std::chrono::milliseconds(34);
-                }
-                while (metrics && next_sample_time <= sim_time + 1.0e-12) {
-                    record_sample(next_sample_time, sim_time);
-                    next_sample_time += options.metrics_period;
+                // A device step or synchronization fault is reported through
+                // the run manifest, exactly as the removed backend health
+                // surface did, instead of escaping as an unlabelled exception.
+                try {
+                    scenario.tick();
+                    simulation.step();
+                    snapshot_fresh = false;
+                    ++completed_ticks;
+                    sim_time = static_cast<double>(completed_ticks) * tick_seconds;
+                    const auto now = std::chrono::steady_clock::now();
+                    if (now >= next_publish) {
+                        publisher.broadcast_state(host_state(), sim_time);
+                        next_publish = now + std::chrono::milliseconds(34);
+                    }
+                    while (metrics && next_sample_time <= sim_time + 1.0e-12) {
+                        record_sample(next_sample_time, sim_time);
+                        next_sample_time += options.metrics_period;
+                    }
+                } catch (const std::exception& error) {
+                    backend_failure = error.what();
                 }
             }
             if (metrics && backend_failure.empty() &&

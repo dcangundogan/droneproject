@@ -651,6 +651,45 @@ __global__ void transition_advance_kernel(
     *phase = 0;
 }
 
+// Mirrors completion_reached() in src/control/completion_gate.cpp term for
+// term. The CPU reference returns at the first out-of-tolerance drone; a
+// reduction that ORs the same predicate over every active drone produces the
+// identical (saw_active, reached) pair, because saw_active is already true at
+// the point the CPU returns.
+__global__ void completion_kernel(
+    const float* __restrict__ positions,
+    const float* __restrict__ targets,
+    const unsigned char* __restrict__ armed,
+    const unsigned char* __restrict__ crashed,
+    const std::uint32_t* __restrict__ indices,
+    int index_count,
+    int count,
+    int kind,
+    float altitude,
+    float position_tolerance,
+    float altitude_tolerance,
+    bool include_unarmed,
+    unsigned int* __restrict__ flags) {
+    const int entry = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
+    if (entry >= index_count) return;
+    const int i = static_cast<int>(indices[entry]);
+    if (i >= count || crashed[i] != 0U) return;
+    if (!include_unarmed && armed[i] == 0U) return;
+    atomicOr(&flags[0], 1U);
+
+    bool outside = false;
+    if (kind == 1) {
+        outside = fabsf(positions[i * 3 + 2] - altitude) > altitude_tolerance;
+    } else {
+        const float dx = targets[i * 3] - positions[i * 3];
+        const float dy = targets[i * 3 + 1] - positions[i * 3 + 1];
+        outside = sqrtf(dx * dx + dy * dy) > position_tolerance ||
+            fabsf(targets[i * 3 + 2] - positions[i * 3 + 2]) >
+                altitude_tolerance;
+    }
+    if (outside) atomicOr(&flags[1], 1U);
+}
+
 int block_count(std::size_t count) {
     return static_cast<int>((count + threads_per_block - 1U) /
         threads_per_block);
@@ -737,6 +776,18 @@ void launch_transition_advance(
         launch.phase2_targets, launch.final_targets,
         launch.transition_layers, launch.active, launch.layer_z,
         launch.phase, static_cast<int>(launch.count));
+}
+
+void launch_completion_reduction(
+    const CompletionLaunch& launch, cudaStream_t stream) {
+    if (launch.index_count == 0U) return;
+    completion_kernel<<<
+        block_count(launch.index_count), threads_per_block, 0, stream>>>(
+        launch.positions, launch.targets, launch.armed, launch.crashed,
+        launch.indices, static_cast<int>(launch.index_count),
+        static_cast<int>(launch.count), launch.kind, launch.altitude,
+        launch.position_tolerance, launch.altitude_tolerance,
+        launch.include_unarmed, launch.flags);
 }
 
 }  // namespace drone::cuda
