@@ -62,6 +62,17 @@ public:
     [[nodiscard]] virtual SwarmState* mutable_host_state() noexcept = 0;
     // Explicit synchronization boundary for command-time snapshots and tests.
     [[nodiscard]] virtual SwarmState synchronized_state() const = 0;
+
+    // Non-blocking operational readback. `begin` enqueues a copy of the full
+    // parity state, `ready` polls it without waiting, and `finish` publishes a
+    // completed copy as the newest host snapshot. A device-resident backend
+    // must never let this path stall a render frame, and must not overwrite an
+    // already published snapshot while a copy is still in flight.
+    virtual void begin_state_readback() = 0;
+    [[nodiscard]] virtual bool state_readback_ready() const noexcept = 0;
+    [[nodiscard]] virtual const SwarmState& finish_state_readback() = 0;
+    // Newest completed snapshot, or nullptr before the first one lands.
+    [[nodiscard]] virtual const SwarmState* latest_snapshot() const noexcept = 0;
     [[nodiscard]] virtual TransitionPhase transition_phase() const noexcept = 0;
     [[nodiscard]] virtual std::optional<DeviceSwarmView> device_state()
         const noexcept {

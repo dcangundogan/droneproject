@@ -41,6 +41,10 @@ public:
     [[nodiscard]] SwarmState* mutable_host_state() noexcept override;
     [[nodiscard]] SwarmState synchronized_state() const override;
     [[nodiscard]] TransitionPhase transition_phase() const noexcept override;
+    void begin_state_readback() override;
+    [[nodiscard]] bool state_readback_ready() const noexcept override;
+    [[nodiscard]] const SwarmState& finish_state_readback() override;
+    [[nodiscard]] const SwarmState* latest_snapshot() const noexcept override;
     [[nodiscard]] std::optional<DeviceSwarmView> device_state()
         const noexcept override;
 

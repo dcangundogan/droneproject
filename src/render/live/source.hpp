@@ -88,9 +88,9 @@ public:
     }
 
 private:
-    // The newest completed operational snapshot. CPU reads resident host state
-    // directly; CUDA fills this at the 0.25 s operations cadence so no render
-    // frame ever waits for a device-to-host copy.
+    // Newest host state available for inspection: the resident state on CPU,
+    // and on CUDA the most recent completed asynchronous readback. Null until
+    // the first CUDA copy lands, so no render frame ever waits for one.
     [[nodiscard]] const SwarmState* inspection_state() const noexcept;
 
     std::unique_ptr<Simulation> simulation_;
@@ -110,8 +110,7 @@ private:
     double next_operations_time_ = 0.0;
     bool operations_initialized_ = false;
     const SwarmState* operations_state_ = nullptr;
-    SwarmState operations_snapshot_;
-    bool operations_snapshot_valid_ = false;
+    bool operations_readback_pending_ = false;
     bool paused_ = false;
     double speed_ = 1.0;
 };

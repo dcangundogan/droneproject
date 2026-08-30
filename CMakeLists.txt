@@ -460,6 +460,7 @@ if(DRONE_BUILD_TESTS)
         tests/test_cuda_crash_semantics.cpp
         tests/test_cuda_transition_semantics.cpp
         tests/test_p3_command_parity.cpp
+        tests/test_cuda_operational_readback.cpp
         )
         target_include_directories(
             p3-parity-tests PRIVATE

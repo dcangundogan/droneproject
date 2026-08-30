@@ -70,8 +70,10 @@ std::optional<DeviceSwarmView> LiveSource::device_state() const noexcept {
 }
 
 const SwarmState* LiveSource::inspection_state() const noexcept {
-    if (backend_kind_ != BackendKind::cuda) return &simulation_->state();
-    return operations_snapshot_valid_ ? &operations_snapshot_ : nullptr;
+    // Ordinary GCS inspection reads the newest completed snapshot. It never
+    // issues a per-drone synchronous copy, so it reports nothing until the
+    // first operational readback lands.
+    return simulation_->latest_snapshot();
 }
 
 std::optional<DroneTelemetry> LiveSource::drone(std::size_t index) const noexcept {
@@ -180,16 +182,24 @@ void LiveSource::prepare_operations() noexcept {
         operations_state_ = &simulation_->state();
         return;
     }
-    // Device state reaches the host only here, at the 0.25 s operations
-    // cadence. P3 Task 8 replaces this synchronous download with the
-    // double-buffered pinned asynchronous trio.
+    // Device state reaches the host only through the asynchronous trio, at the
+    // 0.25 s operations cadence. The first call starts the copy and returns;
+    // later calls publish it once the event reports it has landed. A frame
+    // never waits, and an outstanding copy leaves the previous snapshot in
+    // place.
     try {
-        operations_snapshot_ = simulation_->synchronized_state();
+        if (!operations_readback_pending_) {
+            simulation_->begin_state_readback();
+            operations_readback_pending_ = true;
+            return;
+        }
+        if (simulation_->state_readback_ready()) {
+            operations_state_ = &simulation_->finish_state_readback();
+            operations_readback_pending_ = false;
+        }
     } catch (...) {
-        return;
+        operations_readback_pending_ = false;
     }
-    operations_snapshot_valid_ = true;
-    operations_state_ = &operations_snapshot_;
 }
 
 bool LiveSource::start_command_recording(

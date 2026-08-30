@@ -103,6 +103,25 @@ SwarmState Simulation::synchronized_state() const {
     return state();
 }
 
+void Simulation::begin_state_readback() {
+    if (simulation_backend_ != nullptr) simulation_backend_->begin_state_readback();
+}
+
+bool Simulation::state_readback_ready() const noexcept {
+    return simulation_backend_ != nullptr
+        ? simulation_backend_->state_readback_ready() : true;
+}
+
+const SwarmState& Simulation::finish_state_readback() {
+    return simulation_backend_ != nullptr
+        ? simulation_backend_->finish_state_readback() : state();
+}
+
+const SwarmState* Simulation::latest_snapshot() const noexcept {
+    return simulation_backend_ != nullptr
+        ? simulation_backend_->latest_snapshot() : &state();
+}
+
 SwarmState& Simulation::synchronized_control_state() {
     if (simulation_backend_ != nullptr) {
         physics_.state() = simulation_backend_->synchronized_state();

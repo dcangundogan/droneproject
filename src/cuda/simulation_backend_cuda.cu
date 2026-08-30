@@ -33,6 +33,15 @@ void allocate_device(T*& pointer, std::size_t count, const char* operation) {
 }
 
 template <typename T>
+void allocate_pinned(T*& pointer, std::size_t count, const char* operation) {
+    pointer = nullptr;
+    if (count == 0U) return;
+    check_cuda(cudaHostAlloc(
+        reinterpret_cast<void**>(&pointer), count * sizeof(T),
+        cudaHostAllocDefault), operation);
+}
+
+template <typename T>
 void upload_device(
     T* destination, const T* source, std::size_t count,
     const char* operation) {
@@ -75,6 +84,25 @@ std::vector<float> pack_xyz(
         std::span<const float>{z.data(), z.size()});
 }
 
+// One complete host staging set for an operational readback, plus the event
+// that says when its copies have landed. Two of these let a new copy start
+// while the previously completed one is still published.
+struct ReadbackStaging {
+    float* positions = nullptr;
+    float* velocities = nullptr;
+    float* targets = nullptr;
+    float* motors = nullptr;
+    float* roll = nullptr;
+    float* pitch = nullptr;
+    float* yaw = nullptr;
+    float* battery = nullptr;
+    float* health = nullptr;
+    unsigned char* armed = nullptr;
+    unsigned char* crashed = nullptr;
+    cudaEvent_t event = nullptr;
+    bool in_flight = false;
+};
+
 }  // namespace
 
 struct CudaSimulationBackend::Impl {
@@ -110,6 +138,27 @@ struct CudaSimulationBackend::Impl {
         cudaFree(device_transition_phase);
         cudaFree(completion_indices);
         cudaFree(completion_flags);
+        for (auto& staging : readback) {
+            cudaFreeHost(staging.positions);
+            cudaFreeHost(staging.velocities);
+            cudaFreeHost(staging.targets);
+            cudaFreeHost(staging.motors);
+            cudaFreeHost(staging.roll);
+            cudaFreeHost(staging.pitch);
+            cudaFreeHost(staging.yaw);
+            cudaFreeHost(staging.battery);
+            cudaFreeHost(staging.health);
+            cudaFreeHost(staging.armed);
+            cudaFreeHost(staging.crashed);
+            if (staging.event != nullptr) cudaEventDestroy(staging.event);
+            staging = ReadbackStaging{};
+        }
+        if (readback_stream != nullptr) {
+            cudaStreamDestroy(readback_stream);
+            readback_stream = nullptr;
+        }
+        readback_write = 0U;
+        published_valid = false;
         positions = nullptr;
         velocities = nullptr;
         targets = nullptr;
@@ -189,6 +238,38 @@ struct CudaSimulationBackend::Impl {
             completion_flags, 2U, "cudaMalloc simulation completion flags");
         completion_index_scratch.assign(count, 0U);
         cached_completion_indices.clear();
+
+        // The readback runs on its own stream so an operational copy never
+        // serializes behind, or ahead of, the render/compute work.
+        check_cuda(
+            cudaStreamCreateWithFlags(&readback_stream, cudaStreamNonBlocking),
+            "create simulation readback stream");
+        for (auto& staging : readback) {
+            allocate_pinned(
+                staging.positions, count * 3U, "cudaHostAlloc readback positions");
+            allocate_pinned(
+                staging.velocities, count * 3U, "cudaHostAlloc readback velocities");
+            allocate_pinned(
+                staging.targets, count * 3U, "cudaHostAlloc readback targets");
+            allocate_pinned(
+                staging.motors, count * 4U, "cudaHostAlloc readback motors");
+            allocate_pinned(staging.roll, count, "cudaHostAlloc readback roll");
+            allocate_pinned(staging.pitch, count, "cudaHostAlloc readback pitch");
+            allocate_pinned(staging.yaw, count, "cudaHostAlloc readback yaw");
+            allocate_pinned(
+                staging.battery, count, "cudaHostAlloc readback battery");
+            allocate_pinned(staging.health, count, "cudaHostAlloc readback health");
+            allocate_pinned(staging.armed, count, "cudaHostAlloc readback armed");
+            allocate_pinned(
+                staging.crashed, count, "cudaHostAlloc readback crashed");
+            check_cuda(
+                cudaEventCreateWithFlags(&staging.event, cudaEventDisableTiming),
+                "create simulation readback event");
+            staging.in_flight = false;
+        }
+        readback_write = 0U;
+        published_valid = false;
+        published_snapshot.resize(count);
 
         const auto packed_positions = pack_xyz(
             initial_state.x, initial_state.y, initial_state.z);
@@ -561,6 +642,80 @@ struct CudaSimulationBackend::Impl {
         return result;
     }
 
+    void begin_state_readback() {
+        if (config.num_drones == 0U) return;
+        ReadbackStaging& staging = readback[readback_write];
+        // A copy is already outstanding in this slot; starting another would
+        // overwrite data the consumer has not taken yet.
+        if (staging.in_flight) return;
+        const std::size_t count = config.num_drones;
+        const auto stage = [&](auto* host, const auto* device,
+                               std::size_t elements, const char* operation) {
+            check_cuda(cudaMemcpyAsync(
+                host, device, elements * sizeof(*host),
+                cudaMemcpyDeviceToHost, readback_stream), operation);
+        };
+        stage(staging.positions, positions, count * 3U, "stage readback positions");
+        stage(staging.velocities, velocities, count * 3U, "stage readback velocities");
+        stage(staging.targets, targets, count * 3U, "stage readback targets");
+        stage(staging.motors, motors, count * 4U, "stage readback motors");
+        stage(staging.roll, roll, count, "stage readback roll");
+        stage(staging.pitch, pitch, count, "stage readback pitch");
+        stage(staging.yaw, yaw, count, "stage readback yaw");
+        stage(staging.battery, battery, count, "stage readback battery");
+        stage(staging.health, health, count, "stage readback health");
+        stage(staging.armed, armed, count, "stage readback armed");
+        stage(staging.crashed, crashed, count, "stage readback crashed");
+        check_cuda(
+            cudaEventRecord(staging.event, readback_stream),
+            "record simulation readback event");
+        staging.in_flight = true;
+    }
+
+    [[nodiscard]] bool state_readback_ready() const noexcept {
+        const ReadbackStaging& staging = readback[readback_write];
+        if (!staging.in_flight) return false;
+        return cudaEventQuery(staging.event) == cudaSuccess;
+    }
+
+    [[nodiscard]] const SwarmState& finish_state_readback() {
+        if (!state_readback_ready()) return published_snapshot;
+        ReadbackStaging& staging = readback[readback_write];
+        const std::size_t count = config.num_drones;
+        for (std::size_t i = 0; i < count; ++i) {
+            published_snapshot.x[i] = staging.positions[i * 3U];
+            published_snapshot.y[i] = staging.positions[i * 3U + 1U];
+            published_snapshot.z[i] = staging.positions[i * 3U + 2U];
+            published_snapshot.vx[i] = staging.velocities[i * 3U];
+            published_snapshot.vy[i] = staging.velocities[i * 3U + 1U];
+            published_snapshot.vz[i] = staging.velocities[i * 3U + 2U];
+            published_snapshot.target_x[i] = staging.targets[i * 3U];
+            published_snapshot.target_y[i] = staging.targets[i * 3U + 1U];
+            published_snapshot.target_z[i] = staging.targets[i * 3U + 2U];
+            published_snapshot.motor_0[i] = staging.motors[i * 4U];
+            published_snapshot.motor_1[i] = staging.motors[i * 4U + 1U];
+            published_snapshot.motor_2[i] = staging.motors[i * 4U + 2U];
+            published_snapshot.motor_3[i] = staging.motors[i * 4U + 3U];
+            published_snapshot.roll[i] = staging.roll[i];
+            published_snapshot.pitch[i] = staging.pitch[i];
+            published_snapshot.yaw[i] = staging.yaw[i];
+            published_snapshot.battery[i] = staging.battery[i];
+            published_snapshot.health[i] = staging.health[i];
+            published_snapshot.armed[i] = staging.armed[i];
+            published_snapshot.crashed[i] = staging.crashed[i];
+        }
+        staging.in_flight = false;
+        // Alternate slots so the next copy cannot land in the set that was
+        // just consumed while a reader still holds the published snapshot.
+        readback_write ^= 1U;
+        published_valid = true;
+        return published_snapshot;
+    }
+
+    [[nodiscard]] const SwarmState* latest_snapshot() const noexcept {
+        return published_valid ? &published_snapshot : nullptr;
+    }
+
     [[nodiscard]] SwarmState download_state() const {
         const std::size_t count = config.num_drones;
         SwarmState result;
@@ -648,6 +803,11 @@ struct CudaSimulationBackend::Impl {
     // from re-sending an identical list across the bus every control tick.
     std::vector<std::size_t> cached_completion_indices;
     std::vector<std::uint32_t> completion_index_scratch;
+    std::array<ReadbackStaging, 2> readback{};
+    cudaStream_t readback_stream = nullptr;
+    std::size_t readback_write = 0U;
+    SwarmState published_snapshot;
+    bool published_valid = false;
 };
 
 CudaSimulationBackend::CudaSimulationBackend(
@@ -692,6 +852,22 @@ SwarmState CudaSimulationBackend::synchronized_state() const {
 
 TransitionPhase CudaSimulationBackend::transition_phase() const noexcept {
     return impl_->host_transition_phase;
+}
+
+void CudaSimulationBackend::begin_state_readback() {
+    impl_->begin_state_readback();
+}
+
+bool CudaSimulationBackend::state_readback_ready() const noexcept {
+    return impl_->state_readback_ready();
+}
+
+const SwarmState& CudaSimulationBackend::finish_state_readback() {
+    return impl_->finish_state_readback();
+}
+
+const SwarmState* CudaSimulationBackend::latest_snapshot() const noexcept {
+    return impl_->latest_snapshot();
 }
 
 std::optional<DeviceSwarmView> CudaSimulationBackend::device_state()

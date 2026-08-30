@@ -127,6 +127,11 @@ TEST_CASE("P3 CUDA live source keeps rendering zero-copy", "[p3][cuda][live]") {
     // a render frame cannot trigger a device-to-host copy.
     const auto frame = source.current();
     REQUIRE(frame.count == 64);
+    // The host frame must not carry device memory under a host pointer type.
+    REQUIRE(reinterpret_cast<const void*>(frame.x) !=
+            reinterpret_cast<const void*>(device->positions_xyz));
+    REQUIRE(reinterpret_cast<const void*>(frame.x) !=
+            reinterpret_cast<const void*>(device->velocities_xyz));
     REQUIRE(frame.x == nullptr);
     REQUIRE(frame.y == nullptr);
     REQUIRE(frame.z == nullptr);
@@ -153,6 +158,58 @@ TEST_CASE("P3 CUDA live source accepts obstacles and commands",
     REQUIRE(source.command_center().history().back().status ==
             drone::CommandStatus::completed);
     REQUIRE(source.command_center().history().back().affected_count == 1);
+}
+
+
+TEST_CASE("P3 CUDA telemetry keeps the render tick moving while a copy is "
+          "still in flight", "[p3][cuda][live][readback]") {
+    if (!live_cuda_available()) SKIP("CUDA runtime/device unavailable");
+    drone::render::LiveSource source(32, drone::BackendKind::cuda);
+    source.advance(0.02);
+
+    // The first prepare only starts the copy. It must not block, and it must
+    // not publish a snapshot yet.
+    REQUIRE(source.operations_due());
+    source.prepare_operations();
+    REQUIRE_FALSE(source.operations_prepared());
+
+    // A render frame proceeds regardless: the frame view and the device view
+    // are both available while the copy is outstanding.
+    REQUIRE(source.current().count == 32);
+    REQUIRE(source.device_state().has_value());
+
+    // Refreshing while the copy is outstanding returns without stalling and
+    // without publishing; the sample stays due until the copy lands.
+    bool consumed = false;
+    for (int attempt = 0; attempt < 1000 && !consumed; ++attempt) {
+        source.refresh_operations();
+        consumed = !source.operations_due();
+    }
+    REQUIRE(consumed);
+    REQUIRE(source.telemetry().total_count == 32);
+    REQUIRE_FALSE(source.operations_due());
+}
+
+TEST_CASE("P3 CUDA per-drone inspection uses the completed snapshot",
+          "[p3][cuda][live][readback]") {
+    if (!live_cuda_available()) SKIP("CUDA runtime/device unavailable");
+    drone::render::LiveSource source(16, drone::BackendKind::cuda);
+
+    // Before the first completed readback there is no host state to report,
+    // and no per-drone synchronous copy is issued to invent one.
+    REQUIRE_FALSE(source.drone(0).has_value());
+
+    source.advance(0.02);
+    for (int attempt = 0; attempt < 1000; ++attempt) {
+        source.prepare_operations();
+        if (source.operations_prepared()) break;
+    }
+    source.refresh_operations();
+
+    const auto telemetry = source.drone(0);
+    REQUIRE(telemetry.has_value());
+    REQUIRE(telemetry->battery_health_available);
+    REQUIRE_FALSE(source.drone(16).has_value());
 }
 
 #endif  // DRONE_HAS_CUDA_SIMULATION

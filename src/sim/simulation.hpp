@@ -67,6 +67,13 @@ public:
     [[nodiscard]] SwarmState& mutable_state() noexcept { return physics_.state(); }
     [[nodiscard]] float time() const noexcept { return time_; }
     [[nodiscard]] SwarmState synchronized_state() const;
+    // Non-blocking operational readback. On the CPU model the state is already
+    // resident, so the trio resolves immediately against it; on CUDA it drives
+    // the backend's double-buffered pinned copies.
+    void begin_state_readback();
+    [[nodiscard]] bool state_readback_ready() const noexcept;
+    [[nodiscard]] const SwarmState& finish_state_readback();
+    [[nodiscard]] const SwarmState* latest_snapshot() const noexcept;
     [[nodiscard]] ControlGenerations control_generations_for_test() const noexcept {
         return control_generations_;
     }
