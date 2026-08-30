@@ -26,7 +26,12 @@ jobs:
             preset: linux-gcc
     runs-on: ${{ matrix.os }}
     steps:
+      # assets/ is tracked with Git LFS (.gitattributes). Without this the
+      # checkout leaves pointer files in place and every test that parses a
+      # .glb, .hdr, .png or .jpg fails on unreadable input.
       - uses: actions/checkout@v4
+        with:
+          lfs: true
       # GLFW 3.4 builds both the X11 and Wayland backends on Linux and refuses
       # to configure without their development packages and wayland-scanner.
       - name: Install GLFW system dependencies
@@ -50,17 +55,27 @@ jobs:
     name: CUDA compile-only (no GPU runtime claim)
     runs-on: windows-2022
     steps:
+      # assets/ is tracked with Git LFS (.gitattributes). Without this the
+      # checkout leaves pointer files in place and every test that parses a
+      # .glb, .hdr, .png or .jpg fails on unreadable input.
       - uses: actions/checkout@v4
+        with:
+          lfs: true
       - name: Configure MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
       # The windows-cuda-ci preset uses Ninja, so the CUDA Visual Studio
       # integration package is not needed. That package is the part of the
       # toolkit install that fails on the hosted runner, and dropping it also
       # avoids the absolute nvcc path the local windows-cuda preset pins.
-      - name: Install CUDA 12.9 toolkit
+      # The 12.9.1 network installer crashes on this image (exit 0xE0E00019).
+      # This job only proves the CUDA sources compile, and its name already
+      # disclaims any runtime result, so a nearby toolkit is acceptable here.
+      # Every measurement in docs/evidence/ records the 12.9 toolchain it was
+      # actually produced with; CI does not produce measurements.
+      - name: Install CUDA toolkit (compile-only; see note above)
         uses: Jimver/cuda-toolkit@v0.2.36
         with:
-          cuda: '12.9.1'
+          cuda: '12.6.3'
           method: network
           sub-packages: '["nvcc", "cudart", "cccl"]'
       - name: Configure CUDA build
@@ -73,7 +88,12 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.cuda_runtime
     runs-on: [self-hosted, Windows, X64, cuda-12.9, gpu]
     steps:
+      # assets/ is tracked with Git LFS (.gitattributes). Without this the
+      # checkout leaves pointer files in place and every test that parses a
+      # .glb, .hdr, .png or .jpg fails on unreadable input.
       - uses: actions/checkout@v4
+        with:
+          lfs: true
       - name: Configure MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
       - name: Configure
@@ -91,7 +111,12 @@ jobs:
   sanitizers:
     runs-on: ubuntu-latest
     steps:
+      # assets/ is tracked with Git LFS (.gitattributes). Without this the
+      # checkout leaves pointer files in place and every test that parses a
+      # .glb, .hdr, .png or .jpg fails on unreadable input.
       - uses: actions/checkout@v4
+        with:
+          lfs: true
       - name: Install GLFW system dependencies
         run: |
           sudo apt-get update
