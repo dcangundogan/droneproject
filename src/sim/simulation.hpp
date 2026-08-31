@@ -37,6 +37,14 @@ public:
     );
 
     void reset();
+    // P4 density axis. Zero keeps the shipped automatic spacing; a positive
+    // value replaces automatic spacing without changing explicit commands.
+    void set_formation_spacing_override(float spacing) noexcept {
+        formation_spacing_override_ = spacing > 0.0F ? spacing : 0.0F;
+    }
+    [[nodiscard]] float formation_spacing_override() const noexcept {
+        return formation_spacing_override_;
+    }
     void takeoff(float altitude);
     void land();
     void set_waypoint(float x, float y, float z);
@@ -164,6 +172,7 @@ private:
     float formation_center_y_ = 0.0F;
     float formation_center_z_ = 0.1F;
     float cruise_altitude_ = 50.0F;
+    float formation_spacing_override_ = 0.0F;
     float control_dt_ = 0.02F;
     float time_ = 0.0F;
 };

@@ -98,3 +98,31 @@ TEST_CASE("runner rejects an unknown controller", "[p4][cli]") {
     const char* missing[] = {"drone-sim", "--controller"};
     REQUIRE_THROWS_AS(drone::parse_options(2, missing), std::invalid_argument);
 }
+
+TEST_CASE("runner accepts the P4 density axis", "[p4][cli]") {
+    const char* argv[] = {"drone-sim", "--formation-spacing", "6.0"};
+    const auto options =
+        drone::parse_options(static_cast<int>(std::size(argv)), argv);
+    REQUIRE(options.formation_spacing == 6.0F);
+    const char* defaults[] = {"drone-sim"};
+    REQUIRE(drone::parse_options(1, defaults).formation_spacing == 0.0F);
+    const char* large_finite[] = {
+        "drone-sim", "--formation-spacing", "1e14", "--drones", "10000"};
+    REQUIRE(drone::parse_options(5, large_finite).formation_spacing == 1e14F);
+}
+
+TEST_CASE("runner rejects a non-positive formation spacing", "[p4][cli]") {
+    for (const char* value : {"0", "-1", "nan", "inf", "1e39", "1e20", "1e-50", "6m"}) {
+        INFO(value);
+        const char* argv[] = {"drone-sim", "--formation-spacing", value};
+        REQUIRE_THROWS_AS(drone::parse_options(3, argv), std::invalid_argument);
+    }
+    const char* missing[] = {"drone-sim", "--formation-spacing"};
+    REQUIRE_THROWS_AS(drone::parse_options(2, missing), std::invalid_argument);
+    const char* count_first[] = {
+        "drone-sim", "--drones", "10000", "--formation-spacing", "1e15"};
+    REQUIRE_THROWS_AS(drone::parse_options(5, count_first), std::invalid_argument);
+    const char* count_last[] = {
+        "drone-sim", "--formation-spacing", "1e15", "--drones", "10000"};
+    REQUIRE_THROWS_AS(drone::parse_options(5, count_last), std::invalid_argument);
+}

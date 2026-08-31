@@ -21,6 +21,7 @@ struct RunnerOptions {
     BackendSelection backend = BackendSelection::automatic;
     NeighborSearch neighbor_search = NeighborSearch::spatial_grid;
     ControllerAblation controller = ControllerAblation::apf_full;
+    float formation_spacing = 0.0F;
     std::size_t drones = 25;
     double duration = 0.0;
     std::uint64_t seed = 42;

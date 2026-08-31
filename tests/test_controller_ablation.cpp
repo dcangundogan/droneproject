@@ -3,12 +3,33 @@
 #include "sim/obstacles.hpp"
 #include "sim/simulation.hpp"
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <vector>
 
 namespace {
+
+void complete_formation_transition(drone::Simulation& simulation) {
+    // Observe generated formation targets without waiting for long flights.
+    // Place the fixture at each stage's commanded targets, then let the real
+    // transition state machine advance; no slot coordinates are supplied here.
+    for (int stage = 0; stage < 4 &&
+         simulation.transition_phase() != drone::TransitionPhase::none; ++stage) {
+        auto& state = simulation.mutable_state();
+        for (std::size_t i = 0; i < state.size(); ++i) {
+            state.x[i] = state.target_x[i];
+            state.y[i] = state.target_y[i];
+            state.z[i] = state.target_z[i];
+            state.vx[i] = state.vy[i] = state.vz[i] = 0.0F;
+        }
+        simulation.step();
+    }
+    REQUIRE(simulation.transition_phase() == drone::TransitionPhase::none);
+}
 
 drone::SwarmState single_drone_state(
     float x, float y, float z, float vx, float vy, float vz,
@@ -98,6 +119,82 @@ void require_naive_fixture_differences(
 }
 
 }  // namespace
+
+TEST_CASE("P4 formation spacing override pins swarm extent across N",
+          "[p4][density]") {
+    SECTION("grid extent follows the pinned spacing across N") {
+        const auto extent_of = [](std::size_t count, float spacing) {
+            drone::Simulation simulation(count);
+            simulation.set_formation_spacing_override(spacing);
+            simulation.reset();
+            simulation.takeoff(8.0F);
+            simulation.formation_grid();
+            complete_formation_transition(simulation);
+            const auto& state = simulation.state();
+            float minimum = state.target_x[0];
+            float maximum = state.target_x[0];
+            for (std::size_t i = 0; i < count; ++i) {
+                minimum = std::min(minimum, state.target_x[i]);
+                maximum = std::max(maximum, state.target_x[i]);
+            }
+            return maximum - minimum;
+        };
+
+        // ceil(sqrt(N)) columns: (10 - 1) * 6 and (32 - 1) * 6 metres.
+        const float pinned_100 = extent_of(100, 6.0F);
+        const float pinned_1000 = extent_of(1000, 6.0F);
+        REQUIRE(pinned_100 == Catch::Approx(54.0F).margin(0.5F));
+        REQUIRE(pinned_1000 == Catch::Approx(186.0F).margin(1.0F));
+        const float automatic_100 = extent_of(100, 0.0F);
+        const float automatic_1000 = extent_of(1000, 0.0F);
+        REQUIRE(automatic_100 > pinned_100 * 2.0F);
+        REQUIRE(automatic_1000 > pinned_1000 * 10.0F);
+    }
+
+    SECTION("override and explicit spacing agree on both formation paths") {
+        struct Formation {
+            drone::FormationKind kind;
+            void (drone::Simulation::*apply)(float);
+        };
+        const Formation formations[] = {
+            {drone::FormationKind::grid, &drone::Simulation::formation_grid},
+            {drone::FormationKind::v, &drone::Simulation::formation_v},
+            {drone::FormationKind::column, &drone::Simulation::formation_column},
+            {drone::FormationKind::arrow, &drone::Simulation::formation_arrow},
+            {drone::FormationKind::rings, &drone::Simulation::formation_rings},
+        };
+        for (const auto& formation : formations) {
+            for (const bool subset : {false, true}) {
+                INFO("formation=" << static_cast<int>(formation.kind)
+                     << " subset=" << subset);
+                const auto targets_for = [&](float spacing, float parameter) {
+                    drone::Simulation simulation(9);
+                    simulation.set_formation_spacing_override(spacing);
+                    simulation.reset();
+                    simulation.takeoff(8.0F);
+                    if (subset) {
+                        const std::array<std::size_t, 5> indices{0, 2, 4, 6, 8};
+                        simulation.set_formation(indices, formation.kind, parameter);
+                    } else {
+                        (simulation.*formation.apply)(parameter);
+                    }
+                    complete_formation_transition(simulation);
+                    std::vector<std::array<float, 3>> targets;
+                    const auto& state = simulation.state();
+                    for (std::size_t i = 0; i < state.size(); ++i) {
+                        targets.push_back({state.target_x[i], state.target_y[i],
+                                           state.target_z[i]});
+                    }
+                    return targets;
+                };
+                const auto explicit_six = targets_for(0.0F, 6.0F);
+                REQUIRE(targets_for(6.0F, 0.0F) == explicit_six);
+                REQUIRE(targets_for(12.0F, 6.0F) == explicit_six);
+                REQUIRE(targets_for(0.0F, 0.0F) != explicit_six);
+            }
+        }
+    }
+}
 
 TEST_CASE("P4 ablation names round-trip", "[p4][ablation]") {
     for (const auto* name : {"apf-full", "apf-no-tangent", "apf-no-lookahead",

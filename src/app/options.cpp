@@ -2,6 +2,7 @@
 
 #include <charconv>
 #include <cmath>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <string_view>
@@ -84,6 +85,16 @@ RunnerOptions parse_options(int argc, const char* const* argv) {
             options.metadata = std::filesystem::path(require_value(i, argc, argv));
         } else if (arg == "--metrics-period") {
             options.metrics_period = parse_positive_duration(require_value(i, argc, argv), arg);
+        } else if (arg == "--formation-spacing") {
+            const double spacing =
+                parse_positive_duration(require_value(i, argc, argv), arg);
+            if (spacing > std::numeric_limits<float>::max()) {
+                throw std::invalid_argument("--formation-spacing is out of range");
+            }
+            options.formation_spacing = static_cast<float>(spacing);
+            if (options.formation_spacing <= 0.0F) {
+                throw std::invalid_argument("--formation-spacing is out of range");
+            }
         } else if (arg == "--ws-port") {
             const auto port = parse_integer<unsigned int>(require_value(i, argc, argv), arg);
             if (port == 0 || port > 65535) throw std::invalid_argument("--ws-port is out of range");
@@ -114,6 +125,17 @@ RunnerOptions parse_options(int argc, const char* const* argv) {
     if (options.metadata && !options.metrics) {
         throw std::invalid_argument("--metadata requires --metrics");
     }
+    if (options.formation_spacing > 0.0F) {
+        // Spacing-based formations have radius below (N + 5) * spacing.
+        // Reserve headroom for centre offsets and both squared float deltas
+        // used by slot assignment, which cannot operate on infinite costs.
+        const double maximum_spacing =
+            std::sqrt(static_cast<double>(std::numeric_limits<float>::max())) /
+            (8.0 * (static_cast<double>(options.drones) + 5.0));
+        if (options.formation_spacing > maximum_spacing) {
+            throw std::invalid_argument("--formation-spacing is too large for --drones");
+        }
+    }
     return options;
 }
 
@@ -129,6 +151,8 @@ std::string runner_usage() {
         "  --seed S                   Deterministic seed (default 42)\n"
         "  --metrics PATH             Write p2-v1 experiment metrics CSV\n"
         "  --metrics-period S         Requested sample cadence (default 0.25)\n"
+        "  --formation-spacing S      Pin formation spacing in metres;\n"
+        "                             omit for automatic spacing\n"
         "  --metadata PATH            Override metrics metadata sidecar path\n"
         "  --scenario NAME            none, demo, patrol, survey, orbit, showcase, arrow_dance\n"
         "  --controller NAME          APF ablation: apf-full, apf-no-tangent,\n"

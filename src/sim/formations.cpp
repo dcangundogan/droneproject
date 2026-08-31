@@ -12,6 +12,9 @@ void Simulation::formation_grid(float spacing) {
     const float altitude = std::max(cruise_altitude_, 3.0F);
     const float grid_center_x = formation_center_x_;
     const float grid_center_y = formation_center_y_;
+    if (spacing <= 0.0F && formation_spacing_override_ > 0.0F) {
+        spacing = formation_spacing_override_;
+    }
     if (spacing <= 0.0F) {
         const float extra = std::max(
             0.0F, static_cast<float>(config_.num_drones) - 25.0F
@@ -108,6 +111,9 @@ void Simulation::formation_circle(float radius) {
 void Simulation::formation_v(float spacing) {
     (void)synchronized_control_state();
     const float altitude = std::max(cruise_altitude_, 3.0F);
+    if (spacing <= 0.0F && formation_spacing_override_ > 0.0F) {
+        spacing = formation_spacing_override_;
+    }
     if (spacing <= 0.0F) {
         spacing = std::max(6.0F, config_.avoidance_radius * 1.4F);
     }
@@ -128,6 +134,9 @@ void Simulation::formation_v(float spacing) {
 void Simulation::formation_column(float spacing) {
     (void)synchronized_control_state();
     const float altitude = std::max(cruise_altitude_, 3.0F);
+    if (spacing <= 0.0F && formation_spacing_override_ > 0.0F) {
+        spacing = formation_spacing_override_;
+    }
     if (spacing <= 0.0F) {
         spacing = std::max(6.0F, config_.avoidance_radius * 1.4F);
     }
@@ -147,6 +156,9 @@ void Simulation::formation_column(float spacing) {
 void Simulation::formation_arrow(float spacing) {
     (void)synchronized_control_state();
     const float altitude = std::max(cruise_altitude_, 3.0F);
+    if (spacing <= 0.0F && formation_spacing_override_ > 0.0F) {
+        spacing = formation_spacing_override_;
+    }
     if (spacing <= 0.0F) {
         spacing = std::max(7.0F, config_.avoidance_radius * 1.5F);
     }
@@ -195,6 +207,9 @@ void Simulation::formation_helix() {
 void Simulation::formation_rings(float spacing) {
     (void)synchronized_control_state();
     const float altitude = std::max(cruise_altitude_, 3.0F);
+    if (spacing <= 0.0F && formation_spacing_override_ > 0.0F) {
+        spacing = formation_spacing_override_;
+    }
     if (spacing <= 0.0F) {
         spacing = std::max(6.0F, config_.avoidance_radius * 1.3F);
     }

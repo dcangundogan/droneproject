@@ -134,6 +134,7 @@ int main(int argc, const char* const* argv) {
             drone::Simulation simulation(
                 options.drones, backend_kind, options.neighbor_search,
                 options.seed, options.controller);
+            simulation.set_formation_spacing_override(options.formation_spacing);
             simulation.set_obstacles(environment.obstacle_placements);
             simulation.reset();
             drone::ScenarioRunner scenario(

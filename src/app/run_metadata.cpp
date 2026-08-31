@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iomanip>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <thread>
@@ -178,6 +179,12 @@ RunMetadata collect_run_metadata(
     result.neighbor_search = options.neighbor_search == NeighborSearch::spatial_grid
         ? "grid" : "all-pairs";
     result.controller = controller_ablation_name(options.controller);
+    if (options.formation_spacing > 0.0F) {
+        std::ostringstream spacing;
+        spacing << std::setprecision(std::numeric_limits<float>::max_digits10)
+                << options.formation_spacing;
+        result.formation_spacing = spacing.str();
+    }
     result.drone_count = options.drones;
     result.scenario = options.scenario;
     result.scenario_loop = options.scenario_loop;
@@ -194,6 +201,7 @@ void write_run_metadata(
     configuration["backend"] = picojson::value(metadata.backend);
     configuration["neighbor_search"] = picojson::value(metadata.neighbor_search);
     configuration["controller"] = picojson::value(metadata.controller);
+    configuration["formation_spacing"] = picojson::value(metadata.formation_spacing);
     configuration["drone_count"] = picojson::value(static_cast<double>(metadata.drone_count));
     configuration["scenario"] = picojson::value(metadata.scenario);
     configuration["scenario_loop"] = picojson::value(metadata.scenario_loop);
