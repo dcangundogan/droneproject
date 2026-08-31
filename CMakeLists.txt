@@ -476,6 +476,7 @@ if(DRONE_BUILD_TESTS)
         tests/test_p3_command_parity.cpp
         tests/test_cuda_operational_readback.cpp
         tests/test_cuda_end_to_end_parity.cpp
+        tests/test_cuda_controller_ablation.cpp
         )
         target_include_directories(
             p3-parity-tests PRIVATE
