@@ -202,6 +202,18 @@ class Campaign(unittest.TestCase):
         stats.write_statistics([self.index], self.output)
         return read_csv(self.output / 'run-outcomes.csv')
 
+    def test_spacing_survives_the_float32_round_trip(self):
+        # The runner records the spacing it asked for and the binary records it
+        # after a float round trip, so 10.8 comes back as 10.8000002. Comparing
+        # them as text rejected every spacing not exactly representable.
+        self.assertTrue(stats._spacing_matches('10.8', '10.8000002'))
+        self.assertTrue(stats._spacing_matches('6', '6'))
+        self.assertTrue(stats._spacing_matches('automatic', 'automatic'))
+        self.assertFalse(stats._spacing_matches('10.8', '6'))
+        self.assertFalse(stats._spacing_matches('automatic', '10.8'))
+        self.assertFalse(stats._spacing_matches('10.8', 'automatic'))
+        self.assertFalse(stats._spacing_matches('10.8', ''))
+
     def test_s1_is_not_satisfied_by_running_the_clock_out(self):
         # The Block 0 probe found every step advancing on its timeout rather
         # than on its gate, while completion_status still read "completed".

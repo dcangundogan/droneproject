@@ -266,6 +266,23 @@ def _count(value):
     return result
 
 
+def _spacing_matches(index_value, manifest_value) -> bool:
+    """Compare a recorded formation spacing across the float32 boundary.
+
+    The runner records the spacing it was asked for; the binary records the
+    value after a float round trip, so 10.8 comes back as 10.8000002. The two
+    describe the same configuration, and comparing them as text would reject
+    every spacing that is not exactly representable.
+    """
+    manifest_text = str(manifest_value)
+    if index_value == 'automatic' or manifest_text == 'automatic':
+        return manifest_text == index_value
+    try:
+        return math.isclose(float(index_value), float(manifest_text), rel_tol=1.0e-6)
+    except (TypeError, ValueError):
+        return False
+
+
 def _boolean(value):
     if value not in ('0', '1', 'false', 'true'):
         raise ValueError('invalid deadlock flag')
@@ -381,7 +398,9 @@ def _load_runs(index, rows):
             config = manifest.get('configuration', {})
             if (not isinstance(config, dict) or manifest.get('run_id') != row['run_id'] or any(
                     str(config.get(key, '')) != row[key]
-                    for key in IDENTITY+('controller', 'formation_spacing') if key != 'run_id')):
+                    for key in IDENTITY+('controller',) if key != 'run_id')
+                    or not _spacing_matches(row['formation_spacing'],
+                                            config.get('formation_spacing', ''))):
                 raise ValueError('index and manifest identity mismatch')
             raw_path = _path_from(manifest_path, manifest.get('raw_csv_path', ''))
             if raw_path.resolve() != _path_from(index, row['metrics_path']).resolve():

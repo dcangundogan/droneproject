@@ -14,7 +14,8 @@ limitation throughout.
 | Block | Purpose | Cells | Outcome | Raw |
 |---|---|---:|---|---|
 | E | Ablation CPU/CUDA parity | 4 | green | `docs/evidence/p4-raw/block-e/` |
-| 0 | Calibration probe | 12 | complete; **halt rule fired** | `docs/evidence/p4-raw/block-0/` |
+| 0 | Calibration probe, 6.0 m | 12 | complete; **halt rule fired** | `docs/evidence/p4-raw/block-0/` |
+| 0b | Recalibration, 10.8 m | 10 | complete; **halt rule fired again** | `docs/evidence/p4-raw/block-0b/` |
 | A–D | The campaign | — | **not attempted** | — |
 
 Raw CSVs are immutable and are identified by SHA-256 in each block's
@@ -140,11 +141,84 @@ separated from the S1 and S4 problems without a decision on those first.
 
 CPU and CUDA agree closely on all of these, consistent with Block E.
 
+## Block 0b — recalibration after the 2026-08-31 amendment
+
+Ten cells, `apf-full`, `patrol`, **10.8 m** spacing, seed 1001,
+N ∈ {100, 500, 1 000, 2 000, 10 000}, both backends, H = 220 s. All ten exited
+0; `excluded-runs.csv` is empty. Raw: `docs/evidence/p4-raw/block-0b/`,
+aggregates: `docs/evidence/p4-aggregate/block-0b/`.
+
+### The halt rule fires again, harder
+
+| Backend | N | Measured (s) | Modelled (s) | Ratio |
+|---|---:|---:|---:|---:|
+| cpu | 100 | 3.83 | 7.02 | 0.55 |
+| cpu | 500 | 19.40 | 13.26 | 1.46 |
+| cpu | 1 000 | 38.18 | 21.06 | **1.81** |
+| cpu | 2 000 | 80.12 | 36.65 | **2.19** |
+| cpu | 10 000 | 754.58 | 161.39 | **4.68** |
+| cuda | 100 | 4.47 | 6.89 | 0.65 |
+| cuda | 500 | 4.85 | 7.22 | 0.67 |
+| cuda | 1 000 | 5.31 | 7.64 | 0.70 |
+| cuda | 2 000 | 7.89 | 8.48 | 0.93 |
+| cuda | 10 000 | **284.09** | 15.16 | **18.74** |
+
+The 10 000-agent cells became *more* expensive at the wider spacing, not less:
+CUDA went from 62.31 s to 284.09 s and CPU from 564.93 s to 754.58 s. Projected
+from measured cost with N = 5 000 already removed and 30 seeds retained, the
+core matrix is **41.16 h** against a budgeted 8.43 h — worse than before the
+amendment.
+
+### The corrected criteria expose a structural problem
+
+With S1 and S4 corrected, the outcomes are honest, and they say the mission is
+never accomplished at any agent count or spacing tried:
+
+| Backend | N | S1 | Gates reached | Crashes | S4 | S3 | Separation floor (m) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| cpu | 100 | 0 | 0/7 | 11 | 1 | 3.97 | 0.341 |
+| cpu | 1 000 | 0 | 0/7 | 71 | 1 | 3.46 | 0.312 |
+| cpu | 10 000 | 0 | 0/7 | 50 | 1 | 3.21 | 0.320 |
+| cuda | 100 | 0 | 0/7 | 9 | 1 | 4.33 | 0.374 |
+| cuda | 1 000 | 0 | 0/7 | 70 | 1 | 3.47 | 0.312 |
+| cuda | 10 000 | 0 | 0/7 | 52 | 1 | 3.22 | 0.305 |
+
+**Not one step reached its completion gate in any cell**, at either spacing.
+The cause is in the gate itself, not in the controller or the density:
+`completion_reached` (`src/control/completion_gate.cpp`) is all-or-nothing — it
+returns false the moment *any* live, armed drone is outside tolerance. The
+`patrol` waypoint gate demands every drone within 3 m of its slot and 1.5 m in
+altitude. A swarm under active APF repulsion holds neighbours apart by up to
+the 6 m avoidance radius, so with 100 or more agents at least one drone is
+always outside tolerance, and the gate cannot close.
+
+That gate was written for the N = 25 demonstration scenarios. It is not a
+swarm-scale mission-success criterion, and S1 as amended is therefore
+unreachable by construction rather than by any property this campaign varies.
+S4 follows it: the deadlock detector now correctly requires the gate to be
+unsatisfied, and the gate is never satisfied.
+
+The consequence for the campaign is that S1 and S4 would be constant across
+every cell, so the ablation contrast on two of the three primary outcomes would
+have no variance to test. S2a, S2b, S3, S5 and S6 do vary and do discriminate.
+
+Separation floors of 0.305–0.374 m sit just above the 0.3 m crash trigger at
+every N, and crash counts are similar at both spacings, so the wider spacing
+did not relieve the congestion either.
+
 ## Decision required
 
-The halt rule has fired and the campaign is stopped, as §9.4 requires. Blocks
-A–D have not been attempted. Nothing here changes a criterion, a bound, a seed
-set, or a statistical method; those remain as approved.
+The halt rule has fired twice and the campaign is stopped, as §9.4 requires.
+Blocks A–D have not been attempted.
+
+The first halt was a budget overrun with two correctable criteria defects. The
+2026-08-31 amendment fixed both defects, moved the density level off the APF
+engagement boundary, and removed N = 5 000. The recalibration shows that none
+of those three changes addressed the binding constraint: the scenario
+completion gate is all-or-nothing and cannot close at swarm scale, so S1 and S4
+are constant by construction, and the budget is now worse rather than better.
+
+This needs a decision that is outside what a calibration probe may take.
 
 ## Limitations already fixed for this record
 
