@@ -597,6 +597,15 @@ if(DRONE_BUILD_TESTS)
         set_tests_properties(
             p2_aggregate_metrics PROPERTIES LABELS "p2;experiment;tools"
         )
+
+        add_test(
+            NAME p4_statistics_tool
+            COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/paper/tools/test_p4_statistics.py"
+        )
+        set_tests_properties(
+            p4_statistics_tool PROPERTIES LABELS "p4;experiment;tools"
+        )
     endif()
 
     # Windows-only: the gate drives a PowerShell script with .cmd fakes, so it
