@@ -565,6 +565,18 @@ if(DRONE_BUILD_TESTS)
         set_tests_properties(
             p4_runner_guards PROPERTIES LABELS "p4;experiment;integration"
         )
+
+        add_test(
+            NAME p4_campaign_orchestration
+            COMMAND "${CMAKE_COMMAND}"
+                -DPOWERSHELL=${DRONE_POWERSHELL_EXECUTABLE}
+                -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+                -DTEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_p4_campaign.cmake"
+        )
+        set_tests_properties(
+            p4_campaign_orchestration PROPERTIES LABELS "p4;experiment;integration"
+        )
     endif()
 
     if(Python3_Interpreter_FOUND)

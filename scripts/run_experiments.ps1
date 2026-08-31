@@ -12,6 +12,12 @@ param(
     [ValidateSet("grid", "all-pairs")]
     [string]$NeighborSearch = "grid",
     [string[]]$Controllers = @("apf-full"),
+    # Block D measures the cost of the metrics path itself, which on CUDA
+    # forces a synchronized_state() readback per sample. "off" omits --metrics
+    # entirely, so such a cell produces wall time and logs but no raw CSV and
+    # no sidecar; every other block leaves this at "on".
+    [ValidateSet("on", "off")]
+    [string]$Telemetry = "on",
     [double]$FormationSpacing = 0.0,
     [double]$RunTimeoutSeconds = 0.0,
     [string]$Block = "adhoc",
@@ -94,6 +100,7 @@ function Stop-RunProcess([System.Diagnostics.Process]$Process) {
 function Write-RawManifest([string]$PathValue, [object[]]$Rows) {
     $manifestRows = New-Object System.Collections.Generic.List[object]
     foreach ($row in $Rows) {
+        if ([string]::IsNullOrEmpty($row.metrics_path)) { continue }
         if (-not (Test-Path -LiteralPath $row.metrics_path -PathType Leaf)) { continue }
         $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $row.metrics_path).Hash
         $info = Get-Item -LiteralPath $row.metrics_path
@@ -170,6 +177,9 @@ foreach ($controller in $Controllers) {
                         "_backend-$(Convert-ToRunToken $backend)_n-$count" +
                         "_scenario-$(Convert-ToRunToken $scenario)" +
                         "_density-$(Convert-ToRunToken $densityToken)_seed-$seed"
+                    # Appended only when telemetry is off, so every existing
+                    # cell identifier keeps the form the P2 and P4 guards pin.
+                    if ($Telemetry -eq 'off') { $cellId += '_telemetry-off' }
                     if (-not $seen.Add($cellId)) {
                         throw "Duplicate matrix cell: $cellId"
                     }
@@ -209,8 +219,11 @@ try {
         $cellId = $cell.Id
         $runDirectory = $cell.Directory
         [void](New-Item -ItemType Directory -Path $runDirectory)
-        $metricsPath = Join-Path $runDirectory "metrics.csv"
-        $manifestPath = Join-Path $runDirectory "metrics.csv.metadata.json"
+        $telemetryOn = $Telemetry -eq 'on'
+        $metricsPath = if ($telemetryOn) { Join-Path $runDirectory "metrics.csv" } else { '' }
+        $manifestPath = if ($telemetryOn) {
+            Join-Path $runDirectory "metrics.csv.metadata.json"
+        } else { '' }
         $stdoutPath = Join-Path $runDirectory "stdout.log"
         $stderrPath = Join-Path $runDirectory "stderr.log"
         $arguments = @(
@@ -219,14 +232,18 @@ try {
             "--controller", $controller,
             "--drones", $count.ToString($culture),
             "--sim-duration", $SimDuration.ToString("R", $culture),
-            "--metrics", $metricsPath,
-            "--metadata", $manifestPath,
-            "--metrics-period", $MetricsPeriod.ToString("R", $culture),
             "--seed", $seed.ToString($culture),
             "--scenario", $scenario,
             "--scenario-no-loop",
             "--no-websocket"
         )
+        if ($telemetryOn) {
+            $arguments += @(
+                "--metrics", $metricsPath,
+                "--metadata", $manifestPath,
+                "--metrics-period", $MetricsPeriod.ToString("R", $culture)
+            )
+        }
         if ($FormationSpacing -gt 0.0) {
             $arguments += @('--formation-spacing', $FormationSpacing.ToString('R', $culture))
         }
@@ -286,7 +303,7 @@ try {
         $resolvedBackend = $backend
         $resolvedRunId = $cellId
         $manifestValid = $false
-        if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
+        if ($telemetryOn -and (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
             try {
                 $manifest = Get-Content -Raw -LiteralPath $manifestPath |
                     ConvertFrom-Json
@@ -305,9 +322,13 @@ try {
         # index, but scope cpu/auto collision detection to each axis cell.
         $resolvedKey = "$controller|$densityToken|$resolvedRunId"
         $collision = $manifestValid -and -not $resolvedSeen.Add($resolvedKey)
-        $succeeded = -not $timedOut -and -not $collision -and $exitCode -eq 0 -and
-            (Test-Path -LiteralPath $metricsPath -PathType Leaf) -and
-            $manifestValid -and $manifest.run_status -eq 'success'
+        # With telemetry off there is no CSV and no sidecar to validate, so the
+        # process exit code is the whole outcome; the cell contributes wall
+        # time only.
+        $succeeded = -not $timedOut -and -not $collision -and $exitCode -eq 0 -and (
+            -not $telemetryOn -or (
+                (Test-Path -LiteralPath $metricsPath -PathType Leaf) -and
+                $manifestValid -and $manifest.run_status -eq 'success'))
         $status = if ($timedOut) { 'timeout' } elseif ($succeeded) { 'success' } else { 'failed' }
         if (-not $succeeded) { $anyFailure = $true }
         $rows.Add([pscustomobject][ordered]@{
@@ -327,6 +348,7 @@ try {
             controller = $controller
             formation_spacing = $spacingValue
             block = $Block
+            telemetry = $Telemetry
             wall_seconds = $stopwatch.Elapsed.TotalSeconds.ToString('R', $culture)
             attempted_utc = $attemptedUtc
         })

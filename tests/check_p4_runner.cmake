@@ -186,6 +186,31 @@ foreach ($invalid in @(
     Assert $refused 'Invalid matrix value was accepted'
     Assert (-not (Test-Path -LiteralPath $invalidRoot)) 'Invalid matrix wrote output'
 }
+# Block D measures the metrics path itself, so a telemetry-off cell must omit
+# --metrics entirely, still be indexed with its wall time, and contribute no
+# row to the raw manifest.
+$telemetryRoot = Join-Path $Root 'telemetry off'
+& $Runner -Executable $Executable -OutputRoot $telemetryRoot -Seeds 1001 -DroneCounts 3 `
+    -SimDuration 0.10 -Telemetry off -Block 'D'
+Assert ($LASTEXITCODE -eq 0) 'Telemetry-off cell failed'
+$telemetry = @(Import-Csv -LiteralPath (Join-Path $telemetryRoot 'index.csv'))
+Assert ($telemetry.Count -eq 1) 'Expected one telemetry-off cell'
+Assert ($telemetry[0].telemetry -eq 'off') 'Telemetry axis missing from index'
+Assert ($telemetry[0].status -eq 'success') 'Telemetry-off cell not successful'
+Assert ([double]::Parse($telemetry[0].wall_seconds, $culture) -gt 0) 'Missing wall time'
+Assert ([string]::IsNullOrEmpty($telemetry[0].metrics_path)) 'Telemetry-off cell claimed a metrics path'
+Assert ([string]::IsNullOrEmpty($telemetry[0].manifest_path)) 'Telemetry-off cell claimed a manifest path'
+Assert ($telemetry[0].run_id -match '_telemetry-off$') 'Telemetry-off cell id is not distinct'
+$telemetryCell = Join-Path $telemetryRoot $telemetry[0].run_id
+Assert (-not (Test-Path -LiteralPath (Join-Path $telemetryCell 'metrics.csv'))) 'Telemetry-off wrote a metrics CSV'
+Assert (Test-Path -LiteralPath (Join-Path $telemetryCell 'stdout.log')) 'Telemetry-off lost its log'
+$telemetryManifest = @(Import-Csv -LiteralPath (Join-Path $telemetryRoot 'raw-manifest.csv'))
+Assert ($telemetryManifest.Count -eq 0) 'Telemetry-off cell entered the raw manifest'
+Assert-RawManifest $telemetryRoot
+
+# The default is unchanged: telemetry stays on unless asked otherwise.
+Assert ($index[0].telemetry -eq 'on') 'Telemetry default changed'
+
 Write-Output 'P4 runner guards passed'
 ]=])
 execute_process(
