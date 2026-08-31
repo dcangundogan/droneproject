@@ -23,7 +23,7 @@ from pathlib import Path
 import re
 
 from aggregate_metrics import (
-    RAW_FIELDS, RAW_SCHEMA, METADATA_SCHEMA, exact_mean, exact_sample_variance,
+    RAW_FIELDS_BY_SCHEMA, RAW_SCHEMA, METADATA_SCHEMA, exact_mean, exact_sample_variance,
     regularised_incomplete_beta, sample_stdev, student_t_half_width,
     student_t_quantile_975,
 )
@@ -43,7 +43,8 @@ AXES = ('block', 'backend', 'drone_count', 'scenario', 'neighbor_search',
         'controller', 'formation_spacing', 'telemetry')
 IDENTITY = ('run_id', 'seed', 'backend', 'drone_count', 'scenario', 'neighbor_search')
 PATH_FIELDS = ('metrics_path', 'manifest_path', 'stdout_path', 'stderr_path')
-COVERAGE = ('s6_exact_samples', 's6_nonexact_samples', 's6_exact_fraction')
+COVERAGE = ('s6_exact_samples', 's6_nonexact_samples', 's6_exact_fraction',
+            's1_steps_gated', 's1_step_count')
 RUN_FIELDS = ('source_index', 'run_id', 'seed') + AXES + OUTCOMES + COVERAGE + (
     's2a_pass', 's3_pass', 's6_pass', 'status')
 CELL_FIELDS = AXES + ('outcome', 'n_attempted', 'n_included', 'n_skipped',
@@ -276,12 +277,13 @@ def _reduce_raw(index, row, manifest):
     exact, samples, minimum, crashes, deadlock = 0, 0, None, 0, False
     with open(_path_from(index, row['metrics_path']), encoding='utf-8', newline='') as stream:
         reader = csv.DictReader(stream)
-        if reader.fieldnames != list(RAW_FIELDS):
+        raw_schema = manifest.get('raw_csv_schema')
+        if reader.fieldnames != list(RAW_FIELDS_BY_SCHEMA[raw_schema]):
             raise ValueError('invalid raw metrics header')
         for sample in reader:
             if None in sample or any(v is None for v in sample.values()):
                 raise ValueError('invalid raw metrics row width')
-            if sample['schema_version'] != RAW_SCHEMA or any(
+            if sample['schema_version'] != raw_schema or any(
                     sample[key] != row[key] for key in IDENTITY):
                 raise ValueError('raw metrics identity or schema mismatch')
             samples += 1
@@ -307,7 +309,15 @@ def _reduce_raw(index, row, manifest):
         raise ValueError('invalid completion status')
     completion_time = (_number(terminal['completion_time'])
                        if completion_status == 'completed' else None)
-    completed = completion_status == 'completed' and completion_time <= 220.0
+    # S1 as amended on 2026-08-31. ScenarioRunner advances a step when its gate
+    # is reached OR when its timeout expires, so completion_status alone is
+    # satisfied by any run that survives to the horizon. Every step must have
+    # reached its own gate for the mission to count as successful. A p2-v1 run
+    # predates the field and cannot make the claim either way.
+    gated = _count(terminal['scenario_steps_gated']) if 'scenario_steps_gated' in terminal else None
+    step_count = _count(terminal['scenario_step_count'])
+    completed = (completion_status == 'completed' and completion_time <= 220.0
+                 and gated is not None and step_count > 0 and gated == step_count)
     if row['status'] == 'mission_incomplete':
         completed = False
     deadlock |= row['status'] == 'deadlock'
@@ -315,6 +325,8 @@ def _reduce_raw(index, row, manifest):
         raise ValueError('crashed run has no recorded crashes')
     formation = _number(terminal['average_formation_error'])
     return dict(s1_completed=int(completed), s1_completion_time=completion_time,
+                s1_steps_gated=gated if gated is not None else '',
+                s1_step_count=step_count,
                 s2a_crashes=crashes, s2b_contacts=_count(terminal['cumulative_conservative_contacts']),
                 s3_formation_error=formation, s4_deadlock=int(deadlock),
                 s5_mean_path_length=_number(terminal['mean_path_length']),
@@ -363,7 +375,7 @@ def _load_runs(index, rows):
             pass
         else:
             if (not manifest or manifest.get('schema') != METADATA_SCHEMA
-                    or manifest.get('raw_csv_schema') != RAW_SCHEMA
+                    or manifest.get('raw_csv_schema') not in RAW_FIELDS_BY_SCHEMA
                     or manifest.get('run_status') != 'success'):
                 raise ValueError('included run has invalid manifest')
             config = manifest.get('configuration', {})

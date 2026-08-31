@@ -14,7 +14,7 @@
 param(
     [string]$Preset = "windows-cuda",
     [Parameter(Mandatory = $true)]
-    [ValidateSet("E", "0", "A", "B", "C", "D")]
+    [ValidateSet("E", "0", "0b", "A", "B", "C", "D")]
     [string]$Block,
     # Blocks A, B, C and D carry the campaign's 12.6 h budget. They are never
     # reached implicitly.
@@ -42,7 +42,11 @@ $stochasticSeeds = 1001..1030
 $repeatSeeds     = 1001..1010
 $calibrationSeed = @(1001)
 
-$allN            = @(100, 500, 1000, 2000, 5000, 10000)
+# N = 5,000 was removed by the 2026-08-31 amendment (A3) after the calibration
+# probe projected the core matrix at twice its budget. Both ends of the scale
+# and the headline 10,000-agent cell are kept. This is below the roadmap
+# minimum and was explicitly authorised; it belongs in Limitations.
+$allN            = @(100, 500, 1000, 2000, 10000)
 $allPairsN       = @(100, 500, 1000, 2000)
 $ablations       = @("apf-full", "apf-no-tangent", "apf-no-lookahead",
                      "apf-no-closing-rate", "apf-naive")
@@ -51,9 +55,11 @@ $primaryScenarios = @("patrol", "survey")
 # 11,000 ticks of 0.020 s. The scenario's own step timeouts, settles and dwells
 # sum to 217 s; 220 s rounds that up to a whole tick count.
 $primaryHorizon  = 220.0
-# Equal to avoidance_radius, so every interior drone keeps eight neighbours
-# inside the APF repulsion radius at every N.
-$denseSpacing    = 6.0
+# The spacing the shipped configuration computes at its default N = 25,
+# round((avoidance_radius * 1.5) * 120) / 100. The 2026-08-31 amendment (A2)
+# moved the level here from 6.0 m, which sat exactly on the APF engagement
+# boundary and where the probe found the mission is not flyable.
+$denseSpacing    = 10.8
 # Automatic spacing, as shipped. Grows linearly with N.
 $sparseSpacing   = 0.0
 $metricsPeriod   = 0.25
@@ -63,7 +69,8 @@ $throughputHorizon = 20.0
 # Budget in hours from design record section 9.3, reported when a block is
 # refused so the cost of proceeding is stated rather than implied.
 $budget = @{
-    "E" = 0.02; "0" = 0.11; "A" = 0.90; "B" = 4.70; "C" = 2.35; "D" = 0.35
+    "E" = 0.02; "0" = 0.11; "0b" = 0.11
+    "A" = 0.90; "B" = 4.70; "C" = 2.35; "D" = 0.35
 }
 $expensive = @("A", "B", "C", "D")
 
@@ -191,9 +198,11 @@ switch ($Block) {
             Stop-NoGo "ablation parity gate did not pass"
         }
     }
-    "0" {
-        # Calibration probe. Twelve cells whose measured wall time is compared
-        # against Get-ModelledRunSeconds before any expensive block is allowed.
+    { $_ -in @("0", "0b") } {
+        # Calibration probe. Its measured wall time is compared against
+        # Get-ModelledRunSeconds before any expensive block is allowed. Block 0
+        # is immutable and already recorded, so the probe repeated after the
+        # 2026-08-31 amendment is recorded separately as 0b.
         Invoke-Runner (New-RunnerOptions $blockRoot @("apf-full") $allN `
             @("patrol") @("cpu", "gpu") $calibrationSeed `
             $primaryHorizon $denseSpacing)

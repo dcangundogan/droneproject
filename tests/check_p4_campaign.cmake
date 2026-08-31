@@ -168,7 +168,7 @@ foreach ($path in $before.Keys) {
 # 5. Every dispatched invocation carries the design record's schedule.
 $stochastic = (1001..1030) -join ','
 $repeats = (1001..1010) -join ','
-$allN = '100,500,1000,2000,5000,10000'
+$allN = '100,500,1000,2000,10000'
 $ablations = 'apf-full,apf-no-tangent,apf-no-lookahead,apf-no-closing-rate,apf-naive'
 
 $output = Join-Path $Root 'schedule-0'
@@ -180,7 +180,7 @@ Assert ($calibration[0].seeds -eq '1001') 'Calibration seed changed'
 Assert ($calibration[0].counts -eq $allN) 'Calibration agent counts changed'
 Assert ($calibration[0].backends -eq 'cpu,gpu') 'Calibration must cover both backends'
 Assert ($calibration[0].controllers -eq 'apf-full') 'Calibration must use the full controller'
-Assert ($calibration[0].spacing -eq 6) 'Calibration spacing is not the dense 6 m'
+Assert ($calibration[0].spacing -eq 10.8) 'Calibration spacing is not the amended 10.8 m'
 Assert ($calibration[0].duration -eq 220) 'Primary horizon changed'
 Assert ($calibration[0].timeout -ge 60) 'Timeout floor lost'
 
@@ -199,7 +199,7 @@ Assert ($blockB[0].seeds -eq $stochastic) 'Block B is not a thirty-seed block'
 Assert ($blockB[0].controllers -eq $ablations) 'Block B ablation set changed'
 Assert ($blockB[0].scenarios -eq 'patrol,survey') 'Block B must cover both primary scenarios'
 Assert ($blockB[0].counts -eq $allN) 'Block B agent counts changed'
-Assert ($blockB[0].spacing -eq 6) 'Block B must be dense'
+Assert ($blockB[0].spacing -eq 10.8) 'Block B must be dense'
 Assert ($blockB[0].backends -eq 'gpu') 'Block B backend changed'
 
 $output = Join-Path $Root 'schedule-c'
@@ -232,7 +232,7 @@ $grid = @($sweeps | Where-Object { $_ -match '--search grid' })
 $allPairs = @($sweeps | Where-Object { $_ -match '--search all-pairs' })
 Assert ($grid.Count -eq 1) 'Missing the grid sweep'
 Assert ($allPairs.Count -eq 1) 'Missing the all-pairs sweep'
-Assert ($grid[0] -match '--drones 100,500,1000,2000,5000,10000') 'Grid sweep agent counts changed'
+Assert ($grid[0] -match '--drones 100,500,1000,2000,10000') 'Grid sweep agent counts changed'
 Assert ($allPairs[0] -match '--drones 100,500,1000,2000(\s|$)') 'All-pairs sweep is not capped at N=2000'
 foreach ($sweep in $sweeps) {
     Assert ($sweep -match '--mode end-to-end') 'Throughput sweep must be end-to-end'

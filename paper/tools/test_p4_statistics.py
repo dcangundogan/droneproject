@@ -168,17 +168,23 @@ class Campaign(unittest.TestCase):
         self.rows.append(row)
         if status in ('timeout', 'failed', 'process_failed', 'skipped'):
             return row
-        terminal = {field: '0' for field in aggregate_metrics.RAW_FIELDS}
+        fields = aggregate_metrics.RAW_FIELDS_BY_SCHEMA[aggregate_metrics.RAW_SCHEMA]
+        terminal = {field: '0' for field in fields}
         terminal.update({key: row[key] for key in (
             'run_id', 'seed', 'backend', 'neighbor_search', 'drone_count', 'scenario')})
-        terminal.update(schema_version='p2-v1', sample_time='220', state_time='220',
+        # A successful fixture reaches every gate. S1 is satisfied by gates,
+        # not by surviving to the horizon.
+        terminal.update(schema_version=aggregate_metrics.RAW_SCHEMA,
+                        sample_time='220', state_time='220',
                         minimum_separation='0.654', minimum_separation_status='exact',
                         average_formation_error='3', mean_path_length='10',
+                        scenario_step_count='7', scenario_steps_gated='7',
                         completion_status='completed', completion_time='220')
         raw = [dict(terminal, **sample) for sample in (samples or [{}])]
-        write_csv(self.index.parent / row['metrics_path'], aggregate_metrics.RAW_FIELDS, raw)
+        write_csv(self.index.parent / row['metrics_path'], fields, raw)
         manifest = dict(schema='p2-metadata-v1', run_id=run_id, run_status='success',
-                        failure_reason='', raw_csv_schema='p2-v1', raw_csv_path='metrics.csv',
+                        failure_reason='', raw_csv_schema=aggregate_metrics.RAW_SCHEMA,
+                        raw_csv_path='metrics.csv',
                         row_count=len(raw), dropped_count=0, final_simulated_time=220,
                         configuration={key: row[key] for key in (
                             'backend', 'drone_count', 'scenario', 'seed', 'neighbor_search',
@@ -195,6 +201,27 @@ class Campaign(unittest.TestCase):
         self.save_index()
         stats.write_statistics([self.index], self.output)
         return read_csv(self.output / 'run-outcomes.csv')
+
+    def test_s1_is_not_satisfied_by_running_the_clock_out(self):
+        # The Block 0 probe found every step advancing on its timeout rather
+        # than on its gate, while completion_status still read "completed".
+        # A run that reached no gate is not a successful mission.
+        self.add_run('success', samples=[dict(scenario_steps_gated='0')])
+        rows = self.generate()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['s1_completed'], '0')
+        self.assertEqual(rows[0]['s1_steps_gated'], '0')
+        self.assertEqual(rows[0]['s1_step_count'], '7')
+        # It is reclassified as a mission_incomplete outcome, which section 7
+        # keeps in the sample as an S1 failure rather than excluding it.
+        self.assertEqual(rows[0]['status'], 'mission_incomplete')
+        excluded = read_csv(self.output / 'excluded-runs.csv')
+        self.assertEqual(excluded, [])
+
+    def test_s1_needs_every_step_gated_not_merely_some(self):
+        self.add_run('success', samples=[dict(scenario_steps_gated='6')])
+        rows = self.generate()
+        self.assertEqual(rows[0]['s1_completed'], '0')
 
     def test_timeout_excluded_but_incomplete_retained_end_to_end_cli(self):
         self.add_run('timeout', backend='gpu', failure_reason='wall-clock limit exceeded')

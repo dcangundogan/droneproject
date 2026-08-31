@@ -201,7 +201,7 @@ void MetricsRecorder::derive(
 
     const bool deadlock_conditions = !lifecycle.looping && !lifecycle.finished &&
         telemetry.active_count != 0U &&
-        telemetry.average_formation_error > lifecycle.completion_tolerance &&
+        !lifecycle.gate_satisfied &&
         telemetry.average_speed < deadlock_speed_threshold;
     if (!deadlock_conditions) {
         deadlock_tracking_ = false;
@@ -240,6 +240,7 @@ void MetricsRecorder::derive(
     row.minimum_separation_available = std::isfinite(telemetry.minimum_separation);
     row.minimum_separation_exact = telemetry.minimum_separation_exact;
     row.average_formation_error = telemetry.average_formation_error;
+    row.scenario_steps_gated = lifecycle.gated_steps;
     row.separation_warning_pairs = telemetry.separation_warning_pairs;
     row.cumulative_crashes = cumulative_crashes_;
     row.cumulative_contacts = cumulative_contacts_;
@@ -260,7 +261,8 @@ void MetricsRecorder::write_header() {
                "swarm_radius,average_altitude,average_speed,minimum_separation,"
                "minimum_separation_status,average_formation_error,separation_warning_pairs,"
                "cumulative_crashes,cumulative_conservative_contacts,total_path_length,"
-               "mean_path_length,scenario_step,scenario_step_count,completion_status,"
+               "mean_path_length,scenario_step,scenario_step_count,scenario_steps_gated,"
+               "completion_status,"
                "completion_time,deadlock";
 }
 
@@ -296,6 +298,7 @@ void MetricsRecorder::write_row(const MetricsRow& row) {
     write_number(output_, row.mean_path_length); output_.put(',');
     write_number(output_, row.scenario_step); output_.put(',');
     write_number(output_, row.scenario_step_count); output_.put(',');
+    write_number(output_, row.scenario_steps_gated); output_.put(',');
     write_text(output_, row.scenario_looping ? "looping" :
         (row.scenario_finished ? "completed" : "unfinished"));
     output_.put(',');

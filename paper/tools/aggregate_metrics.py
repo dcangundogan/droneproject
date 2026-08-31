@@ -14,9 +14,12 @@ from fractions import Fraction
 from pathlib import Path
 
 
-RAW_SCHEMA = "p2-v1"
+# p4-v1 adds scenario_steps_gated. p2-v1 is still accepted so that recorded P2
+# evidence keeps aggregating to the values it was published with.
+RAW_SCHEMA = "p4-v1"
+LEGACY_RAW_SCHEMA = "p2-v1"
 METADATA_SCHEMA = "p2-metadata-v1"
-RAW_FIELDS = (
+_RAW_FIELDS_HEAD = (
     "schema_version", "run_id", "seed", "backend", "neighbor_search",
     "drone_count", "scenario", "sample_time", "state_time", "active_count",
     "total_count", "center_x", "center_y", "center_z", "swarm_radius",
@@ -25,8 +28,13 @@ RAW_FIELDS = (
     "separation_warning_pairs", "cumulative_crashes",
     "cumulative_conservative_contacts", "total_path_length",
     "mean_path_length", "scenario_step", "scenario_step_count",
-    "completion_status", "completion_time", "deadlock",
 )
+_RAW_FIELDS_TAIL = ("completion_status", "completion_time", "deadlock")
+RAW_FIELDS_BY_SCHEMA = {
+    LEGACY_RAW_SCHEMA: _RAW_FIELDS_HEAD + _RAW_FIELDS_TAIL,
+    RAW_SCHEMA: _RAW_FIELDS_HEAD + ("scenario_steps_gated",) + _RAW_FIELDS_TAIL,
+}
+RAW_FIELDS = RAW_FIELDS_BY_SCHEMA[LEGACY_RAW_SCHEMA]
 TERMINAL_METRICS = (
     "active_count",
     "total_count",
@@ -248,8 +256,10 @@ def _successful_terminal(index: Path, row: dict[str, str]) -> dict[str, str]:
         raise ValueError(f"invalid metadata schema for {row['run_id']}")
     if manifest.get("run_status") != "success":
         raise ValueError(f"successful index cell has failed manifest: {row['run_id']}")
-    if manifest.get("raw_csv_schema") != RAW_SCHEMA:
+    raw_schema = manifest.get("raw_csv_schema")
+    if raw_schema not in RAW_FIELDS_BY_SCHEMA:
         raise ValueError(f"invalid manifest raw schema for {row['run_id']}")
+    expected_fields = list(RAW_FIELDS_BY_SCHEMA[raw_schema])
     configuration = manifest.get("configuration")
     if not isinstance(configuration, dict):
         raise ValueError(f"missing manifest configuration for {row['run_id']}")
@@ -282,7 +292,7 @@ def _successful_terminal(index: Path, row: dict[str, str]) -> dict[str, str]:
     try:
         with metrics_path.open(newline="", encoding="utf-8") as stream:
             reader = csv.DictReader(stream)
-            if reader.fieldnames != list(RAW_FIELDS):
+            if reader.fieldnames != expected_fields:
                 raise ValueError(f"invalid raw header for {row['run_id']}")
             terminal = None
             row_count = 0
@@ -290,7 +300,7 @@ def _successful_terminal(index: Path, row: dict[str, str]) -> dict[str, str]:
                 row_count += 1
                 if None in terminal or any(value is None for value in terminal.values()):
                     raise ValueError(f"invalid raw row width for {row['run_id']}")
-                if terminal.get("schema_version") != RAW_SCHEMA:
+                if terminal.get("schema_version") != raw_schema:
                     raise ValueError(f"invalid raw row schema for {row['run_id']}")
                 raw_identity = {
                     key: terminal.get(key, "") for key in expected

@@ -20,6 +20,104 @@ and P3 evidence and defines a calibration probe. The probe may **stage or halt**
 the campaign; it may never change a success criterion, a bound, a seed set, or
 a statistical method.
 
+
+---
+
+## Amendment, 2026-08-31: corrected criteria, density level, and matrix
+
+Authorised by the user after the Block 0 calibration probe. Recorded here in
+full, in the same manner as the authorised amendment in
+`docs/cuda-parity-architecture.md`, so that the change and its cause are part
+of the record rather than a silent edit.
+
+The probe is reported in `docs/evidence/p4-ablation-campaign.md`. Its raw data
+(`docs/evidence/p4-raw/block-0/`) is immutable and is retained as the evidence
+for this amendment. No campaign block had run.
+
+### A1. S1 and S4 were defect corrections, not threshold changes
+
+The probe showed that two of the three primary outcomes did not measure the
+property §4.2 names for them. Neither threshold moved; the measurement did.
+
+**S1.** `ScenarioRunner` advances a step when its gate is reached *or* when its
+timeout expires, and marks the run `completed` once the last step is consumed
+either way. All twelve cells recorded an identical `completion_time` of
+217.74969482421875 s and every step lasted exactly its own timeout plus settle
+and dwell, so no step in any cell reached its gate. `completion_status` was
+therefore satisfied by survival, not by success.
+
+S1 now reads: **the run is `completed`, every step reached its completion gate,
+and `completion_time` is at most 220 s.** The 220 s bound is unchanged.
+
+**S4.** The deadlock detector required `average_formation_error` to exceed the
+current step's `completion_tolerance`, as a proxy for "not yet at the target".
+That proxy is wrong whenever the step's gate is not a formation gate: during
+takeoff the gate is an altitude gate, while the formation error is measured
+against formation slots, so a stationary hover at the correct altitude reads as
+a deadlock. The flag was raised at t = 9.5 s during takeoff in every cell.
+
+S4 now reads: **the swarm is below the speed and centre-motion thresholds for
+at least 5.0 s while the current step's own completion gate is not satisfied.**
+The 0.10 m/s, 0.25 m and 5.0 s constants are unchanged; the gate replaces the
+formation-error proxy.
+
+Both corrections are carried by one mechanism: `ScenarioRunner` already
+evaluates the step's gate through `ISwarmControl::completion`, and that
+evaluation is now exposed to the recorder instead of being recomputed from a
+different quantity. The raw schema gains `scenario_steps_gated` and moves from
+`p2-v1` to `p4-v1`; aggregation continues to accept `p2-v1`, so recorded P2
+evidence is unaffected.
+
+S2a, S2b, S3, S5 and S6 are unchanged. So are every seed set, repeat count,
+statistical method, multiplicity family, and the failure taxonomy.
+
+### A2. The density level moves from 6.0 m to 10.8 m
+
+6.0 m was chosen in §3.1 as "equal to `avoidance_radius`". That places the
+nominal lattice spacing exactly **on** the APF engagement boundary, which is a
+degenerate choice independent of any result: every neighbour sits at the point
+where repulsion switches on. The probe found the consequence — the swarm cannot
+fly the mission at that spacing, with crashes in every cell and exact minimum
+separation reaching 0.42 m.
+
+The level becomes **10.8 m**, which is not a tuned value: it is the spacing the
+shipped configuration itself computes at its default N = 25,
+`round((avoidance_radius * 1.5) * 120) / 100`. It is an existing constant, it
+sits a clear margin outside the engagement boundary, and holding it constant
+across N keeps the scale-invariance argument of §3.1 intact.
+
+The `sparse` level is unchanged: the shipped automatic spacing, which grows
+linearly with N.
+
+**This is a change of factor level, not of a criterion or a bound**, and it is
+recorded before any campaign block has run. The 6.0 m result stands as reported
+and must be cited in the manuscript as the behaviour at the engagement
+boundary; it is not discarded.
+
+### A3. The matrix is reduced, below the roadmap minimum, with authorisation
+
+Projected from measured cost, the core matrix was 16.65 h against a budgeted
+8.43 h. N = 5 000 is removed, leaving **N ∈ {100, 500, 1 000, 2 000, 10 000}**,
+which keeps both ends of the scale and the headline 10 000-agent cell.
+
+The roadmap's N list is a stated minimum, so this reduction is below it and was
+explicitly authorised. It must appear in the manuscript's Limitations.
+
+Seed counts are **unchanged** at 30 stochastic and 10 repeats. Statistical
+power is the campaign's purpose, so seeds are cut only if a fresh calibration
+still exceeds the budget after A2 and the N reduction, and that decision is
+taken on the new measurement rather than in advance.
+
+### A4. The cost model is refitted after recalibration
+
+The §9.1 model was fitted at the shipped automatic spacing and under-predicted
+the pinned-spacing cost by up to 4.11×. It is refitted from a fresh calibration
+block at the corrected density. The 1.5× halt rule of §9.4 is unchanged and
+applies to the refitted model.
+
+Block 0 is immutable and already recorded, so the fresh probe is recorded
+separately as block `0b`.
+
 ---
 
 ## 1. What P4 measures, and what it must never claim

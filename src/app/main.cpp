@@ -45,7 +45,8 @@ drone::ScenarioLifecycle lifecycle_of(const drone::ScenarioRunner& scenario) {
     return {
         scenario.step_index(), scenario.step_count(), scenario.finished(),
         scenario.looping(), scenario.completion_tolerance(),
-        scenario.completion_time_available(), scenario.completion_time()
+        scenario.completion_time_available(), scenario.completion_time(),
+        scenario.gate_satisfied(), scenario.gated_steps()
     };
 }
 }  // namespace
