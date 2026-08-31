@@ -97,15 +97,18 @@ function Stop-RunProcess([System.Diagnostics.Process]$Process) {
     }
 }
 
-function Write-RawManifest([string]$PathValue, [object[]]$Rows) {
+function Write-RawManifest([string]$PathValue, [object[]]$Rows, [string]$Root) {
     $manifestRows = New-Object System.Collections.Generic.List[object]
     foreach ($row in $Rows) {
         if ([string]::IsNullOrEmpty($row.metrics_path)) { continue }
-        if (-not (Test-Path -LiteralPath $row.metrics_path -PathType Leaf)) { continue }
-        $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $row.metrics_path).Hash
-        $info = Get-Item -LiteralPath $row.metrics_path
+        # Recorded paths are relative to the index, so they are resolved
+        # against the root here rather than assumed absolute.
+        $absolute = Join-Path $Root $row.metrics_path
+        if (-not (Test-Path -LiteralPath $absolute -PathType Leaf)) { continue }
+        $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $absolute).Hash
+        $info = Get-Item -LiteralPath $absolute
         $lineCount = 0
-        foreach ($line in [System.IO.File]::ReadLines($row.metrics_path)) { $lineCount++ }
+        foreach ($line in [System.IO.File]::ReadLines($absolute)) { $lineCount++ }
         $manifestRows.Add([pscustomobject][ordered]@{
             path = $row.metrics_path
             sha256 = $digest
@@ -220,12 +223,21 @@ try {
         $runDirectory = $cell.Directory
         [void](New-Item -ItemType Directory -Path $runDirectory)
         $telemetryOn = $Telemetry -eq 'on'
-        $metricsPath = if ($telemetryOn) { Join-Path $runDirectory "metrics.csv" } else { '' }
+        # Every recorded path is relative to the index, with forward slashes,
+        # so a recorded tree can be read after it is moved, archived, or
+        # deposited. The child runs inside its own cell directory and is given
+        # bare file names, which makes the sidecar's own raw_csv_path relative
+        # too; aggregation resolves both against the file that names them.
+        $metricsAbsolute = Join-Path $runDirectory "metrics.csv"
+        $manifestAbsolute = Join-Path $runDirectory "metrics.csv.metadata.json"
+        $stdoutAbsolute = Join-Path $runDirectory "stdout.log"
+        $stderrAbsolute = Join-Path $runDirectory "stderr.log"
+        $metricsPath = if ($telemetryOn) { "$cellId/metrics.csv" } else { '' }
         $manifestPath = if ($telemetryOn) {
-            Join-Path $runDirectory "metrics.csv.metadata.json"
+            "$cellId/metrics.csv.metadata.json"
         } else { '' }
-        $stdoutPath = Join-Path $runDirectory "stdout.log"
-        $stderrPath = Join-Path $runDirectory "stderr.log"
+        $stdoutPath = "$cellId/stdout.log"
+        $stderrPath = "$cellId/stderr.log"
         $arguments = @(
             "--backend", $backend,
             "--headless",
@@ -239,8 +251,8 @@ try {
         )
         if ($telemetryOn) {
             $arguments += @(
-                "--metrics", $metricsPath,
-                "--metadata", $manifestPath,
+                "--metrics", "metrics.csv",
+                "--metadata", "metrics.csv.metadata.json",
                 "--metrics-period", $MetricsPeriod.ToString("R", $culture)
             )
         }
@@ -266,6 +278,7 @@ try {
             $startInfo = New-Object System.Diagnostics.ProcessStartInfo
             $startInfo.FileName = $executablePath
             $startInfo.Arguments = ($arguments | ForEach-Object { Convert-ToProcessArgument $_ }) -join ' '
+            $startInfo.WorkingDirectory = $runDirectory
             $startInfo.UseShellExecute = $false
             $startInfo.CreateNoWindow = $true
             $startInfo.RedirectStandardOutput = $true
@@ -298,14 +311,14 @@ try {
             }
         }
         # Finalize captured logs as LF before publishing the attempt.
-        Write-RunLog $stdoutPath $stdoutText
-        Write-RunLog $stderrPath ($stderrText + $launchError)
+        Write-RunLog $stdoutAbsolute $stdoutText
+        Write-RunLog $stderrAbsolute ($stderrText + $launchError)
         $resolvedBackend = $backend
         $resolvedRunId = $cellId
         $manifestValid = $false
-        if ($telemetryOn -and (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
+        if ($telemetryOn -and (Test-Path -LiteralPath $manifestAbsolute -PathType Leaf)) {
             try {
-                $manifest = Get-Content -Raw -LiteralPath $manifestPath |
+                $manifest = Get-Content -Raw -LiteralPath $manifestAbsolute |
                     ConvertFrom-Json
                 $manifestValid = $manifest.schema -eq "p2-metadata-v1" -and
                     -not [string]::IsNullOrWhiteSpace($manifest.run_id) -and
@@ -327,7 +340,7 @@ try {
         # time only.
         $succeeded = -not $timedOut -and -not $collision -and $exitCode -eq 0 -and (
             -not $telemetryOn -or (
-                (Test-Path -LiteralPath $metricsPath -PathType Leaf) -and
+                (Test-Path -LiteralPath $metricsAbsolute -PathType Leaf) -and
                 $manifestValid -and $manifest.run_status -eq 'success'))
         $status = if ($timedOut) { 'timeout' } elseif ($succeeded) { 'success' } else { 'failed' }
         if (-not $succeeded) { $anyFailure = $true }
@@ -358,7 +371,7 @@ try {
     try {
         if ($rows.Count -gt 0) {
             Write-Utf8Csv $indexPath $rows.ToArray() -Stream $indexStream
-            Write-RawManifest $rawManifestPath $rows.ToArray()
+            Write-RawManifest $rawManifestPath $rows.ToArray() $root
         }
     } finally {
         $indexStream.Dispose()

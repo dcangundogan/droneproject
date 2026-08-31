@@ -8,9 +8,9 @@ import csv
 import json
 import math
 import os
-import statistics
 import tempfile
 from collections import defaultdict
+from fractions import Fraction
 from pathlib import Path
 
 
@@ -78,6 +78,33 @@ INDEX_FIELDS = {
     "stdout_path",
     "stderr_path",
 }
+
+
+def exact_mean(values) -> float:
+    """Arithmetic mean, computed exactly and rounded once.
+
+    The standard library's fmean and stdev changed their internal rounding
+    between Python versions, so an aggregate produced on one interpreter did
+    not reproduce digit-for-digit on another. Accumulating in Fraction and
+    converting once makes every reported value depend only on IEEE 754, so a
+    derived artifact is reproducible wherever it is regenerated.
+    """
+    return float(sum(map(Fraction, values)) / len(values))
+
+
+def exact_sample_variance(values) -> Fraction:
+    """Sample variance with the n-1 denominator, exactly."""
+    count = len(values)
+    if count < 2:
+        raise ValueError("sample variance needs at least two values")
+    mean = sum(map(Fraction, values)) / count
+    total = sum((Fraction(value) - mean) ** 2 for value in values)
+    return total / (count - 1)
+
+
+def sample_stdev(values) -> float:
+    """Sample standard deviation: an exact variance and one rounded square root."""
+    return math.sqrt(float(exact_sample_variance(values)))
 
 
 def _beta_continued_fraction(a: float, b: float, x: float) -> float:
@@ -185,7 +212,7 @@ def student_t_half_width(values):
         return "unavailable"
     return (
         student_t_quantile_975(count - 1)
-        * statistics.stdev(values)
+        * sample_stdev(values)
         / math.sqrt(count)
     )
 
@@ -379,9 +406,9 @@ def aggregate(index_path: Path | str, output_path: Path | str) -> None:
     for key, values in sorted(groups.items()):
         backend, count, scenario, search, controller, spacing, metric = key
         sample_count = len(values)
-        mean = statistics.fmean(values)
+        mean = exact_mean(values)
         if sample_count >= 2:
-            stddev: float | str = statistics.stdev(values)
+            stddev: float | str = sample_stdev(values)
             # group_ci95 keeps its recorded normal-approximation definition so
             # docs/evidence/p2-sample/aggregate.csv stays reproducible. The
             # Student-t interval the P4 tables cite is reported beside it.

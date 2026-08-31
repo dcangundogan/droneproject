@@ -43,13 +43,37 @@ function Assert-RawManifest([string]$Directory) {
     $files = @(Get-ChildItem -LiteralPath $Directory -Recurse -File -Filter metrics.csv)
     Assert ($rows.Count -eq $files.Count) 'Raw manifest does not list every metrics CSV'
     foreach ($file in $files) {
-        $entry = @($rows | Where-Object { $_.path -eq $file.FullName })
-        Assert ($entry.Count -eq 1) 'Missing or duplicate metrics hash'
+        # Recorded paths must be relative to the manifest, so an archived or
+        # relocated tree still resolves.
+        $relative = $file.FullName.Substring($Directory.Length).Replace([char]92, '/').Trim('/')
+        $entry = @($rows | Where-Object { $_.path -eq $relative })
+        Assert ($entry.Count -eq 1) "Missing or duplicate metrics hash for $relative"
         $digest = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
         Assert ($entry[0].sha256 -eq $digest) 'Incorrect SHA256'
         Assert ([long]$entry[0].bytes -eq $file.Length) 'Incorrect byte count'
         $lines = @([System.IO.File]::ReadLines($file.FullName))
         Assert ([long]$entry[0].rows -eq [Math]::Max(0, $lines.Count - 1)) 'Incorrect row count'
+    }
+}
+
+function Assert-PortablePaths([string]$Directory) {
+    $index = Join-Path $Directory 'index.csv'
+    foreach ($row in @(Import-Csv -LiteralPath $index)) {
+        foreach ($field in @('metrics_path', 'manifest_path', 'stdout_path', 'stderr_path')) {
+            $value = $row.$field
+            if ([string]::IsNullOrEmpty($value)) { continue }
+            Assert (-not [System.IO.Path]::IsPathRooted($value)) `
+                "Recorded $field is absolute and will not survive relocation: $value"
+            Assert ($value.IndexOf([char]92) -lt 0) "Recorded $field is not in portable form: $value"
+            Assert (Test-Path -LiteralPath (Join-Path $Directory $value)) `
+                "Recorded $field does not resolve against the index: $value"
+        }
+        if ([string]::IsNullOrEmpty($row.manifest_path)) { continue }
+        # The sidecar names its own raw CSV; that name must be relative too, or
+        # aggregation fails everywhere except the machine that produced it.
+        $meta = Get-Content -LiteralPath (Join-Path $Directory $row.manifest_path) -Raw | ConvertFrom-Json
+        Assert (-not [System.IO.Path]::IsPathRooted($meta.raw_csv_path)) `
+            "Sidecar raw_csv_path is absolute: $($meta.raw_csv_path)"
     }
 }
 
@@ -108,7 +132,7 @@ foreach ($row in $index) {
     Assert ([double]::Parse($row.wall_seconds, $culture) -gt 0) 'Missing wall time'
     Assert (-not [string]::IsNullOrWhiteSpace($row.attempted_utc)) 'Missing attempted UTC'
     [void][DateTime]::Parse($row.attempted_utc, $culture)
-    $meta = Get-Content -LiteralPath $row.manifest_path -Raw | ConvertFrom-Json
+    $meta = Get-Content -LiteralPath (Join-Path $output $row.manifest_path) -Raw | ConvertFrom-Json
     Assert ($meta.schema -eq 'p2-metadata-v1') 'Metadata schema changed'
     Assert ($meta.command_line -match '--scenario-no-loop') 'Missing mandatory no-loop flag'
     Assert ($meta.configuration.scenario_loop -eq $false) 'Scenario still loops'
@@ -119,6 +143,7 @@ foreach ($row in $index) {
 }
 Assert (-not ([System.IO.File]::ReadAllText($indexPath)).Contains("`r")) 'Index must use LF'
 Assert-RawManifest $output
+Assert-PortablePaths $output
 $before = Snapshot $output
 $refused = $false
 try { & $Runner @options } catch { $refused = $_.Exception.Message -match 'immutable' }
@@ -170,7 +195,7 @@ Assert ($LASTEXITCODE -ne 0) 'Launch error did not fail the batch'
 $launch = @(Import-Csv -LiteralPath (Join-Path $launchRoot 'index.csv'))
 Assert ($launch.Count -eq 1 -and $launch[0].status -eq 'failed') 'Launch attempt was lost'
 Assert ($launch[0].process_exit_code -eq '-1') 'Launch error exit code changed'
-Assert ((Get-Item -LiteralPath $launch[0].stderr_path).Length -gt 0) 'Launch diagnostic was lost'
+Assert ((Get-Item -LiteralPath (Join-Path $launchRoot $launch[0].stderr_path)).Length -gt 0) 'Launch diagnostic was lost'
 Assert-RawManifest $launchRoot
 
 # Reject invalid dimensions before producing any output.
@@ -201,6 +226,7 @@ Assert ([double]::Parse($telemetry[0].wall_seconds, $culture) -gt 0) 'Missing wa
 Assert ([string]::IsNullOrEmpty($telemetry[0].metrics_path)) 'Telemetry-off cell claimed a metrics path'
 Assert ([string]::IsNullOrEmpty($telemetry[0].manifest_path)) 'Telemetry-off cell claimed a manifest path'
 Assert ($telemetry[0].run_id -match '_telemetry-off$') 'Telemetry-off cell id is not distinct'
+Assert-PortablePaths $telemetryRoot
 $telemetryCell = Join-Path $telemetryRoot $telemetry[0].run_id
 Assert (-not (Test-Path -LiteralPath (Join-Path $telemetryCell 'metrics.csv'))) 'Telemetry-off wrote a metrics CSV'
 Assert (Test-Path -LiteralPath (Join-Path $telemetryCell 'stdout.log')) 'Telemetry-off lost its log'
