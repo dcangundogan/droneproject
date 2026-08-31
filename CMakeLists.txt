@@ -552,6 +552,21 @@ if(DRONE_BUILD_TESTS)
         p2_deterministic_runner PROPERTIES LABELS "p2;experiment;integration"
     )
 
+    if(DRONE_POWERSHELL_EXECUTABLE)
+        add_test(
+            NAME p4_runner_guards
+            COMMAND "${CMAKE_COMMAND}"
+                -DDRONE_SIM=$<TARGET_FILE:drone-sim>
+                -DPOWERSHELL=${DRONE_POWERSHELL_EXECUTABLE}
+                -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+                -DTEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_p4_runner.cmake"
+        )
+        set_tests_properties(
+            p4_runner_guards PROPERTIES LABELS "p4;experiment;integration"
+        )
+    endif()
+
     if(Python3_Interpreter_FOUND)
         add_test(
             NAME p3_divergence_forecast_tool
