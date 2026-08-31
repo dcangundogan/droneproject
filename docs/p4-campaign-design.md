@@ -158,7 +158,10 @@ per-tick work. Cutting seeds would have spent statistical power to buy nothing.
 The axes are factored by what each block actually needs:
 
 - **Scalability (Block A)** needs N = 10 000 but only `apf-full`. It keeps the
-  full N list on both backends at 10 repeats.
+  full N list on both backends at 10 repeats. Block B previously supplied the
+  GPU arm; capped at N = 2 000 it no longer reaches the headline cell, so
+  Block A carries both arms on one seed set and stands alone as the
+  scalability data set.
 - **Ablation (Block B) and density (Block C)** need all five controllers and 30
   seeds but not the largest cell. They run at
   **N ∈ {100, 500, 1 000, 2 000}**.

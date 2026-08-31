@@ -242,11 +242,14 @@ switch ($Block) {
             $primaryHorizon $denseSpacing)
     }
     "A" {
-        # CPU arm of the scalability comparison. Its GPU arm is the
-        # apf-full/patrol slice of block B restricted to seeds 1001-1010, and
-        # is not re-run here.
+        # Scalability, both backends. Block B used to supply the GPU arm, but
+        # amendment A6 stops it at N = 2,000, so it no longer reaches the
+        # headline cell. Block A carries both arms on one seed set instead,
+        # which also makes it a self-contained scalability data set rather than
+        # two blocks stitched together. The overlap with block B at N <= 2,000
+        # costs about four GPU-minutes.
         Invoke-Runner (New-RunnerOptions $blockRoot @("apf-full") $allN `
-            @("patrol") @("cpu") $repeatSeeds $primaryHorizon $denseSpacing)
+            @("patrol") @("cpu", "gpu") $repeatSeeds $primaryHorizon $denseSpacing)
     }
     "B" {
         # The ablation block, both primary scenarios, dense spacing.

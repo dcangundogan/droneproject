@@ -190,7 +190,7 @@ Reset-Transcript $output
 Assert ((Invoke-Campaign $output 'A' -Expensive) -eq 0) 'Block A failed'
 $blockA = @(Get-Dispatch $output)
 Assert ($blockA[0].seeds -eq $repeats) 'Block A is not a ten-repeat block'
-Assert ($blockA[0].backends -eq 'cpu') 'Block A must measure only the CPU arm'
+Assert ($blockA[0].backends -eq 'cpu,gpu') 'Block A must carry both scalability arms'
 Assert ($blockA[0].counts -eq $allN) 'Block A must keep the largest cell'
 
 $output = Join-Path $Root 'schedule-b'
