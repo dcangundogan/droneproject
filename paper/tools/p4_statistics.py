@@ -32,7 +32,13 @@ from aggregate_metrics import (
 Z975 = 1.959963984540054
 EXACT_FRACTION_FLOOR = Fraction(1, 2)
 ABLATIONS = ('apf-no-tangent', 'apf-no-lookahead', 'apf-no-closing-rate', 'apf-naive')
-PRIMARY = ('s1_completed', 's4_deadlock', 's5_mean_path_length')
+# Amendment A5, 2026-08-31. S1 and S4 are constant by construction -- the
+# scenario completion gate is all-or-nothing and cannot close while APF
+# repulsion holds neighbours apart -- so a contrast on them has no variance to
+# test. They are retained and reported as secondary diagnostics. The
+# confirmatory family uses the three continuous outcomes that were measured to
+# vary and that express what the ablated terms are for.
+PRIMARY = ('s5_mean_path_length', 's2b_contacts', 's6_separation_floor')
 OUTCOMES = ('s1_completed', 's1_completion_time', 's2a_crashes', 's2b_contacts',
             's3_formation_error', 's4_deadlock', 's5_mean_path_length',
             's6_separation_floor')
@@ -60,7 +66,12 @@ CONTRAST_FIELDS = AXES + ('configuration', 'reference_controller', 'outcome',
 EXCLUDED_FIELDS = ('source_index', 'run_id', 'seed') + AXES + (
     'status', 'process_exit_code', 'reason', 'stderr_path')
 OUTPUTS = ('run-outcomes.csv', 'cell-summary.csv', 'contrasts.csv', 'excluded-runs.csv')
-CAMPAIGN_N = (100, 500, 1000, 2000, 5000, 10000)
+# Amendment A3 removed N = 5,000; A6 stopped the ablation and density blocks at
+# N = 2,000, because the cost of the largest cell is a host-side O(N^3)
+# formation assignment rather than the controller under test.
+CAMPAIGN_N = (100, 500, 1000, 2000)
+# Amendment A2 moved the pinned density level off the APF engagement boundary.
+DENSE_SPACING = '10.8'
 
 
 def _finite_sample(values, minimum=1):
@@ -539,16 +550,25 @@ def _contrasts(groups, runs):
     for configuration, scenario, counts in configurations:
         candidates = [r for r in runs if r['block'] == 'B' and r['backend'] == 'cuda'
                       and r['neighbor_search'] == 'grid' and r['telemetry'] == 'on'
-                      and r['scenario'] == scenario and r['formation_spacing'] == '6'
+                      and r['scenario'] == scenario
+                      and _spacing_matches(DENSE_SPACING, r['formation_spacing'])
                       and int(r['drone_count']) in counts and 1001 <= int(r['seed']) <= 1030]
         for controller in ABLATIONS:
             a = [r for r in candidates if r['controller'] == controller]
             b = [r for r in candidates if r['controller'] == 'apf-full']
             complete = all({int(r['drone_count']) for r in arm} == set(counts) for arm in (a, b))
             base = dict(block='B', backend='cuda', drone_count='pooled', scenario=scenario,
-                        neighbor_search='grid', controller=controller, formation_spacing='6',
+                        neighbor_search='grid', controller=controller,
+                        formation_spacing=DENSE_SPACING,
                         telemetry='on', configuration=configuration, family='confirmatory')
-            for outcome in PRIMARY:
+            for outcome in OUTCOMES:
+                if outcome not in PRIMARY:
+                    # Demoted and secondary outcomes are still reported at the
+                    # pooled level, with intervals and no significance claim.
+                    # They stay out of `family`, which Holm sizes at exactly 36.
+                    results.append(_contrast(
+                        a, b, outcome, dict(base, family='exploratory')))
+                    continue
                 row = _contrast(a, b, outcome, base)
                 support = [{(r['drone_count'], r['seed']) for r in _included(arm)
                             if r[outcome] is not None} for arm in (a, b)]

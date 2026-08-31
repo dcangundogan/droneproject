@@ -118,6 +118,88 @@ applies to the refitted model.
 Block 0 is immutable and already recorded, so the fresh probe is recorded
 separately as block `0b`.
 
+
+## Amendment, 2026-08-31 (second): primary outcomes and a factored matrix
+
+Authorised after the Block 0b recalibration, which is reported in
+`docs/evidence/p4-ablation-campaign.md`. Blocks A–D still had not run.
+
+### A5. S1 and S4 are demoted; the primary outcomes become measurable ones
+
+The recalibration showed that no step reaches its completion gate at any agent
+count or spacing, because `completion_reached` is all-or-nothing while APF
+repulsion holds neighbours apart. S1 and S4 are therefore constant by
+construction rather than by anything this campaign varies, and an ablation
+contrast on a constant has no variance to test.
+
+The confirmatory family's three **primary outcomes become S5 mean path length,
+S2b conservative contacts, and S6 separation floor** — all continuous, all
+measured to vary across cells, and all directly expressing what the ablated
+terms are for. S1 and S4 are retained and reported as **secondary
+diagnostics**, and the fact that they are constant is itself a reported result
+with its cause named.
+
+No threshold was invented to achieve this. The alternative considered was a
+fractional S1 ("some percentage of drones within tolerance"), which was
+rejected because any percentage would have been chosen after seeing that 100%
+fails — the exact pattern §4.2 exists to prevent.
+
+The confirmatory family stays at 4 ablations × 3 primary outcomes ×
+3 scenario-configurations = 36 comparisons under Holm–Bonferroni at
+family-wise α = 0.05. Every threshold, seed set and statistical method is
+otherwise unchanged.
+
+### A6. The matrix is factored instead of thinned
+
+Measurement showed the GPU cost of the six-N sweep is 93% N = 10 000 alone, and
+that this is a single host-side O(N^3) formation assignment rather than
+per-tick work. Cutting seeds would have spent statistical power to buy nothing.
+
+The axes are factored by what each block actually needs:
+
+- **Scalability (Block A)** needs N = 10 000 but only `apf-full`. It keeps the
+  full N list on both backends at 10 repeats.
+- **Ablation (Block B) and density (Block C)** need all five controllers and 30
+  seeds but not the largest cell. They run at
+  **N ∈ {100, 500, 1 000, 2 000}**.
+
+Projected from measured cost: A 3.34 h, B 1.88 h, C 0.94 h, D 0.35 h,
+**6.51 h total against the 8.43 h budget**. Thirty seeds, all five ablations
+and the 10 000-agent cell are all retained.
+
+One consequence must be stated: §4.1's density/stress configuration is
+`patrol` dense at N ≥ 2 000, which under the capped ablation list is now the
+single level N = 2 000. It remains the densest cell the ablation block runs and
+it keeps its place in the confirmatory family, but it is one agent count rather
+than three, and its intervals are correspondingly wider.
+
+A3's removal of N = 5 000 stands. That the ablation blocks stop at N = 2 000 is
+a further reduction below the roadmap minimum, is authorised, and must appear
+in Limitations together with the reason: the cost at N = 10 000 is dominated by
+an assignment defect, not by the controller under test.
+
+### A7. The cost model is replaced by the measured table
+
+§9.1's per-tick linear model is wrong in kind, not only in its coefficients:
+the dominant cost is a one-off O(N^3) formation assignment, which no per-tick
+fit can represent. It is replaced by the Block 0b measured wall time per
+backend and agent count at H = 220 s, interpolated between measured points and
+scaled by horizon. The 1.5× halt rule applies to that table for Blocks A–D.
+
+Because the table is fitted to Block 0b, Block 0b cannot re-validate it. The
+calibration checkpoint is therefore closed on the measured projection fitting
+the budget, and the remaining guards for Blocks A–D are the per-run timeout and
+the block-level cost check.
+
+### A8. The O(N^3) assignment is recorded, not fixed
+
+`Simulation::install_transition` solves a dense N × N optimal assignment on
+every `set_formation`: O(N^3) time, O(N^2) memory, host-side, no large-N guard.
+It is a real defect for large-N use and is reported as one. It is **not** fixed
+here: it would change formation slot assignment, which the golden-trace
+fixtures pin, and that is a separate decision. Under the factored matrix it no
+longer blocks the campaign.
+
 ---
 
 ## 1. What P4 measures, and what it must never claim

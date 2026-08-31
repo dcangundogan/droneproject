@@ -1,6 +1,7 @@
 # P4 ablation and experiment campaign — evidence record
 
-Status: **halted at the calibration checkpoint.** Blocks A–D have not run.
+Status: **calibration checkpoint closed under the second 2026-08-31 amendment.**
+Blocks A–D are cleared to run and have not yet been attempted.
 
 Design record: `docs/p4-campaign-design.md` (approved 2026-08-30, binding).
 Implementation plan: `docs/p4-implementation-plan.md`.
@@ -255,7 +256,47 @@ Consequences that matter to the campaign:
   geometry, not a change in neighbour density.
 - This is a genuine defect for large-N use, independent of P4.
 
-## Decision required
+## Calibration checkpoint: closed, campaign cleared to run
+
+Taken under the second 2026-08-31 amendment (A5–A8).
+
+**Primary outcomes.** S1 and S4 are constant by construction and are demoted to
+secondary diagnostics, reported with intervals and no significance claim. The
+confirmatory family's primaries become S5 mean path length, S2b conservative
+contacts and S6 separation floor — the three continuous outcomes measured to
+vary, and the ones that express what the ablated terms are for. The family
+stays at 4 × 3 × 3 = 36 comparisons under Holm–Bonferroni. No threshold was
+invented; a fractional S1 was rejected because any percentage would have been
+chosen after seeing that 100% fails.
+
+**Budget.** Measurement showed N = 10 000 is 93% of the GPU cost and that the
+cost is the O(N^3) assignment, not the controller. The axes are factored rather
+than thinned, so 30 seeds, all five ablations and the 10 000-agent cell are all
+retained:
+
+| Block | Axes | Projected |
+|---|---|---:|
+| A — scalability | `apf-full`, all N incl. 10 000, both backends, 10 seeds | 3.34 h |
+| B — ablation | 5 controllers, N ≤ 2 000, 2 scenarios, 30 seeds | 1.88 h |
+| C — density | 5 controllers, N ≤ 2 000, 30 seeds | 0.94 h |
+| D — throughput | telemetry on/off, grid vs all-pairs | 0.35 h |
+| **Total** | | **6.51 h** |
+
+Against the 8.43 h budget. The §9.1 per-tick model is replaced by the Block 0b
+measured table (A7); because that table is fitted to Block 0b, Block 0b cannot
+re-validate it, so the checkpoint is closed on the projection fitting the
+budget, and the remaining guards for Blocks A–D are the per-run timeout and the
+block-level cost check.
+
+**Not fixed, by decision.** The O(N^3) assignment is recorded as a defect and
+left in place: fixing it would change formation slot assignment, which the
+golden-trace fixtures pin. Under the factored matrix it no longer blocks the
+campaign. It must appear in Limitations, together with the fact that the
+ablation and density blocks stop at N = 2 000 for that reason.
+
+**Status: Blocks A–D are cleared to run.**
+
+## Superseded decision request
 
 The halt rule has fired twice and the campaign is stopped, as §9.4 requires.
 Blocks A–D have not been attempted.

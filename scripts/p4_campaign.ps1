@@ -48,6 +48,13 @@ $calibrationSeed = @(1001)
 # minimum and was explicitly authorised; it belongs in Limitations.
 $allN            = @(100, 500, 1000, 2000, 10000)
 $allPairsN       = @(100, 500, 1000, 2000)
+# Amendment A6, 2026-08-31. N = 10,000 is 93% of the GPU cost of the sweep, and
+# that cost is a single host-side O(N^3) formation assignment rather than
+# per-tick work. The axes are factored by what each block needs: scalability
+# keeps the largest cell with one controller, while the ablation and density
+# blocks keep all five controllers and 30 seeds and stop at N = 2,000. This is
+# a further reduction below the roadmap minimum and belongs in Limitations.
+$ablationN       = @(100, 500, 1000, 2000)
 $ablations       = @("apf-full", "apf-no-tangent", "apf-no-lookahead",
                      "apf-no-closing-rate", "apf-naive")
 $primaryScenarios = @("patrol", "survey")
@@ -70,7 +77,8 @@ $throughputHorizon = 20.0
 # refused so the cost of proceeding is stated rather than implied.
 $budget = @{
     "E" = 0.02; "0" = 0.11; "0b" = 0.11
-    "A" = 0.90; "B" = 4.70; "C" = 2.35; "D" = 0.35
+    # Projected from the Block 0b measured table under amendment A6.
+    "A" = 3.34; "B" = 1.88; "C" = 0.94; "D" = 0.35
 }
 $expensive = @("A", "B", "C", "D")
 
@@ -88,18 +96,44 @@ function Stop-NoGo([string]$Reason) {
     exit 1
 }
 
-# Wall-clock cost model from design record section 9.1, fitted to the P1
-# end-to-end aggregates and the P3 acceptance wall times. It sizes a schedule
-# and a timeout; it is never quoted as a performance result.
+# Measured wall time per backend and agent count at H = 220 s, from the Block 0b
+# calibration at 10.8 m spacing (docs/evidence/p4-raw/block-0b/index.csv).
+#
+# Amendment A7 replaced the per-tick linear model of section 9.1 with this
+# table. The model was wrong in kind, not only in its coefficients: the
+# dominant cost is a one-off O(N^3) formation assignment in
+# Simulation::install_transition, which no per-tick fit can represent. These
+# numbers size a schedule and a timeout and are never quoted as a performance
+# result -- they are dominated by that assignment, not by the controller.
+$measuredAt220 = @{
+    "cpu" = @{ 100 = 3.83; 500 = 19.40; 1000 = 38.18; 2000 = 80.12; 10000 = 754.58 }
+    "gpu" = @{ 100 = 4.47; 500 = 4.85;  1000 = 5.31;  2000 = 7.89;  10000 = 284.09 }
+}
+
 function Get-ModelledRunSeconds([string]$Backend, [int]$Count, [double]$Horizon) {
-    $ticks = $Horizon / 0.02
-    $msPerTick = if ($Backend -eq "cpu") {
-        0.30 + 0.00135 * $Count
+    $table = $measuredAt220[$Backend]
+    $points = @($table.Keys | Sort-Object)
+    $value = $null
+    if ($table.ContainsKey($Count)) {
+        $value = $table[$Count]
+    } elseif ($Count -le $points[0]) {
+        $value = $table[$points[0]]
+    } elseif ($Count -ge $points[-1]) {
+        $value = $table[$points[-1]]
     } else {
-        0.38 + 0.000066 * $Count
+        for ($i = 1; $i -lt $points.Count; $i++) {
+            if ($Count -le $points[$i]) {
+                $low = $points[$i - 1]; $high = $points[$i]
+                $t = ($Count - $low) / [double]($high - $low)
+                $value = $table[$low] + $t * ($table[$high] - $table[$low])
+                break
+            }
+        }
     }
-    $overhead = if ($Backend -eq "cpu") { 1.05 } else { 1.15 }
-    return ($ticks * $msPerTick / 1000.0) * $overhead + 2.0
+    # Scaling by horizon over-estimates short runs, because the assignment cost
+    # is fixed rather than proportional. That is the safe direction for a hang
+    # guard.
+    return [Math]::Max(1.0, $value * ($Horizon / 220.0))
 }
 
 # Eight times the modelled cost of the largest cell in the invocation, floor
@@ -216,14 +250,14 @@ switch ($Block) {
     }
     "B" {
         # The ablation block, both primary scenarios, dense spacing.
-        Invoke-Runner (New-RunnerOptions $blockRoot $ablations $allN `
+        Invoke-Runner (New-RunnerOptions $blockRoot $ablations $ablationN `
             $primaryScenarios @("gpu") $stochasticSeeds `
             $primaryHorizon $denseSpacing)
     }
     "C" {
         # The density contrast: automatic spacing against block B's dense
         # spacing at the same controller, agent count and seed.
-        Invoke-Runner (New-RunnerOptions $blockRoot $ablations $allN `
+        Invoke-Runner (New-RunnerOptions $blockRoot $ablations $ablationN `
             @("patrol") @("gpu") $stochasticSeeds `
             $primaryHorizon $sparseSpacing)
     }

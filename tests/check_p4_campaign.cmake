@@ -178,6 +178,7 @@ $calibration = @(Get-Dispatch $output)
 Assert ($calibration.Count -eq 1) 'Calibration dispatched more than one matrix'
 Assert ($calibration[0].seeds -eq '1001') 'Calibration seed changed'
 Assert ($calibration[0].counts -eq $allN) 'Calibration agent counts changed'
+Assert ($calibration[0].counts -match '10000') 'Calibration must still cover the largest cell'
 Assert ($calibration[0].backends -eq 'cpu,gpu') 'Calibration must cover both backends'
 Assert ($calibration[0].controllers -eq 'apf-full') 'Calibration must use the full controller'
 Assert ($calibration[0].spacing -eq 10.8) 'Calibration spacing is not the amended 10.8 m'
@@ -190,6 +191,7 @@ Assert ((Invoke-Campaign $output 'A' -Expensive) -eq 0) 'Block A failed'
 $blockA = @(Get-Dispatch $output)
 Assert ($blockA[0].seeds -eq $repeats) 'Block A is not a ten-repeat block'
 Assert ($blockA[0].backends -eq 'cpu') 'Block A must measure only the CPU arm'
+Assert ($blockA[0].counts -eq $allN) 'Block A must keep the largest cell'
 
 $output = Join-Path $Root 'schedule-b'
 Reset-Transcript $output
@@ -198,7 +200,7 @@ $blockB = @(Get-Dispatch $output)
 Assert ($blockB[0].seeds -eq $stochastic) 'Block B is not a thirty-seed block'
 Assert ($blockB[0].controllers -eq $ablations) 'Block B ablation set changed'
 Assert ($blockB[0].scenarios -eq 'patrol,survey') 'Block B must cover both primary scenarios'
-Assert ($blockB[0].counts -eq $allN) 'Block B agent counts changed'
+Assert ($blockB[0].counts -eq '100,500,1000,2000') 'Block B must stop at N=2000'
 Assert ($blockB[0].spacing -eq 10.8) 'Block B must be dense'
 Assert ($blockB[0].backends -eq 'gpu') 'Block B backend changed'
 
@@ -206,6 +208,7 @@ $output = Join-Path $Root 'schedule-c'
 Reset-Transcript $output
 Assert ((Invoke-Campaign $output 'C' -Expensive) -eq 0) 'Block C failed'
 $blockC = @(Get-Dispatch $output)
+Assert ($blockC[0].counts -eq '100,500,1000,2000') 'Block C must stop at N=2000'
 Assert ($blockC[0].seeds -eq $stochastic) 'Block C is not a thirty-seed block'
 Assert ($blockC[0].spacing -eq 0) 'Block C must use the shipped automatic spacing'
 Assert ($blockC[0].scenarios -eq 'patrol') 'Block C scenario changed'

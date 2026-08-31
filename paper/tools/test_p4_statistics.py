@@ -159,7 +159,7 @@ class Campaign(unittest.TestCase):
         run_id = 'run-{}'.format(len(self.rows))
         row = dict(run_id=run_id, seed=str(seed), controller=controller,
                    drone_count=str(count), scenario=scenario, backend='cuda',
-                   neighbor_search='grid', formation_spacing='6', block=block,
+                   neighbor_search='grid', formation_spacing='10.8', block=block,
                    telemetry='on', status=status, process_exit_code='0',
                    metrics_path=run_id+'/metrics.csv', manifest_path=run_id+'/manifest.json',
                    stdout_path=run_id+'/stdout.log', stderr_path=run_id+'/stderr.log',
@@ -336,7 +336,7 @@ class Campaign(unittest.TestCase):
 
     def test_fixed_family_and_seed_pairing(self):
         # Identical at five N; +2 at N=100. All six N pooled -> difference 1/3.
-        for count in (100, 500, 1000, 2000, 5000, 10000):
+        for count in (100, 500, 1000, 2000):
             for seed, path in ((1001, 1), (1002, 3)):
                 self.add_run(count=count, seed=seed, samples=[dict(mean_path_length=str(path))])
                 self.add_run(count=count, seed=seed, controller='apf-no-tangent',
@@ -349,19 +349,24 @@ class Campaign(unittest.TestCase):
         family = [r for r in rows if r['family'] == 'confirmatory']
         self.assertEqual(len(family), 36)
         self.assertEqual({r['outcome'] for r in family},
-                         {'s1_completed', 's4_deadlock', 's5_mean_path_length'})
+                         {'s5_mean_path_length', 's2b_contacts', 's6_separation_floor'})
         self.assertEqual(len({(r['controller'], r['configuration'], r['outcome']) for r in family}), 36)
         first_rank = next(r for r in family if r['holm_rank'] == '1')
         self.assertEqual(float(first_rank['holm_threshold']), .05/36)
         path = next(r for r in family if r['configuration'] == 'patrol-dense'
                     and r['controller'] == 'apf-no-tangent' and r['outcome'] == 's5_mean_path_length')
-        self.assertEqual(float(path['paired_difference']), 1/3)
-        self.assertEqual(float(path['welch_difference']), 1/3)
-        self.assertEqual(path['n_paired'], '12')
+        # Four N levels, two seeds each: the +2 offset applies only at N=100,
+        # so the paired mean difference is 2/4 over 8 pairs.
+        self.assertEqual(float(path['paired_difference']), 0.5)
+        self.assertEqual(float(path['welch_difference']), 0.5)
+        self.assertEqual(path['n_paired'], '8')
         stress = next(r for r in family if r['configuration'] == 'patrol-dense-stress'
                       and r['controller'] == 'apf-no-tangent' and r['outcome'] == 's5_mean_path_length')
         self.assertEqual(stress['paired_difference'], '0.0')
-        self.assertEqual(stress['n_paired'], '6')
+        # The stress configuration is patrol-dense restricted to N >= 2000.
+        # With the ablation blocks capped at N = 2,000 by amendment A6 that is
+        # a single N level, so two seeds give two pairs.
+        self.assertEqual(stress['n_paired'], '2')
         for row in rows:
             if row['family'] == 'exploratory':
                 self.assertEqual((row['holm_rank'], row['holm_threshold'], row['holm_significant']),
@@ -458,7 +463,7 @@ class Campaign(unittest.TestCase):
             stats.run_outcomes(self.index)
 
     def test_unmatched_seed_sets_do_not_receive_inference(self):
-        for count in (100, 500, 1000, 2000, 5000, 10000):
+        for count in (100, 500, 1000, 2000):
             self.add_run(count=count)
             self.add_run(count=count, seed=1002, controller='apf-no-tangent')
         self.generate()
@@ -480,28 +485,34 @@ class Campaign(unittest.TestCase):
             self.assertEqual(row[field], '')
 
     def test_binary_contrast_pins_newcombe_and_reserves_missing_family_members(self):
-        for count in (100, 500, 1000, 2000, 5000, 10000):
+        # S1 became a secondary diagnostic under amendment A5, so this binary
+        # contrast is now exploratory. Newcombe still governs it: the method
+        # follows the outcome's type, not its place in the family.
+        for count in (100, 500, 1000, 2000):
             for seed in (1001, 1002):
                 self.add_run(count=count, seed=seed)
                 self.add_run(count=count, seed=seed, controller='apf-naive', samples=[
                     dict(completion_status='unfinished', completion_time='unavailable')])
         self.generate()
         row = next(r for r in read_csv(self.output/'contrasts.csv')
-                   if r['family'] == 'confirmatory' and r['configuration'] == 'patrol-dense'
+                   if r['configuration'] == 'patrol-dense'
                    and r['controller'] == 'apf-naive' and r['outcome'] == 's1_completed')
-        # n1=n2=12, successes 0 vs 12. Newcombe zero endpoint at
-        # z^2=12/(sqrt(2)-1); p=erfc(z/sqrt(2)). Welch is only supporting.
-        expected_p = math.erfc(math.sqrt(6/(math.sqrt(2)-1)))
+        self.assertEqual(row['family'], 'exploratory')
+        # n1=n2=8 (four N levels, two seeds), successes 0 vs 8. Newcombe zero
+        # endpoint at z^2=8/(sqrt(2)-1); p=erfc(z/sqrt(2)). Welch only supports.
+        expected_p = math.erfc(math.sqrt(4/(math.sqrt(2)-1)))
         self.assertAlmostEqual(float(row['primary_p']), expected_p, places=13)
         self.assertEqual(row['paired_difference'], '-1.0')
         self.assertEqual(row['newcombe_low'], '-1.0')
-        self.assertEqual(row['holm_significant'], '1')
+        # Exploratory rows carry intervals but no significance claim.
+        self.assertEqual(row['holm_significant'], '')
+        self.assertEqual(row['holm_rank'], '')
 
     def test_unequal_exclusions_cannot_turn_N_mix_into_confirmatory_effect(self):
         # No within-N effect exists: low Ns have path=0, stress Ns path=1000.
-        # Opposite missingness makes pooled means differ by 1000/3, while
-        # all six matched effects are zero. That is not ablation evidence.
-        for count in (100, 500, 1000, 2000, 5000, 10000):
+        # Opposite missingness makes the pooled means differ while every
+        # matched effect is zero. That is not ablation evidence.
+        for count in (100, 500, 1000, 2000):
             for seed in (1001, 1002):
                 for controller in ('apf-full', 'apf-naive'):
                     excluded = seed == 1002 and ((count < 2000) == (controller == 'apf-naive'))
@@ -513,15 +524,15 @@ class Campaign(unittest.TestCase):
                    if r['family'] == 'confirmatory' and r['configuration'] == 'patrol-dense'
                    and r['controller'] == 'apf-naive' and r['outcome'] == 's5_mean_path_length')
         self.assertEqual(row['paired_difference'], '0.0')
-        self.assertEqual(row['n_paired'], '6')
-        self.assertEqual(row['n_included'], '9')
-        self.assertEqual(row['n_attempted'], '12')
+        self.assertEqual(row['n_paired'], '4')
+        self.assertEqual(row['n_included'], '5')
+        self.assertEqual(row['n_attempted'], '8')
         self.assertEqual(row['status'], 'unbalanced_configuration')
         self.assertEqual(row['primary_p'], '')
         self.assertEqual(row['holm_significant'], '')
 
     def test_matched_exclusions_cannot_remove_N_levels_from_confirmation(self):
-        for count in (100, 500, 1000, 2000, 5000, 10000):
+        for count in (100, 500, 1000, 2000):
             for seed in (1001, 1002):
                 for controller, value in (('apf-full', '1'), ('apf-naive', '2')):
                     self.add_run(count=count, seed=seed, controller=controller,
