@@ -53,6 +53,8 @@ OUTPUT_FIELDS = (
     "scenario",
     "seed",
     "neighbor_search",
+    "controller",
+    "formation_spacing",
     "metric",
     "status",
     "value",
@@ -60,6 +62,7 @@ OUTPUT_FIELDS = (
     "group_mean",
     "group_stddev",
     "group_ci95",
+    "group_ci95_t",
 )
 INDEX_FIELDS = {
     "run_id",
@@ -75,6 +78,116 @@ INDEX_FIELDS = {
     "stdout_path",
     "stderr_path",
 }
+
+
+def _beta_continued_fraction(a: float, b: float, x: float) -> float:
+    """Lentz's modified continued fraction for the incomplete beta function."""
+    tiny = 1.0e-300
+    qab = a + b
+    qap = a + 1.0
+    qam = a - 1.0
+    c = 1.0
+    d = 1.0 - qab * x / qap
+    if abs(d) < tiny:
+        d = tiny
+    d = 1.0 / d
+    h = d
+    for iteration in range(1, 400):
+        m2 = 2 * iteration
+        numerator = (
+            iteration * (b - iteration) * x / ((qam + m2) * (a + m2))
+        )
+        d = 1.0 + numerator * d
+        if abs(d) < tiny:
+            d = tiny
+        c = 1.0 + numerator / c
+        if abs(c) < tiny:
+            c = tiny
+        d = 1.0 / d
+        h *= d * c
+        numerator = (
+            -(a + iteration) * (qab + iteration) * x
+            / ((a + m2) * (qap + m2))
+        )
+        d = 1.0 + numerator * d
+        if abs(d) < tiny:
+            d = tiny
+        c = 1.0 + numerator / c
+        if abs(c) < tiny:
+            c = tiny
+        d = 1.0 / d
+        delta = d * c
+        h *= delta
+        if abs(delta - 1.0) < 1.0e-16:
+            break
+    return h
+
+
+def regularised_incomplete_beta(a: float, b: float, x: float) -> float:
+    """I_x(a, b), the regularised incomplete beta function.
+
+    Implemented here rather than taken from SciPy, which is not available on
+    the campaign machine. Pinned in the tests against closed-form values and
+    against the reflection identity I_x(a, b) = 1 - I_{1-x}(b, a).
+    """
+    if x <= 0.0:
+        return 0.0
+    if x >= 1.0:
+        return 1.0
+    front = math.exp(
+        math.lgamma(a + b) - math.lgamma(a) - math.lgamma(b)
+        + a * math.log(x) + b * math.log1p(-x)
+    )
+    # The continued fraction converges quickly only on one side of this point,
+    # so the reflection identity carries the other side.
+    if x < (a + 1.0) / (a + b + 2.0):
+        return front * _beta_continued_fraction(a, b, x) / a
+    return 1.0 - front * _beta_continued_fraction(b, a, 1.0 - x) / b
+
+
+def student_t_quantile_975(degrees_of_freedom: int) -> float:
+    """Two-sided 95% Student-t critical value.
+
+    Found by bisection on the exact tail probability
+    P(|T| > t) = I_{v/(v+t^2)}(v/2, 1/2) rather than read from a table, so
+    every degrees-of-freedom value the campaign uses is available at full
+    precision without a SciPy dependency. Verified in the tests against
+    published values at v = 1, 2, 3, 4, 9, 29 and 100.
+    """
+    if degrees_of_freedom < 1:
+        raise ValueError("degrees of freedom must be at least 1")
+
+    def two_sided_tail(t: float) -> float:
+        x = degrees_of_freedom / (degrees_of_freedom + t * t)
+        return regularised_incomplete_beta(0.5 * degrees_of_freedom, 0.5, x)
+
+    low = 0.0
+    high = 1.0e4
+    for _ in range(200):
+        middle = 0.5 * (low + high)
+        if two_sided_tail(middle) > 0.05:
+            low = middle
+        else:
+            high = middle
+    return 0.5 * (low + high)
+
+
+def student_t_half_width(values):
+    """Half-width of the two-sided 95% Student-t CI on the mean.
+
+    The interval is on the mean and relies on the central limit theorem at the
+    campaign's repeat counts; it is not a claim that the underlying
+    distribution is normal. Returns "unavailable" below two samples, where the
+    sample standard deviation is undefined.
+    """
+    count = len(values)
+    if count < 2:
+        return "unavailable"
+    return (
+        student_t_quantile_975(count - 1)
+        * statistics.stdev(values)
+        / math.sqrt(count)
+    )
 
 
 def _path_from(index: Path, value: str) -> Path:
@@ -197,6 +310,11 @@ def aggregate(index_path: Path | str, output_path: Path | str) -> None:
             "scenario": index_row["scenario"],
             "seed": index_row["seed"],
             "neighbor_search": index_row["neighbor_search"],
+            # P2 indexes predate both campaign axes. Absent columns are read
+            # as the single shipped level, so recorded P2 evidence keeps
+            # aggregating to the same values.
+            "controller": index_row.get("controller", "apf-full"),
+            "formation_spacing": index_row.get("formation_spacing", "automatic"),
             "group_count": "",
             "group_mean": "",
             "group_stddev": "",
@@ -252,19 +370,26 @@ def aggregate(index_path: Path | str, output_path: Path | str) -> None:
                 continue
             key = (
                 index_row["backend"], index_row["drone_count"],
-                index_row["scenario"], index_row["neighbor_search"], metric,
+                index_row["scenario"], index_row["neighbor_search"],
+                index_row.get("controller", "apf-full"),
+                index_row.get("formation_spacing", "automatic"), metric,
             )
             groups[key].append(value)
 
-    for (backend, count, scenario, search, metric), values in sorted(groups.items()):
+    for key, values in sorted(groups.items()):
+        backend, count, scenario, search, controller, spacing, metric = key
         sample_count = len(values)
         mean = statistics.fmean(values)
         if sample_count >= 2:
             stddev: float | str = statistics.stdev(values)
+            # group_ci95 keeps its recorded normal-approximation definition so
+            # docs/evidence/p2-sample/aggregate.csv stays reproducible. The
+            # Student-t interval the P4 tables cite is reported beside it.
             ci95: float | str = 1.96 * stddev / math.sqrt(sample_count)
         else:
             stddev = "unavailable"
             ci95 = "unavailable"
+        ci95_t = student_t_half_width(values)
         output_rows.append({
             "record_type": "group",
             "run_id": "",
@@ -273,6 +398,8 @@ def aggregate(index_path: Path | str, output_path: Path | str) -> None:
             "scenario": scenario,
             "seed": "",
             "neighbor_search": search,
+            "controller": controller,
+            "formation_spacing": spacing,
             "metric": metric,
             "status": "success",
             "value": "",
@@ -280,6 +407,7 @@ def aggregate(index_path: Path | str, output_path: Path | str) -> None:
             "group_mean": repr(mean),
             "group_stddev": repr(stddev) if isinstance(stddev, float) else stddev,
             "group_ci95": repr(ci95) if isinstance(ci95, float) else ci95,
+            "group_ci95_t": repr(ci95_t) if isinstance(ci95_t, float) else ci95_t,
         })
 
     output.parent.mkdir(parents=True, exist_ok=True)
