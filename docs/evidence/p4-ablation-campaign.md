@@ -206,6 +206,55 @@ Separation floors of 0.305–0.374 m sit just above the 0.3 m crash trigger at
 every N, and crash counts are similar at both spacings, so the wider spacing
 did not relieve the congestion either.
 
+## Why the GPU appeared to scale badly: an O(N^3) formation assignment
+
+The CUDA backend is not slower than the CPU one. At the 10.8 m spacing it is
+2.7x faster at N = 10 000 (284.09 s against 754.58 s) and 10.2x faster at
+N = 2 000. The 18.74 figure in the table above is the ratio to the *model*, not
+to the CPU.
+
+What is real is that the cost is superlinear in simulated time rather than in
+agent count. Diagnostic runs at N = 10 000 on CUDA, seed 1001, `patrol`, 10.8 m
+(scratch measurements, not campaign evidence):
+
+| Horizon | Telemetry off | Telemetry on |
+|---|---:|---:|
+| 20 s | 1.49 s | 2.31 s |
+| 60 s | **265.91 s** | 267.81 s |
+| 120 s | 272.89 s | 296.85 s |
+
+The whole cost appears between t = 20 s and t = 60 s and then stops growing,
+and telemetry is almost irrelevant to it. That window is exactly the grid
+formation step, which runs from 22.25 s to 60.25 s.
+
+The cause is `Simulation::install_transition`
+(`src/sim/transitions.cpp:27`). Every `set_formation` builds a dense N x N
+cost matrix and solves a globally optimal one-to-one assignment with the
+Hungarian algorithm. That is O(N^3) in time and O(N^2) in memory, on the host,
+single-threaded, and identical for both backends:
+
+| N | Cost matrix | Assignment work |
+|---:|---:|---:|
+| 2 000 | 16 MB | 8.0e9 |
+| 10 000 | 400 MB | 1.0e12 |
+
+There is no large-N guard. A single formation step at N = 10 000 therefore
+costs about four minutes and 400 MB regardless of backend, which is why the
+fast backend looks disproportionately bad: its own per-tick work is small, so a
+fixed host-side cost dominates it.
+
+Consequences that matter to the campaign:
+
+- **No wall time from a scenario containing a formation step measures the
+  simulation's per-tick cost.** Blocks 0 and 0b both contain one, so their
+  measured times are dominated by a single assignment and are not a sound basis
+  for a cost model. The `swarm-benchmark` instrument used by Block D is
+  unaffected, because it calls `takeoff` only and never forms.
+- The 6.0 m to 10.8 m cost increase at N = 10 000 is a change in the number of
+  augmenting iterations the assignment needs from a different starting
+  geometry, not a change in neighbour density.
+- This is a genuine defect for large-N use, independent of P4.
+
 ## Decision required
 
 The halt rule has fired twice and the campaign is stopped, as §9.4 requires.
