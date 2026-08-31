@@ -90,6 +90,13 @@ RunnerOptions parse_options(int argc, const char* const* argv) {
             options.websocket_port = static_cast<std::uint16_t>(port);
         } else if (arg == "--scenario") {
             options.scenario = std::string(require_value(i, argc, argv));
+        } else if (arg == "--controller") {
+            const auto value = require_value(i, argc, argv);
+            if (!parse_controller_ablation(value, options.controller)) {
+                throw std::invalid_argument(
+                    "--controller must be one of: " +
+                    std::string(controller_ablation_names()));
+            }
         } else if (arg == "--record") {
             options.recording = std::filesystem::path(require_value(i, argc, argv));
         } else {
@@ -124,6 +131,10 @@ std::string runner_usage() {
         "  --metrics-period S         Requested sample cadence (default 0.25)\n"
         "  --metadata PATH            Override metrics metadata sidecar path\n"
         "  --scenario NAME            none, demo, patrol, survey, orbit, showcase, arrow_dance\n"
+        "  --controller NAME          APF ablation: apf-full, apf-no-tangent,\n"
+        "                             apf-no-lookahead, apf-no-closing-rate,\n"
+        "                             apf-naive (default apf-full);\n"
+        "                             ablations of a single APF controller family\n"
         "  --scenario-no-loop         Stop scenario sequencing after one pass\n"
         "  --websocket                Serve viewer protocol on port 8767\n"
         "  --ws-port PORT             Override the WebSocket port\n"

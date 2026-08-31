@@ -75,3 +75,26 @@ TEST_CASE("runner enforces bounded experiment output", "[p2][cli]") {
     const char* defaults[] = {"drone-sim"};
     REQUIRE(drone::parse_options(1, defaults).metrics_period == 0.25);
 }
+
+TEST_CASE("runner accepts the P4 controller axis", "[p4][cli]") {
+    const char* argv[] = {
+        "drone-sim", "--controller", "apf-no-tangent", "--drones", "100"};
+    const auto options =
+        drone::parse_options(static_cast<int>(std::size(argv)), argv);
+    REQUIRE(options.controller == drone::ControllerAblation::apf_no_tangent);
+}
+
+TEST_CASE("runner defaults the controller axis to the full APF controller",
+          "[p4][cli]") {
+    const char* argv[] = {"drone-sim", "--drones", "100"};
+    const auto options =
+        drone::parse_options(static_cast<int>(std::size(argv)), argv);
+    REQUIRE(options.controller == drone::ControllerAblation::apf_full);
+}
+
+TEST_CASE("runner rejects an unknown controller", "[p4][cli]") {
+    const char* unknown[] = {"drone-sim", "--controller", "unknown-controller"};
+    REQUIRE_THROWS_AS(drone::parse_options(3, unknown), std::invalid_argument);
+    const char* missing[] = {"drone-sim", "--controller"};
+    REQUIRE_THROWS_AS(drone::parse_options(2, missing), std::invalid_argument);
+}

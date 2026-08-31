@@ -177,6 +177,7 @@ RunMetadata collect_run_metadata(
     result.backend = backend == BackendKind::cuda ? "cuda" : "cpu";
     result.neighbor_search = options.neighbor_search == NeighborSearch::spatial_grid
         ? "grid" : "all-pairs";
+    result.controller = controller_ablation_name(options.controller);
     result.drone_count = options.drones;
     result.scenario = options.scenario;
     result.scenario_loop = options.scenario_loop;
@@ -192,6 +193,7 @@ void write_run_metadata(
     picojson::object configuration;
     configuration["backend"] = picojson::value(metadata.backend);
     configuration["neighbor_search"] = picojson::value(metadata.neighbor_search);
+    configuration["controller"] = picojson::value(metadata.controller);
     configuration["drone_count"] = picojson::value(static_cast<double>(metadata.drone_count));
     configuration["scenario"] = picojson::value(metadata.scenario);
     configuration["scenario_loop"] = picojson::value(metadata.scenario_loop);

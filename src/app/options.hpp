@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 
+#include "core/ablation.hpp"
 #include "core/backend.hpp"
 
 namespace drone {
@@ -19,6 +20,7 @@ enum class BackendSelection {
 struct RunnerOptions {
     BackendSelection backend = BackendSelection::automatic;
     NeighborSearch neighbor_search = NeighborSearch::spatial_grid;
+    ControllerAblation controller = ControllerAblation::apf_full;
     std::size_t drones = 25;
     double duration = 0.0;
     std::uint64_t seed = 42;
