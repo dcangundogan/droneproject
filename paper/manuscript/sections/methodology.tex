@@ -1,1 +1,342 @@
-% methodology section — placeholder. No prose yet; skeleton build only (task 9).
+\section{Experimental Methodology}
+\label{sec:methodology}
+
+\subsection{Hardware manifest and single-machine limitation}
+\label{sec:hardware}
+
+Every measurement reported in this manuscript comes from one machine: an AMD
+Ryzen~7 7840HS (16 logical cores), 31.3~GiB of system memory, and an NVIDIA
+GeForce RTX~4070 Laptop GPU (8{,}188~MiB) running Windows~11~Pro build
+10.0.26200. CUDA builds use toolkit 12.9 (\texttt{nvcc} V12.9.86) through the
+\texttt{windows-cuda} CMake preset (Visual Studio~17~2022, x64, Release,
+MSVC~19.44.35219.0); no result in this manuscript generalizes to other
+hardware, and this limitation is restated wherever a wall-clock or throughput
+number is reported.
+
+The NVIDIA display driver differs across the evidence this manuscript draws
+on, because it was updated on the host machine between measurement phases,
+not because the two figures disagree about one machine's state. The CPU/CUDA
+parity gate (Section~\ref{sec:arch-parity}) and the renderer acceptance
+evidence it reuses were captured under driver~610.74; the ablation and
+density campaign (Section~\ref{sec:ablations}--\ref{sec:completion-gate}) and
+the end-to-end throughput sweep (Section~\ref{sec:throughput-methodology})
+were captured under driver~616.56, after that update. Both driver versions
+are genuine records of the same physical machine at different points in
+time; neither is treated as authoritative over the other, and no comparison
+in this manuscript is drawn across the two driver versions without noting
+which measurement used which.
+
+\subsection{The ablations, and how each was proved inert}
+\label{sec:ablations}
+
+The ablation axis varies individual terms of the single controller family
+described in Section~\ref{sec:arch-controller} and introduces no new
+controller code or control law: \texttt{apf-full} is the unmodified
+controller; \texttt{apf-no-tangent} zeros the obstacle tangential-steering
+gain (default 8.0); \texttt{apf-no-lookahead} zeros the obstacle lookahead
+time used to sample the signed-distance field ahead of the drone (default
+0.4~s); \texttt{apf-no-closing-rate} zeros the closing-rate approach boost on
+both the drone-drone and the obstacle repulsion terms (defaults 1.5 and 3.5
+respectively); and \texttt{apf-naive} zeros all four of the above knobs at
+once. These remain, throughout, ablations of one APF controller family; no
+table, figure or statement in this manuscript describes them as separate
+baseline algorithms or as a multi-algorithm control platform.
+
+Each ablation is a configuration variant supplied once, at construction, to
+the single \texttt{SimulationConfig} object that \texttt{Simulation} passes
+to both the CPU controller and the CUDA control kernel, so an ablation
+reaches both execution paths by construction rather than by a per-backend
+implementation. This was not merely asserted: each non-default ablation was
+required to satisfy two obligations before entering the campaign matrix.
+First, an inertness obligation: on a fixture constructed to exercise only the
+ablated term, the ablated command had to be bit-identical to an independent
+reference expression that omits the term entirely. Second, a liveness
+obligation: on the same fixture class, the ablated command had to differ from
+the default-configuration command by a stated margin (at least 0.10~m/s for
+the tangent, closing-rate and naive ablations; a qualitative present-versus-zero
+obstacle-term contrast for the lookahead ablation). The liveness obligation
+is what makes the test evidence rather than tautology: a fixture that never
+exercised the ablated term would satisfy inertness trivially. Both
+obligations were checked on both backends -- directly against the CPU
+controller, and against the CUDA device controller through the same parity
+harness used for backend agreement.
+
+Because an ablation that silently applied on one backend and not the other
+would make every CUDA cell of the campaign wrong without producing any
+visible symptom, each of the four non-default ablations was additionally run
+once through the full CPU/CUDA parity gate at $N=100$, $H=60$~s, seed~42, the
+\texttt{patrol} scenario and the same two spherical obstacles used by the
+unablated parity gate, against the unmodified precommitted parity bounds from
+Section~\ref{sec:arch-parity}. All four ablation parity cells passed with no
+discrete mismatch and no threshold-ambiguous checkpoint before any campaign
+block that varies seeds or agent count was run.
+
+\subsection{Scenarios, density configurations, and swarm size}
+\label{sec:scenarios}
+
+Two mission scenarios carry the confirmatory campaign: \texttt{patrol}
+(takeoff to 8~m, form a grid, then five waypoints around a $\pm45$~m box
+before returning to the origin) and \texttt{survey} (the same structure with
+an arrow formation and a $\pm40$~m box), each with a 220~s horizon set from
+the sum of each scenario's own per-step timeouts, settle times and dwell
+times. A density/stress configuration, \texttt{patrol-dense-stress}, is
+\texttt{patrol} at the same density restricted to the congested end of the
+swarm-size axis ($N\ge2{,}000$) rather than a separate scenario script,
+because none of the scenario scripts in this code base vary inter-drone
+spacing on their own -- they hold spacing constant and grow the arena as $N$
+grows.
+
+Density is therefore controlled as a configuration axis, independent of
+scenario: the \emph{dense} level pins the formation spacing at 10.8~m, an
+existing constant computed by the shipped automatic-spacing formula at its
+default $N=25$ rather than a value tuned for this campaign, chosen because it
+sits a clear margin outside the controller's avoidance radius while holding
+per-drone interaction structure constant across $N$; the \emph{sparse} level
+leaves the shipped automatic spacing in place, which grows linearly with $N$
+and therefore makes a large-$N$ swarm progressively less interacting. Any
+statement in this manuscript about behavior at a given $N$ names which of the
+two density levels produced it.
+
+The confirmatory ablation and density blocks (\texttt{patrol-dense},
+\texttt{survey-dense}, \texttt{patrol-dense-stress}) run at
+$N\in\{100,500,1{,}000,2{,}000\}$, not the full swarm-size range. This
+restriction is a scope decision made after a calibration probe found that
+essentially all wall time in any scenario containing a formation step is
+consumed by a single host-side, $O(N^3)$-time, $O(N^2)$-memory optimal
+assignment (an unfixed Hungarian-algorithm solve inside formation
+installation), identical on both backends and unrelated to the controller
+term under test; it is recorded here as a defect and carried into
+Limitations, not corrected, because correcting it would change formation
+slot assignment and invalidate the golden-trace fixtures that pin it. A
+separate scalability configuration, \texttt{apf-full} only, both backends,
+retains the full swarm-size range including $N=10{,}000$; it establishes the
+scalability results in Section~\ref{sec:results-scalability} but is outside
+the 36-comparison confirmatory family defined in
+Section~\ref{sec:confirmatory-family}.
+
+All mission runs in every confirmatory and scalability block use the spatial
+grid for neighbor search; the all-pairs neighbor search appears in this
+campaign only as a throughput axis (Section~\ref{sec:throughput-methodology}).
+The two search modes were never compared on mission \emph{outcome} in this
+work, and no claim that they agree in outcome, as opposed to throughput, is
+made here.
+
+\subsection{Seed policy}
+\label{sec:seed-policy}
+
+\texttt{Simulation} initialization follows two distinct laws depending on the
+seed value: seed~42 installs a pinned, non-jittered spawn layout, while every
+other seed value permutes spawn slots and applies $\pm0.2$~m jitter. Because
+these are not statistically exchangeable, seed~42 is excluded from every
+stochastic sample in this campaign and is reserved for the CPU/CUDA parity
+gate (Section~\ref{sec:arch-parity}) and its per-ablation checks
+(Section~\ref{sec:ablations}). Stochastic blocks (the ablation and density
+campaign) draw 30 seeds, $1001$--$1030$, each seed one separate mission
+process. The scalability block and the telemetry-cost measurement instead use
+ten repeats per cell, each again a separate process, at seeds $1001$--$1010$
+-- a prefix of the 30, so a scalability or telemetry-cost comparison across
+backends is paired on identical seed values.
+
+The throughput sweeps in Section~\ref{sec:throughput-methodology} use a
+different repeat mechanism and, as a consequence, a different relationship to
+this seed policy. They pass a single \texttt{--seed 1001} value on the
+command line and rely on \texttt{swarm-benchmark}'s own in-process
+\texttt{--repeats 10}, which reconstructs \texttt{Simulation} ten times
+within one process rather than launching ten seeded processes. This seed
+policy governs initial conditions for runs constructed through
+\texttt{drone-sim}'s mission path, where a non-42 seed genuinely permutes and
+jitters the spawn layout as just described. It does \emph{not} extend to
+\texttt{swarm-benchmark}'s end-to-end benchmark mode: that instrument's
+\texttt{measure\_end\_to\_end\_repeat} routine never forwards its
+\texttt{--seed} option into the \texttt{Simulation} constructor it builds, so
+every \texttt{Simulation} it constructs uses the library's default seed of 42
+regardless of the value requested on the command line
+(\texttt{src/sim/simulation.hpp:25--36}). The single \texttt{--seed 1001}
+value recorded against the throughput sweeps therefore reaches those sweeps'
+CSVs and metadata sidecars as run-identity metadata only, and does not alter
+initial conditions; the ten in-process repeats recorded per throughput cell
+vary only in machine-timing noise and the cost of reconstructing
+\texttt{Simulation} from scratch, never in sampling variance over
+trajectories. This is a pre-existing property of the benchmark instrument,
+not a defect introduced by this work, and it applies equally to the earlier
+CPU-only throughput figures it superseded
+(Section~\ref{sec:throughput-methodology}).
+
+\subsection{Success criteria and the completion gate}
+\label{sec:success-criteria}
+
+Six per-run criteria are computed from each run's metrics record. S2a (no
+collision) uses the pinned legacy contact trigger, an exact centre-to-centre
+distance below 0.3~m; S2b (conservative contacts) uses a separate,
+larger conservative-contact distance of 0.654~m
+($2\times(\mathrm{arm\ length}+\mathrm{propeller\ diameter}/2)$) and is
+reported without a pass/fail gate. These two collision counters are never
+interchanged, and any collision number in this manuscript names which of the
+two thresholds produced it. S3 (terminal formation quality) requires a final
+average formation error at or below the scenario's own 3.0~m waypoint
+tolerance. S5 (mean path length) and S6 (separation floor, density/stress
+configuration only, computed over exact-flagged separation samples) are
+reported as comparative and diagnostic metrics with no pass/fail gate of
+their own; a cell in which fewer than half of its separation samples carry
+an exact flag is reported as \texttt{separation\_not\_assessable} rather than
+given a numeric value.
+
+S1 (mission completed) and S4 (no deadlock) were defined, measured, and
+corrected before any confirmatory block ran, and the correction is reported
+here because it determines how those two criteria are read throughout this
+manuscript. As originally specified, S1 was satisfied whenever a run reached
+its horizon with \texttt{completion\_status} marked \texttt{completed} --
+which the scenario runner sets whenever a mission step is consumed, whether
+by reaching its own completion gate \emph{or} by that step's timeout
+expiring. A calibration probe showed every one of its twelve cells
+completing with an identical completion time equal to the sum of every
+step's timeout, settle and dwell interval: no step in any calibration cell
+ever reached its own gate, so the original S1 measured survival to the
+horizon, not mission success. S4 had the same defect from the opposite
+direction: its deadlock proxy compared formation error against a tolerance
+that is only meaningful once the swarm is in a formation-error phase, so a
+motionless, correctly hovering swarm during takeoff read as deadlocked at
+every calibration cell. Both were corrected, before any seed- or
+agent-count-varying campaign block ran, to read each step's own completion
+gate directly through the same \texttt{ISwarmControl::completion} evaluation
+the scenario runner already performs, rather than recomputing a proxy from a
+different quantity. No numeric threshold changed in either correction: S1's
+220~s bound and S4's 0.10~m/s / 0.25~m / 5.0~s constants are unchanged.
+
+\subsection{Statistical method}
+\label{sec:statistics}
+
+\paragraph{Aggregation levels.} Three levels are never mixed. A \emph{sample}
+is one metrics row (autocorrelated within a run and never treated as an
+independent replicate); a \emph{run} is one process, reduced to a single
+value per outcome (S1/S4 as 0/1, S5 as the final mean path length, S6 as the
+run minimum over exact-flagged samples, and so on); a \emph{cell} is the set
+of runs sharing every axis value except seed, over which statistics are
+computed with $n$ equal to the retained repeat count.
+
+\paragraph{Interval definitions.} Two confidence-interval definitions exist
+in the analysis toolchain, and they are not interchangeable. \texttt{group\_ci95}
+is a normal-approximation half-width retained only for schema compatibility
+with the earlier P2 experiment-infrastructure tooling; it is emitted by the
+aggregation script but is not used in any table or figure in this
+manuscript. \texttt{group\_ci95\_t} is the Student-t interval at 95\% confidence,
+with $n-1$ degrees of freedom and the $n-1$-denominator sample standard
+deviation. \textbf{Every interval reported in every table and figure in this
+manuscript is \texttt{group\_ci95\_t}.} For a binary outcome ($k$ of $n$),
+proportions instead use a Wilson score interval, chosen because it remains
+well behaved at $\hat p=0$ and $\hat p=1$ -- exactly where the observed
+success rates in this campaign sit (Section~\ref{sec:completion-gate}).
+
+\paragraph{Comparisons.} Every ablation is compared against \texttt{apf-full}
+at matched $N$, scenario, density, backend and seed set. The primary test for
+a continuous outcome is Welch's unequal-variance $t$-test, reported as a
+difference of means with a 95\% confidence interval rather than a bare
+$p$-value, cross-checked against a tie-corrected Mann--Whitney~U test; any
+disagreement between the two tests is recorded per comparison rather than
+resolved by dropping one of them. The primary test for a binary outcome is
+Newcombe's method for the difference of two proportions, with disagreements
+inverted to produce a Holm-comparable $p$-value. Where seeds are shared
+across the two arms of a comparison, the paired difference by seed is the
+primary effect size and the unpaired Welch interval is reported alongside it
+as a conservative check.
+
+\subsection{The pre-registered confirmatory family}
+\label{sec:confirmatory-family}
+
+Multiplicity control was fixed before any comparison in the confirmatory
+campaign was measured. The confirmatory family is exactly
+\textbf{36 comparisons}: 4 ablations $\times$ 3 primary outcomes $\times$ 3
+scenario/density configurations (\texttt{patrol-dense},
+\texttt{survey-dense}, \texttt{patrol-dense-stress}), controlled by
+Holm--Bonferroni at family-wise $\alpha=0.05$. The three primary outcomes are
+S5 (mean path length), S2b (conservative contacts) and S6 (separation
+floor); this reassignment of the primary-outcome set was made, and recorded,
+after a calibration probe -- but before any of Blocks A--D that populate the
+confirmatory family were run -- once the probe established that S1 and S4
+are constant by construction (Section~\ref{sec:completion-gate}) and
+therefore carry no variance for an ablation contrast to test. No numeric
+threshold was invented to arrive at this substitution: a fractional S1
+criterion was explicitly considered and rejected, because any percentage
+threshold would necessarily have been chosen after already knowing that the
+literal, all-or-nothing criterion fails in 100\% of cells. Every comparison
+outside this 36-member family -- every secondary outcome, every
+per-agent-count breakdown, the density contrast against \texttt{apf-full},
+and the throughput measurements -- is reported with an interval but without
+a significance claim, and is labeled exploratory. A family member that could
+not be computed for a given cell reserves its rank in the Holm ordering with
+$p=1$ rather than shrinking the family.
+
+\subsection{Failure taxonomy}
+\label{sec:failure-taxonomy}
+
+Every run receives exactly one status, recorded alongside its process exit
+code and any manifest failure reason. \texttt{success}, \texttt{mission\_incomplete},
+\texttt{deadlock} and \texttt{crashed} are all \emph{included} in statistics
+-- a mission that fails a criterion is data, not an error, and excluding
+these outcomes would bias the campaign toward the results that happened to
+succeed. \texttt{timeout}, \texttt{process\_failed} and \texttt{skipped} are
+\emph{excluded} from statistics but are still reported, by cell and by
+reason, in a dedicated exclusion record; no status is ever silently dropped.
+This taxonomy was fixed before any confirmatory block ran and was not
+invoked to remove any run from this campaign's confirmatory results.
+
+\subsection{Throughput methodology}
+\label{sec:throughput-methodology}
+
+Throughput is measured by a separate instrument, \texttt{swarm-benchmark
+--mode end-to-end}, from the mission campaign described above, and follows
+its own precommitted methodology statement: it constructs the real
+\texttt{Simulation}, issues a takeoff command, discards warm-up samples, and
+times subsequent calls to \texttt{Simulation::step()}, where each sample
+advances one 0.020~s control tick and its five 0.004~s physics substeps.
+Both backends are timed with \texttt{steady\_clock}; a CUDA sample is closed
+only after \texttt{cudaDeviceSynchronize}, so every reported figure is wall
+time inclusive of submission and completion rather than CUDA-event kernel
+time, and every reported real-time factor (RTF) therefore has an
+unambiguous wall-time denominator. Warm-up samples are never included in a
+reported statistic, and every repeat reconstructs the whole \texttt{Simulation}
+object from scratch rather than reusing state across repeats. Percentiles
+use R-7 linear interpolation, standard deviation uses the $n-1$ sample
+estimator, and $\mathrm{RTF} = (n\cdot 0.02\ \mathrm{s}) /
+(\sum_i x_i / 1000)$ for $n$ samples of wall time $x_i$ in milliseconds. This
+measurement does not validate, and is never described as validating, the
+legacy $N=1{,}250$ simplified-backend dispatch threshold; where a crossover
+between backends is visible in the data, it is reported only as a new,
+separately derived quantity with its own swarm-size grid.
+
+As established in Section~\ref{sec:seed-policy}, \texttt{--seed} does not
+seed the simulation in this end-to-end benchmark mode: every repeat of a
+throughput cell simulates the identical scripted trajectory, and its
+repeat-to-repeat spread reflects machine-timing noise and reconstruction
+cost, not sampling variance over initial conditions. Two backend arms are
+swept at $N\in\{100,500,1{,}000,2{,}000,10{,}000\}$ for the spatial-grid
+search and $N\in\{100,500,1{,}000,2{,}000\}$ for all-pairs search (all-pairs
+was not swept at $N=10{,}000$; its quadratic per-tick cost makes that cell
+uninformative at that size, and this is a recorded scope decision rather
+than a missing measurement). An earlier CPU-only version of this sweep could
+not measure the GPU arm at all, for reasons unrelated to the hardware
+described in Section~\ref{sec:hardware}; the two-backend sweep used
+throughout this manuscript supersedes that earlier CPU-only figure under the
+identical methodology stated in this section, and its genuineness as a
+distinct two-backend measurement is corroborated by an independent
+regression test that constructs both backends in one process and asserts
+that the GPU mean stays below 90\% of the CPU mean at $N=2{,}000$.
+
+\subsection{Scope: no mission-success claim}
+\label{sec:completion-gate}
+
+S1 and S4 were constant across all 2{,}100 runs of the confirmatory and
+scalability campaign, because the completion gate they depend on
+(\texttt{completion\_reached}) is all-or-nothing -- it is satisfied only when
+every live, armed drone in the swarm is simultaneously within tolerance, and
+under active inter-drone repulsion at any of the swarm sizes tested, at least
+one drone is essentially always outside that tolerance, so the gate never
+closes. This is a property of the gate's design at swarm scale, not a result
+this campaign's ablation, density or scenario axes were varying: S1 was 0 in
+every one of the 80 assessable cells in the campaign, at every controller,
+scenario, density level and backend. S1 and S4 are consequently reported
+throughout this manuscript strictly as secondary diagnostics, and
+\textbf{this work supports no mission-success claim of any kind}. The
+substantive, varying evidence about what the ablated controller terms do is
+carried instead by S2b, S5 and S6, the three outcomes that make up the
+confirmatory family in Section~\ref{sec:confirmatory-family}.
