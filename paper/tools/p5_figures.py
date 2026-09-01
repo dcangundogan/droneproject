@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 import p4_figures
@@ -40,10 +41,21 @@ import p4_figures
 from p4_figures import (  # noqa: F401
     Figure, read_rows, scalability, distributions, forest, dilution)
 
+# aggregate_metrics is pure stdlib (Fraction/math only, no matplotlib), so
+# these reductions stay importable -- and testable -- on a machine with no
+# plotting stack, same as everything else in this module below build_all.
+from aggregate_metrics import exact_mean, student_t_half_width
+
 
 FORMAT = 'pdf'
 REPO_ROOT = Path(__file__).resolve().parents[2]
 P4_AGGREGATE = 'docs/evidence/p4-aggregate'
+P5_THROUGHPUT = 'docs/evidence/p5-raw/throughput'
+BLOCK_D_RAW = 'docs/evidence/p4-raw/block-d'
+GRID_SOURCE = '{}/end-to-end-grid.csv'.format(P5_THROUGHPUT)
+ALL_PAIRS_SOURCE = '{}/end-to-end-all-pairs.csv'.format(P5_THROUGHPUT)
+TELEMETRY_ON_SOURCE = '{}/telemetry-on/index.csv'.format(BLOCK_D_RAW)
+TELEMETRY_OFF_SOURCE = '{}/telemetry-off/index.csv'.format(BLOCK_D_RAW)
 
 
 def require_committed_source(path):
@@ -137,6 +149,310 @@ def _p4_renderer(name):
 
 
 RENDERERS = {spec.name: _p4_renderer(spec.name) for spec in p4_figures.FIGURES}
+
+
+# --- Task 4: throughput, RTF and telemetry-cost figures -------------------
+#
+# f6-throughput and f7-rtf read P5 Task 2's two end-to-end sweeps
+# (docs/evidence/p5-throughput.md is the binding source). f8-telemetry reads
+# the two raw Block D indexes rather than
+# docs/evidence/p4-aggregate/block-d/run-outcomes.csv: that aggregate carries
+# outcomes and coverage only (p4_statistics.RUN_FIELDS has no wall-time
+# column), never per-run wall times, so the telemetry-cost figure is sourced
+# from the raw indexes, which do (Ruling 1).
+
+def _number(value):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _count(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def steady_state_basis(search, backend, drones):
+    """Which repeats back one (search, backend, N) throughput/RTF cell.
+
+    docs/evidence/p5-throughput.md ("First-repeat effect on the GPU arm")
+    documents four GPU cells whose repeat 1 is a large, undiagnosed timing
+    outlier relative to repeats 2-10: grid N=2,000/10,000 and all-pairs
+    N=1,000/2,000. Plotting those from the published aggregate (which
+    includes repeat 1) folds that outlier into the mean and reads as a false
+    RTF-vs-N trend -- see the same document's "Steady-state figures"
+    section, which is why this figure exists at all. Those four cells must
+    read repeats 2-10 instead.
+
+    The CPU all-pairs N=1,000 cell carries a separate, smaller anomaly
+    ("A separate, smaller effect on the CPU arm at all-pairs N=1,000"):
+    repeats 1-2 cluster low, repeats 3-10 cluster high. Its repeats-2-10
+    column still blends repeat 2's low value in with the eight high repeats
+    (the document's footnote below the all-pairs table), so this one cell
+    needs repeats 3-10, not repeats 2-10.
+
+    Every other cell -- including the five unaffected GPU cells at grid
+    N=100/500/1,000 and all-pairs N=100/500 -- uses all ten repeats, which is
+    arithmetically the published aggregate (equal-sized 200-sample repeats,
+    so the grand mean over 2,000 pooled samples equals the mean of the ten
+    per-repeat means).
+    """
+    if backend == 'gpu' and (
+            (search == 'grid' and drones in (2000, 10000)) or
+            (search == 'all-pairs' and drones in (1000, 2000))):
+        return 'repeats 2-10 (steady state)', range(2, 11)
+    if backend == 'cpu' and search == 'all-pairs' and drones == 1000:
+        return 'repeats 3-10 (steady state)', range(3, 11)
+    return 'all repeats 1-10 (aggregate)', range(1, 11)
+
+
+@dataclass(frozen=True)
+class ThroughputPoint:
+    drone_count: int
+    mean_ms: float
+    low_ms: float
+    high_ms: float
+    rtf: float
+    basis: str
+
+
+def _repeat_means(rows, search, backend, drones):
+    _, included = steady_state_basis(search, backend, drones)
+    included_repeats = set(str(repeat) for repeat in included)
+    values = []
+    for row in rows:
+        if row.get('search') != search or row.get('backend') != backend:
+            continue
+        if _count(row.get('drones')) != drones:
+            continue
+        if row.get('repeat') not in included_repeats:
+            continue
+        if row.get('status') != 'ok':
+            continue
+        value = _number(row.get('mean_ms'))
+        if value is not None:
+            values.append(value)
+    return values
+
+
+def throughput_series(grid_rows, all_pairs_rows):
+    """Per (backend, search) list of ThroughputPoint, ordered by N.
+
+    The mean and its Student-t 95% interval are computed across the
+    included per-repeat mean_ms values -- an interval on the mean of repeat
+    means, not the within-run stddev p4_figures.scalability's siblings warn
+    against elsewhere. RTF follows the design record's definition
+    (docs/p4-campaign-design.md Sec 6.4, quoted verbatim in
+    docs/evidence/p5-throughput.md): 20 / mean_ms, since RTF =
+    (n*0.02) / (sum_ms/1000) = 20/mean_ms for n samples averaging mean_ms.
+    """
+    series = {}
+    for search, rows in (('grid', grid_rows), ('all-pairs', all_pairs_rows)):
+        drone_counts = sorted(set(
+            count for count in (_count(row.get('drones')) for row in rows)
+            if count is not None))
+        for backend in ('cpu', 'gpu'):
+            points = []
+            for drones in drone_counts:
+                values = _repeat_means(rows, search, backend, drones)
+                if not values:
+                    continue
+                basis, _ = steady_state_basis(search, backend, drones)
+                mean = exact_mean(values)
+                half = student_t_half_width(values)
+                if isinstance(half, str):
+                    low, high = mean, mean
+                else:
+                    low, high = mean-half, mean+half
+                points.append(ThroughputPoint(drones, mean, low, high, 20.0/mean, basis))
+            if points:
+                series[(backend, search)] = points
+    return series
+
+
+def telemetry_pairs(on_rows, off_rows, backends=('cpu', 'gpu'),
+                    drone_counts=(100, 500, 1000, 2000, 10000)):
+    """Per (backend, N, 'on'|'off') list of the ten per-seed wall_seconds.
+
+    Paired by `requested_backend`, not `backend` (Ruling 1): the
+    telemetry-off arm writes no metrics CSV and no sidecar, so the resolved
+    backend name is never filled in and its `backend` column still carries
+    the requested label (e.g. 'gpu' rather than 'cuda'). Pairing on `backend`
+    would silently drop every telemetry-off GPU row. Returns groups in
+    backend/N/on-then-off order, each a (backend, drones, 'on'|'off',
+    [wall_seconds...]) tuple, ready for one box per cell -- never a bar of
+    the ten means.
+    """
+    groups = []
+    for backend in backends:
+        for drones in drone_counts:
+            for label, rows in (('on', on_rows), ('off', off_rows)):
+                values = []
+                for row in rows:
+                    if row.get('requested_backend') != backend:
+                        continue
+                    if _count(row.get('drone_count')) != drones:
+                        continue
+                    if row.get('status') != 'success':
+                        continue
+                    value = _number(row.get('wall_seconds'))
+                    if value is not None:
+                        values.append(value)
+                if values:
+                    groups.append((backend, drones, label, values))
+    return groups
+
+
+THROUGHPUT_CAPTION = (
+    'P5 Task 2 end-to-end throughput sweeps (docs/evidence/p5-throughput.md), '
+    'grid and all-pairs neighbor search, CPU and GPU backends, N in '
+    '{100, 500, 1,000, 2,000, 10,000} for grid and {100, 500, 1,000, 2,000} '
+    'for all-pairs -- all-pairs has no N=10,000 cell, a recorded absence, '
+    'not missing data. Points are the mean of each cell\'s per-repeat '
+    'mean ms/step values; bars are the across-repeat Student-t 95% interval '
+    'on that mean, not the within-run stddev. Four GPU cells (grid '
+    'N=2,000/10,000; all-pairs N=1,000/2,000) are drawn from repeats 2-10 '
+    'only, and the CPU all-pairs N=1,000 cell from repeats 3-10 only -- both '
+    'documented, undiagnosed first-repeat timing effects that would '
+    'otherwise read as a trend (see "Steady-state figures" and its footnote '
+    'in the source record). Every other cell uses all ten repeats. Single '
+    'machine throughout (docs/evidence/p0-baseline.md); no number here '
+    'generalizes to other hardware.')
+
+RTF_CAPTION = (
+    'Real-time factor (RTF = 20 / mean ms-per-step) against swarm size N, '
+    'from the same P5 Task 2 sweeps and the same repeat basis as '
+    'f6-throughput.pdf -- see that caption for the per-cell steady-state '
+    'rule. The horizontal line marks RTF = 1 (real time). This measurement '
+    'does not validate claim C11\'s N=1,250 legacy dispatch threshold and is '
+    'not reported as an end-to-end crossover or a parity result for that '
+    'claim: C11 was derived from a different, simplified ISwarmBackend '
+    'microbenchmark, not this full Simulation::step() path (see '
+    'docs/evidence/p5-throughput.md, "A crossover appears -- and it is '
+    'explicitly not C11"). Single machine throughout '
+    '(docs/evidence/p0-baseline.md); no number here generalizes to other '
+    'hardware.')
+
+TELEMETRY_CAPTION = (
+    'Box plots of the ten per-seed wall_seconds values per (backend, N, '
+    'telemetry on/off) cell, from the two raw Block D indexes -- '
+    'docs/evidence/p4-aggregate/block-d/run-outcomes.csv carries outcomes '
+    'and coverage only, never per-run wall time. The telemetry-on and '
+    'telemetry-off arms are paired by requested_backend, not backend: with '
+    'telemetry disabled no metrics CSV or sidecar is written, so the '
+    'resolved backend name (e.g. "cuda") is never filled in and the '
+    'telemetry-off row still carries the requested label ("gpu") in its own '
+    'backend column. Boxes are quartiles with the median line and 1.5 IQR '
+    'whiskers over the individual per-seed runs; outliers are drawn. No bar '
+    'of the ten means appears in this figure. Single machine throughout '
+    '(docs/evidence/p0-baseline.md); no number here generalizes to other '
+    'hardware.')
+
+NEW_FIGURES = (
+    Figure(
+        name='f6-throughput',
+        title='End-to-end throughput against swarm size, both backends and search modes',
+        sources=(GRID_SOURCE, ALL_PAIRS_SOURCE),
+        caption=THROUGHPUT_CAPTION),
+    Figure(
+        name='f7-rtf',
+        title='Real-time factor against swarm size, both backends and search modes',
+        sources=(GRID_SOURCE, ALL_PAIRS_SOURCE),
+        caption=RTF_CAPTION),
+    Figure(
+        name='f8-telemetry',
+        title='Telemetry on/off wall-time cost, per backend and swarm size',
+        sources=(TELEMETRY_ON_SOURCE, TELEMETRY_OFF_SOURCE),
+        caption=TELEMETRY_CAPTION),
+)
+
+FIGURES = FIGURES + NEW_FIGURES
+
+_SEARCH_LINESTYLE = {'grid': '-', 'all-pairs': '--'}
+_SEARCH_MARKER = {'grid': 'o', 'all-pairs': 's'}
+_BACKEND_COLOR = {'cpu': 'C0', 'gpu': 'C1'}
+
+
+def _render_throughput(pyplot, spec, root, output):
+    grid_rows = read_rows(root/spec.sources[0])
+    all_pairs_rows = read_rows(root/spec.sources[1])
+    series = throughput_series(grid_rows, all_pairs_rows)
+    figure, axis = pyplot.subplots(figsize=(6.4, 4.6))
+    for backend, search in sorted(series):
+        points = series[(backend, search)]
+        counts = [point.drone_count for point in points]
+        means = [point.mean_ms for point in points]
+        lower = [point.mean_ms-point.low_ms for point in points]
+        upper = [point.high_ms-point.mean_ms for point in points]
+        axis.errorbar(counts, means, yerr=[lower, upper], capsize=2, markersize=4,
+                      marker=_SEARCH_MARKER[search], linestyle=_SEARCH_LINESTYLE[search],
+                      color=_BACKEND_COLOR[backend],
+                      label='{} / {}'.format(backend, search))
+    axis.set_xscale('log')
+    axis.set_yscale('log')
+    axis.set_xlabel('swarm size N')
+    axis.set_ylabel('mean ms/step')
+    axis.legend(fontsize=7)
+    figure.suptitle(spec.title)
+    figure.savefig(output/(spec.name+'.pdf'), format='pdf',
+                    metadata={'Creator': 'p5_figures'})
+    pyplot.close(figure)
+
+
+def _render_rtf(pyplot, spec, root, output):
+    grid_rows = read_rows(root/spec.sources[0])
+    all_pairs_rows = read_rows(root/spec.sources[1])
+    series = throughput_series(grid_rows, all_pairs_rows)
+    figure, axis = pyplot.subplots(figsize=(6.4, 4.6))
+    for backend, search in sorted(series):
+        points = series[(backend, search)]
+        counts = [point.drone_count for point in points]
+        rtf = [point.rtf for point in points]
+        axis.plot(counts, rtf, marker=_SEARCH_MARKER[search],
+                  linestyle=_SEARCH_LINESTYLE[search], color=_BACKEND_COLOR[backend],
+                  markersize=4, label='{} / {}'.format(backend, search))
+    axis.axhline(1.0, color='black', linewidth=0.8, linestyle=':')
+    axis.set_xscale('log')
+    axis.set_xlabel('swarm size N')
+    axis.set_ylabel('RTF (simulated / wall time)')
+    axis.legend(fontsize=7)
+    figure.suptitle(spec.title)
+    figure.savefig(output/(spec.name+'.pdf'), format='pdf',
+                    metadata={'Creator': 'p5_figures'})
+    pyplot.close(figure)
+
+
+def _render_telemetry(pyplot, spec, root, output):
+    on_rows = read_rows(root/spec.sources[0])
+    off_rows = read_rows(root/spec.sources[1])
+    backends = ('cpu', 'gpu')
+    figure, axes = pyplot.subplots(1, len(backends), figsize=(11, 4.4))
+    for axis, backend in zip(axes, backends):
+        groups = telemetry_pairs(on_rows, off_rows, backends=(backend,))
+        labels = ['N={} {}'.format(drones, label) for _, drones, label, _ in groups]
+        values = [values for _, _, _, values in groups]
+        if values:
+            axis.boxplot(values, whis=1.5, showfliers=True,
+                        flierprops=dict(marker='.', markersize=3, alpha=0.4),
+                        medianprops=dict(linewidth=1.4))
+            axis.set_xticks(range(1, len(labels)+1))
+            axis.set_xticklabels(labels, rotation=60, ha='right', fontsize=7)
+        axis.set_title(backend, loc='left')
+        axis.set_ylabel('wall time per run (s)')
+    figure.suptitle(spec.title)
+    figure.savefig(output/(spec.name+'.pdf'), format='pdf',
+                    metadata={'Creator': 'p5_figures'})
+    pyplot.close(figure)
+
+
+RENDERERS.update({
+    'f6-throughput': _render_throughput,
+    'f7-rtf': _render_rtf,
+    'f8-telemetry': _render_telemetry,
+})
 
 
 def _style(pyplot):

@@ -57,6 +57,143 @@ class Contract(unittest.TestCase):
             self.assertIsInstance(spec, p4_figures.Figure)
 
 
+class NewFigures(unittest.TestCase):
+    def test_the_three_new_figures_are_declared(self):
+        names = {spec.name for spec in figures.FIGURES}
+        self.assertIn('f6-throughput', names)
+        self.assertIn('f7-rtf', names)
+        self.assertIn('f8-telemetry', names)
+
+    def test_throughput_figures_read_the_p5_sweeps_not_block_d(self):
+        # P4 Block D's GPU arm is empty; superseded by docs/evidence/p5-raw.
+        for name in ('f6-throughput', 'f7-rtf'):
+            spec = next(s for s in figures.FIGURES if s.name == name)
+            self.assertTrue(any('p5-raw/throughput' in s for s in spec.sources))
+            self.assertFalse(any('block-d/benchmark' in s for s in spec.sources))
+
+    def test_telemetry_figure_reads_the_raw_block_d_indexes_not_run_outcomes(self):
+        # docs/evidence/p4-aggregate/block-d/run-outcomes.csv has no wall-time
+        # column (p4_statistics.RUN_FIELDS carries outcomes and coverage
+        # only) -- Ruling 1 redirects this figure to the two raw indexes,
+        # which carry wall_seconds per seed.
+        spec = next(s for s in figures.FIGURES if s.name == 'f8-telemetry')
+        self.assertTrue(any('telemetry-on/index.csv' in s for s in spec.sources))
+        self.assertTrue(any('telemetry-off/index.csv' in s for s in spec.sources))
+        self.assertFalse(any('run-outcomes.csv' in s for s in spec.sources))
+
+    def test_rtf_caption_disclaims_c11_validation(self):
+        spec = next(s for s in figures.FIGURES if s.name == 'f7-rtf')
+        self.assertIn('C11', spec.caption)
+        self.assertIn('1,250', spec.caption)
+
+    def test_telemetry_caption_states_the_requested_backend_pairing_rule(self):
+        spec = next(s for s in figures.FIGURES if s.name == 'f8-telemetry')
+        self.assertIn('requested_backend', spec.caption)
+
+
+def _throughput_row(**overrides):
+    row = dict(schema_version='p1-v1', mode='end-to-end', backend='cpu',
+               search='grid', drones='1000', seed='1001', repeat='1',
+               samples='200', warmup='20',
+               simulated_seconds_per_sample='0.020000000', mean_ms='1.0',
+               median_ms='1.0', p95_ms='1.0', p99_ms='1.0', stddev_ms='0.1',
+               min_ms='0.9', max_ms='1.1', rtf='20.0', status='ok')
+    row.update(overrides)
+    return row
+
+
+def _telemetry_row(**overrides):
+    row = dict(run_id='r', requested_backend='cpu', backend='cpu',
+               drone_count='100', scenario='none', seed='1001',
+               neighbor_search='grid', process_exit_code='0', status='success',
+               metrics_path='', manifest_path='', stdout_path='', stderr_path='',
+               controller='apf-full', formation_spacing='10.8', block='D',
+               telemetry='on', wall_seconds='0.5', attempted_utc='')
+    row.update(overrides)
+    return row
+
+
+class Reductions(unittest.TestCase):
+    def test_steady_state_basis_flags_the_four_gpu_cells_and_the_cpu_cell(self):
+        flagged_repeats2_10 = [
+            ('grid', 'gpu', 2000), ('grid', 'gpu', 10000),
+            ('all-pairs', 'gpu', 1000), ('all-pairs', 'gpu', 2000),
+        ]
+        for search, backend, drones in flagged_repeats2_10:
+            label, repeats = figures.steady_state_basis(search, backend, drones)
+            self.assertEqual(list(repeats), list(range(2, 11)), (search, backend, drones))
+            self.assertNotIn('aggregate', label)
+
+        label, repeats = figures.steady_state_basis('all-pairs', 'cpu', 1000)
+        self.assertEqual(list(repeats), list(range(3, 11)))
+
+        # Everything else -- including the unaffected GPU cells and the CPU
+        # grid cells -- uses all ten repeats.
+        for search, backend, drones in [('grid', 'cpu', 1000), ('grid', 'gpu', 100),
+                                        ('all-pairs', 'gpu', 100), ('grid', 'cpu', 10000)]:
+            label, repeats = figures.steady_state_basis(search, backend, drones)
+            self.assertEqual(list(repeats), list(range(1, 11)), (search, backend, drones))
+
+    def test_throughput_series_excludes_repeat_one_on_a_flagged_gpu_cell(self):
+        rows = [_throughput_row(backend='gpu', search='grid', drones='2000',
+                                repeat=str(r), mean_ms=str(1000.0 if r == 1 else 1.0))
+                for r in range(1, 11)]
+        series = figures.throughput_series(rows, [])
+        points = series[('gpu', 'grid')]
+        self.assertEqual(len(points), 1)
+        # Repeat 1's outlier mean_ms=1000.0 must be excluded by the basis rule.
+        self.assertAlmostEqual(points[0].mean_ms, 1.0)
+        self.assertAlmostEqual(points[0].rtf, 20.0)
+
+    def test_throughput_series_uses_all_repeats_on_an_unflagged_cell(self):
+        rows = [_throughput_row(backend='cpu', search='grid', drones='100',
+                                repeat=str(r), mean_ms='2.0') for r in range(1, 11)]
+        series = figures.throughput_series(rows, [])
+        points = series[('cpu', 'grid')]
+        self.assertEqual(points[0].mean_ms, 2.0)
+        self.assertEqual(points[0].low_ms, 2.0)
+        self.assertEqual(points[0].high_ms, 2.0)
+
+    def test_throughput_series_orders_by_drone_count_and_ignores_the_aggregate_row(self):
+        rows = []
+        for drones in (1000, 100):
+            for r in range(1, 11):
+                rows.append(_throughput_row(backend='cpu', search='grid',
+                                            drones=str(drones), repeat=str(r),
+                                            mean_ms=str(float(drones))))
+            rows.append(_throughput_row(backend='cpu', search='grid',
+                                        drones=str(drones), repeat='aggregate',
+                                        mean_ms='999999.0'))
+        series = figures.throughput_series(rows, [])
+        points = series[('cpu', 'grid')]
+        self.assertEqual([p.drone_count for p in points], [100, 1000])
+        self.assertEqual(points[0].mean_ms, 100.0)
+
+    def test_telemetry_pairs_by_requested_backend_not_backend(self):
+        # The telemetry-off arm never writes a metrics sidecar, so its
+        # resolved `backend` column stays at the requested label ('gpu'),
+        # not the resolved one ('cuda') the telemetry-on arm records.
+        on_rows = [_telemetry_row(requested_backend='gpu', backend='cuda',
+                                  drone_count='500', wall_seconds=str(v))
+                   for v in (1.0, 1.1)]
+        off_rows = [_telemetry_row(requested_backend='gpu', backend='gpu',
+                                   drone_count='500', wall_seconds=str(v))
+                    for v in (0.5, 0.6)]
+        groups = figures.telemetry_pairs(on_rows, off_rows, backends=('gpu',),
+                                         drone_counts=(500,))
+        self.assertEqual([(b, n, label) for b, n, label, _ in groups],
+                         [('gpu', 500, 'on'), ('gpu', 500, 'off')])
+        self.assertEqual(groups[0][3], [1.0, 1.1])
+        self.assertEqual(groups[1][3], [0.5, 0.6])
+
+    def test_telemetry_pairs_skips_a_non_success_run(self):
+        on_rows = [_telemetry_row(requested_backend='cpu', drone_count='100',
+                                  status='crash', wall_seconds='9.0')]
+        groups = figures.telemetry_pairs(on_rows, [], backends=('cpu',),
+                                         drone_counts=(100,))
+        self.assertEqual(groups, [])
+
+
 class Guards(unittest.TestCase):
     def test_source_outside_evidence_tree_is_rejected(self):
         with self.assertRaises(ValueError):
