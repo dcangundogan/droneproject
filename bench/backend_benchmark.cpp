@@ -266,16 +266,30 @@ void synchronize_cuda() {
 }
 
 [[nodiscard]] std::vector<double> measure_end_to_end_repeat(
-    std::size_t count, drone::NeighborSearch search, const Options& options
+    std::size_t count, drone::BackendKind kind, drone::NeighborSearch search,
+    const Options& options
 ) {
-    drone::Simulation simulation(count, search);
+    const bool cuda = kind == drone::BackendKind::cuda;
+    std::optional<drone::Simulation> simulation_storage;
+    if (cuda) {
+        simulation_storage.emplace(count, kind, search);
+    } else {
+        simulation_storage.emplace(count, search);
+    }
+    drone::Simulation& simulation = *simulation_storage;
     simulation.takeoff(10.0F);
     for (std::size_t index = 0U; index < options.warmup; ++index) simulation.step();
+#ifdef DRONE_HAS_CUDA
+    if (cuda) synchronize_cuda();
+#endif
     std::vector<double> samples;
     samples.reserve(options.samples);
     for (std::size_t index = 0U; index < options.samples; ++index) {
         const auto start = std::chrono::steady_clock::now();
         simulation.step();
+#ifdef DRONE_HAS_CUDA
+        if (cuda) synchronize_cuda();
+#endif
         const auto stop = std::chrono::steady_clock::now();
         samples.push_back(std::chrono::duration<double, std::milli>(stop - start).count());
     }
@@ -286,16 +300,16 @@ void add_measurements(
     std::vector<ResultRow>& rows, const Options& options, std::size_t count,
     std::string_view backend, drone::NeighborSearch search
 ) {
+    const auto kind = backend == "gpu"
+        ? drone::BackendKind::cuda : drone::BackendKind::cpu_parallel;
     std::vector<double> aggregate_samples;
     aggregate_samples.reserve(options.samples * options.repeats);
     for (std::size_t repeat = 1U; repeat <= options.repeats; ++repeat) {
         std::vector<double> samples;
         if (options.mode == Mode::backend) {
-            const auto kind = backend == "gpu"
-                ? drone::BackendKind::cuda : drone::BackendKind::cpu_parallel;
             samples = measure_backend_repeat(count, kind, search, options);
         } else {
-            samples = measure_end_to_end_repeat(count, search, options);
+            samples = measure_end_to_end_repeat(count, kind, search, options);
         }
         const auto statistics = drone::benchmark::summarize(
             samples, simulated_seconds_per_sample);
