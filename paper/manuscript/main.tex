@@ -25,12 +25,15 @@
 %      not rendered content, so claim C17 is unaffected).
 %   4. Replace the \documentclass line below with the MDPI incantation,
 %      e.g. \documentclass[Drones,article,submit,pdftex]{Definitions/mdpi}
-%      (confirm exact options against the vendored template.tex).
+%      (confirm exact options against the vendored template.tex). This is
+%      not a one-line swap: mdpi.cls also replaces the front matter --
+%      \title/\author/\maketitle below must become MDPI's own macros
+%      (\Title, \Author, \firstpage, and friends per template.tex).
 %   5. Re-run build.ps1 and confirm main.pdf still builds.
 %
 % Every \input filename below is already the name the MDPI version will
-% use, so swapping the class is the only change step 4 requires -- the
-% eight-section structure does not move.
+% use, so the eight-section structure does not move -- but step 4 above
+% touches more than the \documentclass line.
 % ============================================================================
 \documentclass[11pt]{article}
 

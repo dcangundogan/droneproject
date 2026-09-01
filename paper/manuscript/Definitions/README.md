@@ -26,5 +26,8 @@ standard `article` class as a stand-in. Before submission:
    **dependency** entry (a document class is not rendered content, so it
    does not touch claim C17).
 4. Switch the `\documentclass` line in `main.tex` to the MDPI class per the
-   instructions in that file's header comment.
+   instructions in that file's header comment. This is not a one-line
+   swap: `mdpi.cls` also replaces the front matter, so `\title`/`\author`/
+   `\maketitle` must become MDPI's own macros (`\Title`, `\Author`,
+   `\firstpage`, etc., per the vendored `template.tex`).
 5. Re-run `build.ps1` and confirm `main.pdf` still builds.

@@ -20,10 +20,13 @@ unofficial mirror). Fetching a third-party file needs the user's explicit
 go-ahead, which this non-interactive build could not request.
 
 Every `\input` filename in `main.tex` is already the name the MDPI version
-will use, so swapping the class later is mechanical: see the header comment
-in `main.tex` and `Definitions/README.md` for the exact steps (vendor the
-class into `Definitions/`, record it in `docs/asset-licenses.md` as a
-dependency, switch `\documentclass`, rebuild).
+will use, so the eight-section structure does not move when the class is
+swapped in: see the header comment in `main.tex` and `Definitions/README.md`
+for the exact steps (vendor the class into `Definitions/`, record it in
+`docs/asset-licenses.md` as a dependency, switch `\documentclass`, rebuild).
+That swap is not a one-line change, though -- `mdpi.cls` replaces the front
+matter too, so `\title`/`\author`/`\maketitle` must become MDPI's own macros
+(`\Title`, `\Author`, `\firstpage`, etc., per the vendored `template.tex`).
 
 **Do not treat any PDF built from this skeleton as submission-ready.**
 
