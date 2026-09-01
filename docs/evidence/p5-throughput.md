@@ -3,19 +3,13 @@
 Status: **complete.** Task 2 of the P5 implementation plan. This record
 supersedes the CPU-only throughput section of P4 Block D
 (`docs/evidence/p4-ablation-campaign.md`, "Block D — throughput and telemetry
-cost") with a genuine two-backend measurement.
+cost") with a genuine two-backend measurement. Single machine throughout —
+see "Hardware manifest" below; no number in this record generalizes to other
+hardware.
 
 Design record: `docs/p4-campaign-design.md` §6.4 (the throughput methodology
 statement is binding on this record too; P5 changed no methodology, only the
 defect that had prevented the GPU arm from running).
-
-All measurements come from the single machine recorded in
-`docs/evidence/p0-baseline.md` — AMD Ryzen 7 7840HS, NVIDIA GeForce RTX 4070
-Laptop GPU, CUDA toolkit 12.9, driver 616.56, Windows 10.0.26200, built with
-the `windows-cuda` Release preset. **Nothing here generalizes to other
-hardware.** Per-run hardware is carried in each sweep's
-`p1-metadata-v1` sidecar (`end-to-end-grid.csv.metadata.json`,
-`end-to-end-all-pairs.csv.metadata.json`), reproduced in full below.
 
 ## Why this record exists
 
@@ -27,15 +21,20 @@ received the requested `BackendKind`, so `--backend gpu` silently measured
 the CPU path and wrote `gpu` beside it as a label only. A sweep taken under
 that state showed CPU and GPU end-to-end means agreeing within 3% at every
 N — a fabricated agreement, since both arms were the same CPU measurement
-run twice. That sweep was discarded and never published.
+run twice. That sweep was discarded and never published; no CSV from it
+exists in this repository.
 
 Commit `217c7c898cfe9f32840b9822e5c70008f1632419` ("fix(p5): end-to-end
 benchmark measures the requested backend") threaded `BackendKind` through
 `measure_end_to_end_repeat` so the CUDA arm constructs a real
 backend-selected `Simulation` and closes each sample with
-`cudaDeviceSynchronize`, and added a regression guard
-(`p5_benchmark_cuda_end_to_end_speedup`) asserting `gpu_mean < 0.9 *
-cpu_mean` at N=2000 so this class of mislabelling cannot silently return.
+`cudaDeviceSynchronize`, and added a regression guard, ctest
+`p5_benchmark_cuda_end_to_end_speedup` (`tests/check_p5_benchmark_cuda_speedup.cmake`,
+registered in `CMakeLists.txt`), asserting `gpu_mean < 0.9 * cpu_mean` at
+N=2000 so this class of mislabelling cannot silently return. That guard is
+part of the normal test suite; run `ctest -R p5_benchmark_cuda_end_to_end_speedup`
+to re-verify the backends remain distinguishable without trusting any number
+quoted in this document.
 
 **This record supersedes P4 Block D's empty GPU arm. The cause was the
 removed stub described above — not the hardware.** The RTX 4070 Laptop GPU
@@ -45,19 +44,20 @@ could not reach it until this fix.
 
 ## Provenance
 
-Working tree was verified clean with `git status --short` (empty output)
-immediately before running either sweep. HEAD was
-`217c7c898cfe9f32840b9822e5c70008f1632419` for both runs. Each sweep's
-metadata sidecar nonetheless reports `dirty_working_tree: true` with
-`git_status_porcelain: "?? docs/evidence/p5-raw/"` — this is the output
-directory itself, created moments before the benchmark process started and
-not yet committed at capture time (`raw-manifest.csv` and this document did
-not exist yet either). It is not a stale or uncommitted source change. The
-same artifact appears verbatim in P4 Block D's own sidecar
+The working tree carried **no uncommitted source changes**: `git status
+--short` returned empty immediately before running either sweep, and HEAD
+was `217c7c898cfe9f32840b9822e5c70008f1632419` for both runs. Each sweep's
+own metadata sidecar nonetheless records `dirty_working_tree: true` with
+`git_status_porcelain: "?? docs/evidence/p5-raw/"`. That flag is precise and
+correct as written — the output directory the run itself was about to
+populate (`docs/evidence/p5-raw/throughput/`) did not exist as a tracked or
+committed path at the moment the sidecar was captured, so it shows up as
+untracked. It does not indicate a stale or uncommitted *source* change. The
+identical artifact appears verbatim in P4 Block D's own sidecar
 (`docs/evidence/p4-raw/block-d/benchmark/end-to-end-grid.csv.metadata.json`,
 `git_status_porcelain: "?? docs/evidence/p4-raw/block-d/"`), confirming this
-is how the instrument always reports its own not-yet-committed output, not a
-provenance defect specific to either record.
+is how the instrument always reports its own not-yet-committed output
+directory, in both records alike.
 
 ## Methodology (design record §6.4, verbatim)
 
@@ -100,10 +100,12 @@ not a defect introduced by this task — it is a pre-existing property of
 input in this P1 setup... `--seed` is retained in end-to-end rows for run
 identity but does not alter the current deterministic initial state") — and
 it applies equally to **P4 Block D's CPU arm**, whose record states "seed
-1001" under the same misapprehension that repeats differ in more than timing.
-Do not read repeat-to-repeat spread in either record as sampling variance
-over initial conditions; it is timing noise (OS scheduling, thermal state,
-first-CUDA-call warm-up inside a repeat) plus reconstruction cost only.
+1001" under the same misapprehension that repeats differ in more than
+timing. Do not read repeat-to-repeat spread in either record as sampling
+variance over initial conditions — it is machine timing noise plus
+reconstruction cost. Some of that spread is ordinary; some of it is a larger,
+unexplained effect concentrated in specific repeats, documented in its own
+sections below rather than attributed to a cause here.
 
 ## Source CSVs
 
@@ -135,49 +137,283 @@ N = 10,000 is deliberately absent from the all-pairs sweep: it was not swept
 there in P4 Block D either, and all-pairs' N² work makes that cell
 uninformative at that size. This is a recorded absence, not an oversight.
 
-## Results — grid search, mean over 10 repeats (`aggregate` row, 2,000 samples)
+## Hardware manifest (verbatim sidecars)
 
-| Backend | N | mean ms/step | RTF |
-|---|---:|---:|---:|
-| cpu | 100 | 0.1093 | 182.95 |
-| cpu | 500 | 0.6782 | 29.49 |
-| cpu | 1,000 | 1.5070 | 13.27 |
-| cpu | 2,000 | 2.8452 | 7.03 |
-| cpu | 10,000 | 13.7840 | 1.45 |
-| gpu | 100 | 0.2746 | 72.84 |
-| gpu | 500 | 0.2661 | 75.17 |
-| gpu | 1,000 | 0.3167 | 63.15 |
-| gpu | 2,000 | 0.4104 | 48.74 |
-| gpu | 10,000 | 0.9356 | 21.38 |
+Single machine, both sweeps. Reproduced in full — every field, not a
+subset:
 
-## Results — all-pairs search, mean over 10 repeats (`aggregate` row, 2,000 samples)
+`end-to-end-grid.csv.metadata.json`:
 
-| Backend | N | mean ms/step | RTF |
-|---|---:|---:|---:|
-| cpu | 100 | 0.0433 | 461.68 |
-| cpu | 500 | 0.5368 | 37.26 |
-| cpu | 1,000 | 2.8470 | 7.02 |
-| cpu | 2,000 | 11.5756 | 1.73 |
-| gpu | 100 | 0.1365 | 146.55 |
-| gpu | 500 | 0.1682 | 118.93 |
-| gpu | 1,000 | 0.4622 | 43.27 |
-| gpu | 2,000 | 0.6236 | 32.07 |
+```json
+{
+  "schema_version": "p1-metadata-v1",
+  "utc_timestamp": "2026-09-01T07:36:39Z",
+  "git_commit": "217c7c898cfe9f32840b9822e5c70008f1632419",
+  "dirty_working_tree": "true",
+  "git_status_porcelain": "?? docs/evidence/p5-raw/",
+  "os": "Windows 10.0.26200",
+  "cpu_model": "AMD Ryzen 7 7840HS w/ Radeon 780M Graphics",
+  "logical_core_count": "16",
+  "gpu_model": "NVIDIA GeForce RTX 4070 Laptop GPU",
+  "cuda_toolkit_version": "12.9",
+  "cuda_driver_version": "616.56",
+  "compiler": "MSVC 19.44.35219.0",
+  "cmake_version": "3.29.2",
+  "build_preset": "windows-cuda",
+  "build_type": "Release",
+  "command_line": "C:\\Users\\gundo\\CLionProjects\\droneproject\\out\\build\\windows-cuda\\Release\\swarm-benchmark.exe --mode end-to-end --backend all --search grid --drones 100,500,1000,2000,10000 --samples 200 --warmup 20 --repeats 10 --seed 1001 --csv docs/evidence/p5-raw/throughput/end-to-end-grid.csv --metadata docs/evidence/p5-raw/throughput/end-to-end-grid.csv.metadata.json"
+}
+```
+
+`end-to-end-all-pairs.csv.metadata.json`:
+
+```json
+{
+  "schema_version": "p1-metadata-v1",
+  "utc_timestamp": "2026-09-01T07:37:51Z",
+  "git_commit": "217c7c898cfe9f32840b9822e5c70008f1632419",
+  "dirty_working_tree": "true",
+  "git_status_porcelain": "?? docs/evidence/p5-raw/",
+  "os": "Windows 10.0.26200",
+  "cpu_model": "AMD Ryzen 7 7840HS w/ Radeon 780M Graphics",
+  "logical_core_count": "16",
+  "gpu_model": "NVIDIA GeForce RTX 4070 Laptop GPU",
+  "cuda_toolkit_version": "12.9",
+  "cuda_driver_version": "616.56",
+  "compiler": "MSVC 19.44.35219.0",
+  "cmake_version": "3.29.2",
+  "build_preset": "windows-cuda",
+  "build_type": "Release",
+  "command_line": "C:\\Users\\gundo\\CLionProjects\\droneproject\\out\\build\\windows-cuda\\Release\\swarm-benchmark.exe --mode end-to-end --backend all --search all-pairs --drones 100,500,1000,2000 --samples 200 --warmup 20 --repeats 10 --seed 1001 --csv docs/evidence/p5-raw/throughput/end-to-end-all-pairs.csv --metadata docs/evidence/p5-raw/throughput/end-to-end-all-pairs.csv.metadata.json"
+}
+```
+
+See "Provenance" above for what `dirty_working_tree: true` means here.
+
+## Results — grid search (source: `end-to-end-grid.csv`)
+
+Single machine (see "Hardware manifest" above). Mean, median and standard
+deviation over 10 repeats (`aggregate` row, 2,000 pooled samples per cell);
+RTF from that same aggregate mean.
+
+| Backend | N | mean ms/step | median ms/step | stddev ms | RTF |
+|---|---:|---:|---:|---:|---:|
+| cpu | 100 | 0.1093 | 0.1043 | 0.0228 | 182.95 |
+| cpu | 500 | 0.6782 | 0.6620 | 0.0856 | 29.49 |
+| cpu | 1,000 | 1.5070 | 1.4664 | 0.2359 | 13.27 |
+| cpu | 2,000 | 2.8452 | 2.7945 | 0.3963 | 7.03 |
+| cpu | 10,000 | 13.7840 | 13.4541 | 1.3060 | 1.45 |
+| gpu | 100 | 0.2746 | 0.2593 | 0.0819 | 72.84 |
+| gpu | 500 | 0.2661 | 0.2510 | 0.0605 | 75.17 |
+| gpu | 1,000 | 0.3167 | 0.3130 | 0.0584 | 63.15 |
+| gpu | 2,000 | 0.4104 | 0.3124 | 0.3013 | 48.74 |
+| gpu | 10,000 | 0.9356 | 0.8040 | 0.3620 | 21.38 |
+
+**The two gpu rows at N=2,000 and N=10,000 are the published `aggregate`
+figure, not the recommended one.** Their large stddev relative to median
+(stddev exceeding a third of the mean, median well below the mean) is the
+visible symptom of the effect described in "First-repeat effect on the GPU
+arm" below. See "Steady-state figures" for the table Task 4 must plot
+instead.
+
+## Results — all-pairs search (source: `end-to-end-all-pairs.csv`)
+
+Single machine (see "Hardware manifest" above). Same statistics, same
+convention.
+
+| Backend | N | mean ms/step | median ms/step | stddev ms | RTF |
+|---|---:|---:|---:|---:|---:|
+| cpu | 100 | 0.0433 | 0.0376 | 0.0105 | 461.68 |
+| cpu | 500 | 0.5368 | 0.5217 | 0.0727 | 37.26 |
+| cpu | 1,000 | 2.8470 | 2.7474 | 0.7438 | 7.02 |
+| cpu | 2,000 | 11.5756 | 10.7874 | 2.0028 | 1.73 |
+| gpu | 100 | 0.1365 | 0.1290 | 0.0449 | 146.55 |
+| gpu | 500 | 0.1682 | 0.1652 | 0.0335 | 118.93 |
+| gpu | 1,000 | 0.4622 | 0.3314 | 0.4127 | 43.27 |
+| gpu | 2,000 | 0.6236 | 0.5815 | 0.3720 | 32.07 |
+
+The gpu rows at N=1,000 and N=2,000, and the cpu row at N=1,000, carry the
+same caveat as above — see the next two sections and "Steady-state figures".
+
+## First-repeat effect on the GPU arm — disclosed, cause not determined
+
+Single machine (see "Hardware manifest" above) for every time below. Four
+GPU cells show a large, repeat-1-concentrated deviation from the other nine
+repeats. Computed directly from the committed CSVs (repeat means in ms;
+"ratio" is the larger of the two divided by the smaller):
+
+| Source | N | repeat 1 mean | repeats 2–10 mean | ratio | published (aggregate) mean / RTF | steady-state (repeats 2–10) mean / RTF |
+|---|---:|---:|---:|---:|---:|---:|
+| grid | 2,000 | 1.2719 | 0.3147 | 4.04× | 0.4104 / 48.74 | 0.3147 / 63.56 |
+| grid | 10,000 | 1.5887 | 0.8630 | 1.84× | 0.9356 / 21.38 | 0.8630 / 23.17 |
+| all-pairs | 1,000 | 1.5675 | 0.3394 | 4.62× | 0.4622 / 43.27 | 0.3394 / 58.94 |
+| all-pairs | 2,000 | 0.9778 | 0.5842 | 1.67× | 0.6236 / 32.07 | 0.5842 / 34.23 |
+
+No CPU row shows anything comparable at these same four cells (repeat-1 vs.
+repeats-2–10 ratios of 1.00–1.02×, i.e. ordinary noise) — this is specific
+to the GPU arm at N ≥ 1,000. GPU rows at N=100 and N=500 also show no such
+effect (ratios 1.03–1.11×, and where they deviate at all, repeat 1 runs
+**faster**, not slower, the opposite direction).
+
+**The cause was not determined, and no mechanism is asserted here.** An
+earlier internal hypothesis — CUDA context/first-call initialization cost
+amortized once per process — does not fit the data and is explicitly
+withdrawn:
+
+- If it were a one-time process-level cost, it should appear at the very
+  first GPU cell measured in each sweep (N=100), which shows no elevated
+  repeat 1 in either sweep (ratios 1.03× and 1.05×).
+- The four affected cells do not even share one profile with each other,
+  which rules out a single one-time mechanism explaining all of them:
+  - **grid N=2,000** is a full, disjoint shift: repeat 1's *minimum* sample
+    (1.1287 ms) is higher than every other repeat's 99th percentile (the
+    highest of which, across repeats 2–10, is 0.9380 ms) — every single one
+    of repeat 1's 200 samples ran slower than 99% of every other repeat's
+    samples. This is a sustained regime for the entire repeat, not an
+    amortized startup cost.
+  - **grid N=10,000** overlaps at the low end (repeat 1's minimum, 0.5939 ms,
+    falls inside the range other repeats also reach) but its median
+    (1.6008 ms) sits far above the others' typical values — a mixed repeat,
+    partly normal-speed, partly elevated.
+  - **all-pairs N=1,000** also overlaps at the low end (repeat 1 minimum
+    0.3581 ms, within the normal range) yet its *median* (1.4302 ms) exceeds
+    the single largest sample recorded in any of the other nine repeats
+    (their combined maximum is 1.2112 ms) — more than half of repeat 1's
+    samples are slower than the slowest sample seen anywhere else.
+  - **all-pairs N=2,000** is a tail spike, not a plateau: repeat 1's median
+    (0.6882 ms) is unremarkable and close to the other repeats' medians
+    (~0.57–0.59 ms), but its p95 (5.2344 ms) and max (5.8277 ms) are far
+    beyond anything else recorded (other repeats' combined maximum is
+    0.9121 ms). Most of repeat 1 is normal; a minority of samples are
+    extreme outliers.
+
+Given at least three distinguishable shapes (full sustained shift, partial
+mixed shift, tail spike) across four cells, this record states what was
+observed and stops there. It does not claim CUDA context initialization,
+thermal throttling, OS scheduling, driver paging, or any other specific
+cause, and no such claim should be read into it.
+
+## A separate, smaller effect on the CPU arm at all-pairs N=1,000
+
+Single machine (see "Hardware manifest" above) for every time below. While
+checking whether the GPU repeat-1 effect above had any CPU analogue, the
+all-pairs N=1,000 CPU cell showed its own anomaly — structurally different
+from the GPU one, and smaller:
+
+| Repeat | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| mean ms | 1.9170 | 1.9405 | 2.9003 | 3.3327 | 3.1916 | 2.9887 | 3.3435 | 2.8579 | 3.2132 | 2.7850 |
+
+Repeats 1 and 2 cluster low (mean ≈1.92–1.94 ms); repeats 3–10 cluster high
+(mean ≈2.79–3.34 ms, pooled mean 3.0766 ms). This is a **two-repeat**
+cluster, not a single outlier repeat, so it does not match the "repeat 1
+only" shape of the GPU effect above and is reported separately rather than
+conflated with it. The cause was not determined here either.
+
+This matters for the steady-state convention adopted below (excluding
+repeat 1 only): applying "repeats 2–10" to this specific cell still leaves
+repeat 2's low value blended in with the eight high repeats, giving a
+pooled steady-state mean of 2.9504 ms — lower than the repeats-3–10-only
+mean of 3.0766 ms. Both figures are reported in "Steady-state figures"
+below; readers who want this one cell fully isolated from its own anomaly
+should use the repeats-3–10 alternative noted there, not the repeats-2–10
+column, for **this cell only**.
+
+No other CPU cell in either sweep shows a comparable pattern (all other
+CPU repeat-1-vs-rest ratios fall in 1.00–1.06×; the largest deviation
+anywhere else is grid N=500's 1.03×, in the opposite direction from a
+"slow start").
+
+## Steady-state figures (repeats 2–10) — what Task 4 must use, and why
+
+The "repeats 2–10" columns below pool the 1,800 samples from repeats 2
+through 10 (mean is the equal-weight average of the nine per-repeat means;
+stddev is the exact pooled standard deviation computed from each repeat's
+own mean, stddev and n=200 via the grouped-variance formula; RTF is
+`20 / mean_ms`, matching the design record's RTF definition applied to the
+pooled mean). This is **not** a re-run — every number below comes from the
+already-committed CSVs.
+
+**Task 4's RTF-vs-N figure must be drawn from the "repeats 2–10" columns
+below for the four affected GPU cells (grid N=2,000 and N=10,000; all-pairs
+N=1,000 and N=2,000), not from the published aggregate table above.** The
+aggregate figures at those four cells fold in the undiagnosed repeat-1
+effect described above. Plotted as published, grid GPU RTF reads
+72.84 → 75.17 → 63.15 → 48.74 → 21.38, an apparent monotonic decline from
+N=1,000 onward. Plotted from steady state it reads
+72.59 → 74.41 → 63.17 → **63.56** → 23.17 — flat from N=1,000 to N=2,000,
+then falling. The published table would plot an artifact of one contaminated
+repeat as if it were a real trend. For the other five cells (grid N=100/500/
+1,000, all-pairs N=100/500), aggregate and steady-state agree to within
+~2% and either column may be used.
+
+Single machine (see "Hardware manifest" above) for every figure below.
+
+**Grid** (source: `end-to-end-grid.csv`):
+
+| Backend | N | steady mean ms/step | steady stddev ms | steady RTF | aggregate mean / RTF (for comparison) |
+|---|---:|---:|---:|---:|---:|
+| cpu | 100 | 0.1097 | 0.0229 | 182.38 | 0.1093 / 182.95 |
+| cpu | 500 | 0.6764 | 0.0836 | 29.57 | 0.6782 / 29.49 |
+| cpu | 1,000 | 1.5062 | 0.2361 | 13.28 | 1.5070 / 13.27 |
+| cpu | 2,000 | 2.8442 | 0.3985 | 7.03 | 2.8452 / 7.03 |
+| cpu | 10,000 | 13.7675 | 1.2846 | 1.45 | 13.7840 / 1.45 |
+| gpu | 100 | 0.2755 | 0.0839 | 72.59 | 0.2746 / 72.84 |
+| gpu | 500 | 0.2688 | 0.0629 | 74.41 | 0.2661 / 75.17 |
+| gpu | 1,000 | 0.3166 | 0.0573 | 63.17 | 0.3167 / 63.15 |
+| **gpu** | **2,000** | **0.3147** | **0.0892** | **63.56** | 0.4104 / 48.74 |
+| **gpu** | **10,000** | **0.8630** | **0.2615** | **23.17** | 0.9356 / 21.38 |
+
+**All-pairs** (source: `end-to-end-all-pairs.csv`):
+
+| Backend | N | steady mean ms/step | steady stddev ms | steady RTF | aggregate mean / RTF (for comparison) |
+|---|---:|---:|---:|---:|---:|
+| cpu | 100 | 0.0436 | 0.0109 | 459.17 | 0.0433 / 461.68 |
+| cpu | 500 | 0.5365 | 0.0736 | 37.28 | 0.5368 / 37.26 |
+| cpu | 1,000 | 2.9504\* | 0.7109 | 6.78 | 2.8470 / 7.02 |
+| cpu | 2,000 | 11.5953 | 2.0203 | 1.72 | 11.5756 / 1.73 |
+| gpu | 100 | 0.1371 | 0.0460 | 145.83 | 0.1365 / 146.55 |
+| gpu | 500 | 0.1677 | 0.0330 | 119.23 | 0.1682 / 118.93 |
+| **gpu** | **1,000** | **0.3394** | **0.0414** | **58.94** | 0.4622 / 43.27 |
+| **gpu** | **2,000** | **0.5842** | **0.0357** | **34.23** | 0.6236 / 32.07 |
+
+\* CPU all-pairs N=1,000: this "repeats 2–10" figure still contains repeat
+2's low value (see the previous section). The repeats-3–10-only alternative
+is **3.0766 ms mean, RTF 6.50** — use that figure instead of 2.9504/6.78 if
+this one CPU cell needs to be fully isolated from its own anomaly.
+
+Bold rows are the four cells where steady-state and aggregate diverge by
+more than a few percent; use steady-state for those. All other rows: either
+column, they agree.
 
 ## The GPU arm is genuinely separate data, not the mislabelling recurring
 
-At N=2,000 grid, CPU mean is 2.8452 ms against GPU's 0.4104 ms — CPU is
-**6.9×** slower, not within a few percent. At N=10,000 grid, CPU is 13.7840 ms
-against GPU's 0.9356 ms — CPU is **14.7×** slower. This is the same order of
-magnitude as the independent single-cell verification taken before this sweep
-(N=2,000, seed 7777, 100 samples, 3 repeats: cpu 2.4448 ms/RTF 8.18, gpu
-0.2555 ms/RTF 78.31, ≈9.6×) and as the regression guard added in
-`217c7c8` (cpu 2.4874 ms vs gpu 0.2604 ms, ≈9.5×, both measured on this
-machine). The gap widens with N in every case, which is the opposite of what
-the earlier mislabelling produced (near-1.0× agreement at every N). GPU means
-at N=100 and N=500 in the grid sweep are noticeably higher than the earlier
-spot checks at N=2,000+ (see below) — this reflects genuine end-to-end
-dispatch and synchronization overhead dominating at small N, not measurement
-error.
+Single machine (see "Hardware manifest" above) for every time below. Even
+using only the published aggregate figures (before the steady-state
+correction above), the two backends are not close to the earlier
+mislabelling's signature. At N=2,000 grid, CPU mean is 2.8452 ms against
+GPU's 0.4104 ms — CPU is **6.9×** slower, not within a few percent. At
+N=10,000 grid, CPU is 13.7840 ms against GPU's 0.9356 ms — CPU is **14.7×**
+slower. Using the steady-state figures instead, the gap is even larger: 9.0×
+at N=2,000 grid, 16.0× at N=10,000 grid, 8.7–9.1× at N=1,000 all-pairs
+(depending on which CPU figure from the footnote above is used), 19.8× at
+N=2,000 all-pairs. The gap **widens** with N in every case — the opposite
+of what the earlier mislabelling produced, which was near-1.0× agreement at
+every N regardless of scale. This directional and self-consistent widening,
+computed entirely from the 198 rows in the two committed CSVs, is the
+evidence that this is a genuine two-backend measurement. It is corroborated
+by ctest `p5_benchmark_cuda_end_to_end_speedup`
+(`tests/check_p5_benchmark_cuda_speedup.cmake`), which independently
+measures both backends at N=2,000 in one process and fails the build unless
+`gpu_mean < 0.9 * cpu_mean` — anyone can re-run it.
+
+GPU means at N=100 and N=500 are higher, relative to CPU, than at N=1,000
+and above in both sweeps (grid: GPU is *slower* than CPU at N=100 and
+*faster* by only a narrow margin at N=500; all-pairs shows the same shape).
+This internal pattern — visible entirely within the committed sweep, without
+reference to any external number — is consistent with fixed per-call
+dispatch and synchronization overhead that a larger N's per-tick work has
+not yet grown past. See the crossover section below.
 
 ## A crossover appears — and it is explicitly not C11
 
@@ -188,33 +424,100 @@ this end-to-end `Simulation` path; see `docs/paper-claims.md` row C11 and
 
 That said, a crossover is visible in this data and is reported here as a new,
 separately-derived quantity with its own N grid, per the design record's
-instruction:
+instruction. Steady-state figures are used below since N=100/500 are
+unaffected by the repeat-1 effect (both aggregate and steady-state agree at
+those N):
 
-- **Grid search:** at N=100, GPU (0.2746 ms) is slower than CPU (0.1093 ms) —
-  fixed CUDA dispatch/synchronization overhead dominates. By N=500, GPU
-  (0.2661 ms) is already faster than CPU (0.6782 ms). The crossover therefore
-  falls **between N=100 and N=500** for grid search on this machine — roughly
-  two to twelve times lower than the legacy N=1,250 figure, and derived from
-  a completely different workload (full `Simulation::step()`, not the
+- **Grid search:** at N=100, GPU (0.2755 ms steady) is slower than CPU
+  (0.1097 ms steady) — fixed CUDA dispatch/synchronization overhead
+  dominates. By N=500, GPU (0.2688 ms steady) is already faster than CPU
+  (0.6764 ms steady). The crossover therefore falls **between N=100 and
+  N=500** for grid search on this machine — **2.5–12.5× lower** than the
+  legacy N=1,250 figure (1,250 / 500 = 2.5; 1,250 / 100 = 12.5), and derived
+  from a completely different workload (full `Simulation::step()`, not the
   simplified backend microbenchmark).
-- **All-pairs search:** the same pattern holds — GPU (0.1365 ms) is slower
-  than CPU (0.0433 ms) at N=100, but faster (0.1682 ms vs 0.5368 ms) by
-  N=500. Crossover again falls between N=100 and N=500.
+- **All-pairs search:** the same pattern holds — GPU (0.1371 ms steady) is
+  slower than CPU (0.0436 ms steady) at N=100, but faster (0.1677 ms vs
+  0.5365 ms, both steady) by N=500. Crossover again falls between N=100 and
+  N=500, i.e. the same 2.5–12.5× interval below N=1,250.
 
 This crossover is a new observation about this specific end-to-end path on
-this specific machine. It has its own N grid (100/500/1,000/2,000[/10,000 for
-grid only]), was not bisected further to find an exact threshold, and must
-never be cited as validating, replacing, or refining C11's N=1,250 value.
+this specific machine. It has its own N grid (100/500/1,000/2,000[/10,000
+for grid only]), was not bisected further to find an exact threshold, and
+must never be cited as validating, replacing, or refining C11's N=1,250
+value.
+
+## CPU arm vs. P4 Block D — measured drift, disclosed
+
+P5's CPU arm used the identical command line, N grid, sample/warmup/repeat
+counts and seed value as P4 Block D. Re-running the same command does not
+reproduce Block D's exact numbers — this is expected (see "`--seed` does not
+seed the simulation" above: nothing pins initial conditions, so only
+machine-timing noise separates the two runs), but the gap is large enough at
+some N that a reader comparing the two published tables deserves to see it
+stated rather than discover it unexplained. Single machine, both runs (see
+"Hardware manifest" above); P4 Block D's own manifest is in
+`docs/evidence/p4-raw/block-d/benchmark/end-to-end-grid.csv.metadata.json`
+and the all-pairs sibling.
+
+**Grid**, mean ms/step:
+
+| N | P4 Block D | P5 (this record) | Drift |
+|---:|---:|---:|---:|
+| 100 | 0.133 | 0.1093 | −17.7% |
+| 500 | 0.739 | 0.6782 | −8.2% |
+| 1,000 | 1.371 | 1.5070 | +9.9% |
+| 2,000 | 2.698 | 2.8452 | +5.5% |
+| 10,000 | 12.150 | 13.7840 | +13.4% |
+
+**All-pairs**, mean ms/step:
+
+| N | P4 Block D | P5 (this record) | Drift |
+|---:|---:|---:|---:|
+| 100 | 0.039 | 0.0433 | +11.1% |
+| 500 | 0.559 | 0.5368 | −4.0% |
+| 1,000 | 2.222 | 2.8470 | +28.1% |
+| 2,000 | 8.852 | 11.5756 | +30.8% |
+
+The drift is bidirectional (both faster and slower than Block D, depending
+on N) and is consistent with ordinary run-to-run machine noise — background
+load, thermal state, OS scheduling — not a methodology change; both runs use
+the same binary-equivalent code path, command line and hardware. Grid drift
+stays within ±18%. All-pairs drift is larger at N=1,000 (+28.1%) and N=2,000
+(+30.8%). The N=1,000 figure plausibly connects to the CPU-side anomaly
+described above (repeats 1–2 low, repeats 3–10 high in this P5 run pulls the
+aggregate mean up relative to whatever P4's own run happened to show) — this
+is circumstantial, not proven, since P4 Block D's own per-repeat CSV was not
+re-examined for a matching pattern as part of this task. The N=2,000 figure
+has no such internal explanation: that cell's P5 repeats are mutually
+consistent (repeat-1-vs-rest ratio 0.98×, no anomaly), so its +30.8% drift
+from Block D is unexplained beyond ordinary machine variance. Both figures
+are reported as measured; neither is adjusted or excluded.
 
 ## Limitations
 
-- Single machine only (see hardware manifest above); no generalization claim.
-- `--seed` does not affect initial conditions in end-to-end mode (see above);
-  repeat spread is timing noise plus reconstruction cost, not sampling
-  variance over trajectories.
+- Single machine only (see "Hardware manifest" above, verbatim sidecars);
+  no generalization claim, restated at every table above that reports a
+  time.
+- `--seed` does not affect initial conditions in end-to-end mode (see
+  above); repeat spread is machine timing noise plus reconstruction cost,
+  not sampling variance over trajectories.
 - Repeats are `reconstructed-in-process`, not process-independent, per
   `docs/evidence/p1-measurement-integrity.md`.
+- **Four GPU cells (grid N=2,000/10,000; all-pairs N=1,000/2,000) show a
+  large, repeat-1-concentrated timing effect whose cause was not
+  determined.** Use the steady-state (repeats 2–10) figures for these
+  cells, not the published aggregate. See "First-repeat effect on the GPU
+  arm" above.
+- **The CPU all-pairs N=1,000 cell shows a separate, smaller, differently
+  shaped effect (repeats 1–2 vs. repeats 3–10) whose cause was also not
+  determined.** See "A separate effect on the CPU arm at all-pairs N=1,000"
+  above; use the repeats-3–10-only figure (3.0766 ms / RTF 6.50) if this
+  cell needs to be isolated from its own anomaly.
 - The crossover reported above was not bisected to find a precise N; it is
   bounded only to the (100, 500) interval on each search mode.
+- CPU-arm drift against P4 Block D reaches +30.8% at one cell (all-pairs
+  N=2,000) with no internal explanation found; see "CPU arm vs. P4 Block D"
+  above.
 - Grid vs all-pairs numerical equivalence was not re-tested here — that gap,
   noted in P4 Block D, remains open.
