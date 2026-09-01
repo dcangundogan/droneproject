@@ -235,15 +235,23 @@ Notes on this table, stated plainly rather than smoothed over:
   `end-to-end-all-pairs.csv`). It follows the same `raw-manifest.csv`
   schema for consistency across raw trees, but there is no uncommitted
   bulk behind it to deposit with the release.
-- **`docs/evidence/p4-ablation-campaign.md` states "2,100 per-run
-  `metrics.csv` files."** Summing the manifest row counts above for
+- **Correction record:** this manifest originally flagged that
+  `docs/evidence/p4-ablation-campaign.md` stated "2,100 per-run
+  `metrics.csv` files" where summing the manifest row counts above for
   Blocks A–D gives 100 + 1,200 + 600 + 100 (telemetry-on) + 0
   (telemetry-off) = **2,000**, matching the 2,100 total *runs* only if the
-  100 telemetry-off runs — which write no `metrics.csv` — are included in
-  that count. Read literally as "files," the number in that prose is 100
-  high; read as "runs," it is exact. Flagged here for precision, not
-  corrected in place, since this document does not modify
-  `docs/evidence/`.
+  100 telemetry-off runs — which write no `metrics.csv` — are counted as
+  files that do not exist. That record's author confirmed this was an
+  error in `docs/evidence/p4-ablation-campaign.md` itself (not in this
+  manifest) and corrected the wording at that document's "Source CSVs and
+  their hashes" section: it now reads "Blocks A-D ran 2 100 processes; of
+  those, 2 000 wrote a per-run `metrics.csv` file", distinguishing the
+  2,100 run count (still correct, unchanged everywhere else in that
+  document) from the 2,000 file count (the number that was wrong). A
+  reader comparing an older copy of `p4-ablation-campaign.md` against this
+  manifest can use this note to know the "2,100 files" wording was a
+  known, since-fixed error, not a live disagreement between the two
+  documents.
 - Block 0 and Block 0b (calibration) and Block E (parity, committed
   directly, see Section 3.2) are outside the 2,100-run Blocks A–D count
   and are listed separately above and in Section 3.

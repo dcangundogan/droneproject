@@ -334,11 +334,14 @@ gate. Each block ran at the commit recorded in its own sidecars: Block A at
 
 ### Source CSVs and their hashes
 
-The design record requires every source CSV to be identified by SHA-256. There
-are 2 100 per-run `metrics.csv` files; their individual hashes, byte counts and
-row counts are in the committed `raw-manifest.csv` of each block, and those
-manifests are themselves hashed here. This is the whole chain: the hash below
-fixes the manifest, and the manifest fixes every CSV the campaign consumed.
+The design record requires every source CSV to be identified by SHA-256.
+Blocks A-D ran 2 100 processes; of those, 2 000 wrote a per-run `metrics.csv`
+file, because the 100 telemetry-off runs in Block D write no metrics CSV at
+all (its manifest is legitimately empty -- see the telemetry-off note
+below). Every metrics.csv file's individual hash, byte count and row count
+is in the committed `raw-manifest.csv` of each block, and those manifests
+are themselves hashed here. This is the whole chain: the hash below fixes
+the manifest, and the manifest fixes every CSV the campaign consumed.
 
 | Manifest | SHA-256 | Bytes | CSVs listed |
 |---|---|---:|---:|
