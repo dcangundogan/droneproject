@@ -1,0 +1,18 @@
+{
+  "schema_version": "p1-metadata-v1",
+  "utc_timestamp": "2026-09-01T07:36:39Z",
+  "git_commit": "217c7c898cfe9f32840b9822e5c70008f1632419",
+  "dirty_working_tree": "true",
+  "git_status_porcelain": "?? docs/evidence/p5-raw/",
+  "os": "Windows 10.0.26200",
+  "cpu_model": "AMD Ryzen 7 7840HS w/ Radeon 780M Graphics",
+  "logical_core_count": "16",
+  "gpu_model": "NVIDIA GeForce RTX 4070 Laptop GPU",
+  "cuda_toolkit_version": "12.9",
+  "cuda_driver_version": "616.56",
+  "compiler": "MSVC 19.44.35219.0",
+  "cmake_version": "3.29.2",
+  "build_preset": "windows-cuda",
+  "build_type": "Release",
+  "command_line": "C:\\Users\\gundo\\CLionProjects\\droneproject\\out\\build\\windows-cuda\\Release\\swarm-benchmark.exe --mode end-to-end --backend all --search grid --drones 100,500,1000,2000,10000 --samples 200 --warmup 20 --repeats 10 --seed 1001 --csv docs/evidence/p5-raw/throughput/end-to-end-grid.csv --metadata docs/evidence/p5-raw/throughput/end-to-end-grid.csv.metadata.json"
+}
