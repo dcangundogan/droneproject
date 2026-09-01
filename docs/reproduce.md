@@ -33,7 +33,7 @@ hardware.
 | CPU | AMD Ryzen 7 7840HS with Radeon 780M Graphics |
 | System memory | 31.3 GiB |
 | Discrete GPU | NVIDIA GeForce RTX 4070 Laptop GPU, 8188 MiB |
-| NVIDIA driver | 610.74 (P0) / 616.56 (P4 campaign) |
+| NVIDIA driver | 610.74 at P0/P3 (`docs/evidence/p0-baseline.md`); updated to 616.56 by the time of the P4 campaign (`docs/evidence/p4-ablation-campaign.md`) — the driver was updated on this machine between phases, both numbers are genuine, and neither is "the" machine's driver independent of when the measurement was taken |
 | CUDA compiler (`windows-cuda` preset) | `nvcc` release 12.9, V12.9.86, at `C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v12.9/bin/nvcc.exe` |
 | CUDA architectures | `86;89` |
 | `dev` preset compiler | MinGW GCC (`C:/Strawberry/c/bin/c++.exe`), `CMAKE_BUILD_TYPE=Debug`, Ninja |
@@ -122,7 +122,16 @@ raw evidence it does not have a pinned hash for: the two small cells
 `docs/evidence/p3-divergence-forecast.md.sources.sha256` is also committed
 and pins them, but the two large cells (N=2,000, N=10,000) have no such
 pin and the gate will stop with `raw evidence already exists and is
-immutable`. **To actually re-run the gate, point both `-OutputRoot` and
+immutable`. **The "reuse" behavior for the small cells is itself
+machine-and-path-specific:** the pin file stores each cell's *absolute*
+path (confirmed by reading it directly — it contains
+`C:\Users\...\docs\evidence\p3-raw\n-25\parity.csv`, not a relative path),
+so it only matches on this exact machine at this exact clone location. On
+a different machine, or the same repository cloned to a different path,
+the small cells will **not** silently reuse anything — `Invoke-Cell` will
+find no matching pin and stop with the identical "already exists and is
+immutable" error the large cells hit here. Either way the fix is the
+same: **to actually re-run the gate, point both `-OutputRoot` and
 `-ForecastOut` at a fresh location:**
 
 ```powershell
@@ -222,29 +231,82 @@ Task 3/6 plan text used that wrong flag name, and this document uses the
 flag the tool actually accepts, confirmed by reading its `argparse` setup
 directly (`paper/tools/p4_statistics.py:674-675`).
 
+**`--output` must resolve to a path under `docs/evidence/p4-aggregate/`** —
+the script enforces that itself (`_protect_outputs` in `p4_statistics.py`)
+and also refuses an output that aliases one of its own input files. What it
+does **not** do is refuse to overwrite an *existing* directory: unlike
+`scripts/p3_acceptance.ps1` and `scripts/p4_campaign.ps1`
+(`scripts/p4_campaign.ps1:179,298`), which both stop with "already exists
+and is immutable" the moment their target raw evidence is present,
+`p4_statistics.py` has no such guard. Pointing `--output` straight at the
+committed `docs/evidence/p4-aggregate/block-a` (etc.) **will silently
+rewrite tracked files.** The instructed command below therefore never
+targets a committed path — it targets a scratch subdirectory (still
+required to live under `docs/evidence/p4-aggregate/`, but never
+committed), diffs the result against the committed file, then deletes the
+scratch directory. **This is the exact procedure that was actually run**
+while writing this document (see "Executed" below), not a hypothetical
+safer alternative.
+
 Per-block aggregates, one invocation per block. Block D is the one
 exception: it needs **both** of its indexes (telemetry-on and
 telemetry-off) in a single invocation to reproduce its committed
-`block-d/` aggregate — confirmed directly (next paragraph), matching
+`block-d/` aggregate — confirmed directly (see "Executed" below), matching
 `docs/evidence/p4-ablation-campaign.md`'s "Each per-block aggregate is
-reproduced by one invocation... Block D takes two `--index` arguments":
+reproduced by one invocation... Block D takes two `--index` arguments".
+`<scratch>` below means a fresh, non-committed subdirectory under
+`docs/evidence/p4-aggregate/` — for example `_repro_check_a` — that you
+delete once the diff is checked:
 
 ```bash
-python paper/tools/p4_statistics.py --index docs/evidence/p4-raw/block-a/index.csv --output docs/evidence/p4-aggregate/block-a
-python paper/tools/p4_statistics.py --index docs/evidence/p4-raw/block-b/index.csv --output docs/evidence/p4-aggregate/block-b
-python paper/tools/p4_statistics.py --index docs/evidence/p4-raw/block-c/index.csv --output docs/evidence/p4-aggregate/block-c
+python paper/tools/p4_statistics.py --index docs/evidence/p4-raw/block-a/index.csv --output docs/evidence/p4-aggregate/<scratch>/block-a
+python paper/tools/p4_statistics.py --index docs/evidence/p4-raw/block-b/index.csv --output docs/evidence/p4-aggregate/<scratch>/block-b
+python paper/tools/p4_statistics.py --index docs/evidence/p4-raw/block-c/index.csv --output docs/evidence/p4-aggregate/<scratch>/block-c
 python paper/tools/p4_statistics.py \
   --index docs/evidence/p4-raw/block-d/telemetry-on/index.csv \
   --index docs/evidence/p4-raw/block-d/telemetry-off/index.csv \
-  --output docs/evidence/p4-aggregate/block-d
+  --output docs/evidence/p4-aggregate/<scratch>/block-d
+
+# compare each output file against its committed counterpart, e.g.:
+fc.exe /b docs\evidence\p4-aggregate\block-a\cell-summary.csv docs\evidence\p4-aggregate\<scratch>\block-a\cell-summary.csv
+# (repeat for run-outcomes.csv, contrasts.csv, excluded-runs.csv, and for each block)
+
+# then remove the scratch directory -- it was never committed, so nothing tracked changes
+Remove-Item -Recurse -Force docs\evidence\p4-aggregate\<scratch>
 ```
 
 The combined-campaign aggregate applies Holm–Bonferroni once over all 36
 confirmatory comparisons instead of once per block, and needs **all five**
 `--index` arguments — blocks A, B, C, and both of Block D's telemetry
-indexes:
+indexes. Same scratch-then-diff-then-delete shape:
 
 ```bash
+python paper/tools/p4_statistics.py \
+  --index docs/evidence/p4-raw/block-a/index.csv \
+  --index docs/evidence/p4-raw/block-b/index.csv \
+  --index docs/evidence/p4-raw/block-c/index.csv \
+  --index docs/evidence/p4-raw/block-d/telemetry-on/index.csv \
+  --index docs/evidence/p4-raw/block-d/telemetry-off/index.csv \
+  --output docs/evidence/p4-aggregate/<scratch>/campaign
+
+fc.exe /b docs\evidence\p4-aggregate\campaign\cell-summary.csv docs\evidence\p4-aggregate\<scratch>\campaign\cell-summary.csv
+# (repeat for the other three files)
+
+Remove-Item -Recurse -Force docs\evidence\p4-aggregate\<scratch>
+```
+
+**The commands actually used to produce the committed evidence** — for
+citation only, do **not** run these against a checkout that already has
+the aggregate committed, since they write straight into
+`docs/evidence/p4-aggregate/{block-a,block-b,block-c,block-d,campaign}/`
+and (per the missing-guard note above) would silently overwrite it:
+
+```bash
+python paper/tools/p4_statistics.py --index docs/evidence/p4-raw/block-a/index.csv --output docs/evidence/p4-aggregate/block-a
+python paper/tools/p4_statistics.py \
+  --index docs/evidence/p4-raw/block-d/telemetry-on/index.csv \
+  --index docs/evidence/p4-raw/block-d/telemetry-off/index.csv \
+  --output docs/evidence/p4-aggregate/block-d
 python paper/tools/p4_statistics.py \
   --index docs/evidence/p4-raw/block-a/index.csv \
   --index docs/evidence/p4-raw/block-b/index.csv \
@@ -254,34 +316,23 @@ python paper/tools/p4_statistics.py \
   --output docs/evidence/p4-aggregate/campaign
 ```
 
-`--output` must resolve to a path under `docs/evidence/p4-aggregate/` — the
-script enforces this itself (`_protect_outputs` in `p4_statistics.py`) and
-also refuses an output that aliases one of its own input files. It does
-**not** refuse to overwrite an existing aggregate directory, so re-running
-these exact commands with the exact committed `--output` paths will
-silently rewrite `docs/evidence/p4-aggregate/{block-a,block-b,block-c,
-block-d,campaign}/`. Because the aggregation is a pure, deterministic
-reduction of already-immutable raw data, this is safe and was confirmed
-(next paragraph) to reproduce the committed files byte-for-byte — but if
-you want to check that without touching anything under `docs/evidence/`,
-redirect `--output` to a scratch subdirectory that is itself still under
-`docs/evidence/p4-aggregate/` (the script requires that), diff, then delete
-the scratch subdirectory; it will never have been committed, so nothing
-tracked changes.
-
-**Executed**, exactly that way, for three cases: Block A alone
-(`--output docs/evidence/p4-aggregate/_repro_check_a`), Block D with both
-its telemetry indexes (`_repro_check_d`), and the combined five-index
-campaign command (`_repro_check_campaign`). All three produced
-`run-outcomes.csv`, `cell-summary.csv`, `contrasts.csv` and
-`excluded-runs.csv`; `fc.exe /b` (binary compare) against the corresponding
-committed file in `docs/evidence/p4-aggregate/{block-a,block-d,campaign}/`
-reported **no differences** for all twelve files compared. The Block D
-two-index requirement above was confirmed by this run, not just copied
-from prose: the two-index command was the one actually executed, and it
-is what reproduced `docs/evidence/p4-aggregate/block-d/` byte-for-byte.
-The three scratch directories were deleted afterward; `git status --short
-docs/evidence/` was empty before and after every check.
+**Executed**, using the scratch-then-diff-then-delete form above, for
+three cases: Block A alone (`--output
+docs/evidence/p4-aggregate/_repro_check_a`), Block D with both its
+telemetry indexes (`_repro_check_d`), and the combined five-index campaign
+command (`_repro_check_campaign`). All three produced `run-outcomes.csv`,
+`cell-summary.csv`, `contrasts.csv` and `excluded-runs.csv`; `fc.exe /b`
+(binary compare) against the corresponding committed file in
+`docs/evidence/p4-aggregate/{block-a,block-d,campaign}/` reported **no
+differences** for all twelve files compared. The Block D two-index
+requirement above was confirmed by this run, not just copied from prose: a
+single-index run (telemetry-on only, into a fourth scratch directory,
+`_repro_check_d_single`) was also tried and produced a materially
+different `cell-summary.csv` (the byte diff starts within the header row),
+while the two-index command reproduced `docs/evidence/p4-aggregate/block-d/`
+byte-for-byte. All four scratch directories were deleted immediately after
+their diffs; `git status --short docs/evidence/` was empty before and
+after every check.
 
 ## 7. Reproduce every figure
 
