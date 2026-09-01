@@ -1,1 +1,586 @@
-% results section — placeholder. No prose yet; skeleton build only (task 9).
+\section{Results}
+\label{sec:results}
+
+This section reports the confirmatory ablation and density campaign
+(Section~\ref{sec:methodology}), the scalability block, the two-backend
+end-to-end throughput sweep, the telemetry-cost measurement, and the
+renderer acceptance chain, in that order. Every number below traces to a
+committed, hashed CSV under \texttt{docs/evidence/}; no number in this
+section is drawn from any file under the repository's ignored \texttt{out/}
+build-output tree.
+
+\subsection{Scale and coverage}
+\label{sec:results-coverage}
+
+The confirmatory and scalability campaign (Blocks A--D) ran \textbf{2{,}100
+runs across 90 cells}. Every run exited with status \texttt{success}, so the
+exclusion record is empty at every level of aggregation: \texttt{excluded-runs.csv}
+lists zero rows in each of \texttt{block-a}, \texttt{block-b}, \texttt{block-c},
+\texttt{block-d} and the combined \texttt{campaign} aggregate. No run in this
+campaign was excluded, timed out, or skipped.
+
+Of those 2{,}100 runs, \textbf{2{,}000 wrote a per-run \texttt{metrics.csv}
+file}; the other 100 are the telemetry-off arm of Block D, which by design
+writes no metrics sidecar at all when telemetry is disabled, so those runs
+are evidenced by their process index row and \texttt{stderr.log} alone. This
+is a recorded absence, not a shortfall: every mission outcome derived from
+the telemetry-off arm is reported as \texttt{unavailable} rather than as
+zero.
+
+Table~\ref{tab:repeats} gives the repeats attempted and included by block.
+Attempted equals included in every cell of every block; the campaign's
+per-cell \texttt{n\_attempted} and \texttt{n\_included} columns agree
+throughout.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\begin{tabular}{lrrrrr}
+\hline
+Block & Cells & Repeats per cell & Attempted & Included & Skipped \\
+\hline
+A --- scalability            & 10 & 10 & 100   & 100   & 0 \\
+B --- ablation (confirmatory) & 40 & 30 & 1{,}200 & 1{,}200 & 0 \\
+C --- density contrast        & 20 & 30 & 600   & 600   & 0 \\
+D --- throughput \& telemetry & 20 & 10 & 200   & 200   & 0 \\
+\hline
+\textbf{Total} & \textbf{90} & --- & \textbf{2{,}100} & \textbf{2{,}100} & \textbf{0} \\
+\hline
+\end{tabular}
+\caption{Repeats attempted and included, by block. Source:
+\texttt{docs/evidence/p4-aggregate/\{block-a,block-b,block-c,block-d,campaign\}/cell-summary.csv}
+and the corresponding \texttt{excluded-runs.csv} files.}
+\label{tab:repeats}
+\end{table}
+
+\subsection{Scope: no mission-success claim}
+\label{sec:results-mission-scope}
+
+Before reporting any outcome, one constraint applies to all of them. S1
+(mission completed) and S4 (no deadlock) were \textbf{constant across all
+2{,}100 runs}: S1 was 0 in every one of the 80 mission-assessable cells in
+the campaign (the ten telemetry-off cells of Block D report no mission
+outcome at all, for the reason given above). The mechanism is structural,
+not a property of the ablation, density or scenario axes this campaign
+varies: the completion gate \texttt{completion\_reached} is all-or-nothing,
+requiring every live, armed drone to be simultaneously within tolerance, and
+under active inter-drone repulsion at swarm scale at least one drone is
+essentially always outside tolerance, so the gate never closes (Section~\ref{sec:completion-gate}).
+
+Because S1 and S4 carry no variance for any comparison in this campaign to
+test, they are reported throughout this section strictly as secondary
+diagnostics, and \textbf{this work supports no mission-success claim of any
+kind}. The substantive, varying evidence about what the ablated controller
+terms do is carried by S2b (conservative contacts), S5 (mean path length)
+and S6 (separation floor) instead, and those three outcomes are what the
+rest of this section reports.
+
+\subsection{Backend agreement across scale}
+\label{sec:results-scalability}
+
+Block A measures \texttt{apf-full} on \texttt{patrol} at the dense, 10.8~m
+pinned spacing, seeds 1001--1010, $N\in\{100,500,1{,}000,2{,}000,10{,}000\}$,
+on both backends. Table~\ref{tab:block-a} gives the cell means with
+\texttt{group\_ci95\_t} 95\% intervals.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\begin{tabular}{llrrr}
+\hline
+Backend & $N$ & S5 mean path length (m) & S2b conservative contacts & S6 separation floor (m) \\
+\hline
+cpu  & 100     & 454.79 [448.52, 461.06] & 20.50 [17.69, 23.31]   & 0.352 [0.324, 0.380] \\
+cpu  & 500     & 446.71 [441.48, 451.93] & 147.80 [142.13, 153.47] & 0.314 [0.307, 0.321] \\
+cpu  & 1{,}000 & 463.36 [460.30, 466.41] & 212.10 [196.69, 227.51] & 0.308 [0.304, 0.312] \\
+cpu  & 2{,}000 & 483.07 [481.85, 484.30] & 189.90 [174.83, 204.97] & 0.306 [0.303, 0.310] \\
+cpu  & 10{,}000 & 496.41 [496.04, 496.77] & 205.80 [181.70, 229.90] & 0.307 [0.303, 0.310] \\
+cuda & 100     & 451.90 [445.28, 458.52] & 22.20 [19.49, 24.92]   & 0.341 [0.318, 0.365] \\
+cuda & 500     & 446.58 [441.32, 451.84] & 141.20 [131.07, 151.33] & 0.310 [0.306, 0.313] \\
+cuda & 1{,}000 & 463.81 [460.82, 466.81] & 221.00 [202.29, 239.71] & 0.306 [0.303, 0.309] \\
+cuda & 2{,}000 & 482.97 [481.81, 484.14] & 193.50 [170.10, 216.91] & 0.306 [0.303, 0.310] \\
+cuda & 10{,}000 & 496.19 [495.90, 496.48] & 236.80 [216.90, 256.70] & 0.309 [0.305, 0.313] \\
+\hline
+\end{tabular}
+\caption{Block A scalability, both backends, $N\in\{100,\dots,10{,}000\}$.
+95\% \texttt{group\_ci95\_t} intervals in brackets. Source:
+\texttt{docs/evidence/p4-aggregate/block-a/cell-summary.csv}, Figure~\ref{fig:f1-scalability}.}
+\label{tab:block-a}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/f1-scalability.pdf}
+  \caption{Block A outcome curves against swarm size $N$ (log axis), CPU and
+    CUDA arms, \texttt{apf-full} on \texttt{patrol} at the dense pinned
+    spacing. Bands are \texttt{group\_ci95\_t} 95\% intervals. Source:
+    \texttt{docs/evidence/p4-aggregate/block-a/cell-summary.csv}.}
+  \label{fig:f1-scalability}
+\end{figure}
+
+The CPU and CUDA intervals overlap in every cell of every one of the three
+outcomes in Table~\ref{tab:block-a}. This is reported as \textbf{agreement of
+outcome distributions, not a proof of numerical identity}: it is consistent
+with, and does not exceed, what the dedicated CPU/CUDA parity gate
+(Section~\ref{sec:arch-parity}) already established at the level of
+individual trajectories. The same limitation that gate carries forward
+applies here too, and is restated because collision statistics are involved:
+CPU/CUDA crash parity rests on the semantic fixtures used to construct that
+gate, not on these scale cells, and collision numbers at $N\ge100$ are not
+independently validated for cross-backend agreement beyond the outcome-level
+overlap shown here.
+
+The separation floor sits at 0.306--0.352~m across every cell in
+Table~\ref{tab:block-a} --- just above the 0.3~m S2a crash trigger --- and
+falls as $N$ rises. As Section~\ref{sec:results-mission-scope} states, S1
+was 0 in every one of these cells; that is the constancy measured across the
+full 2{,}100-run campaign, not a property specific to Block A.
+
+\subsection{The confirmatory family}
+\label{sec:results-confirmatory}
+
+The pre-registered confirmatory family (Section~\ref{sec:confirmatory-family})
+is exactly 36 comparisons, evaluated once over the combined campaign
+aggregate under Holm--Bonferroni at family-wise $\alpha=0.05$.
+\textbf{15 of the 36 comparisons cleared their Holm threshold.}
+Table~\ref{tab:confirmatory} lists them, ranked.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\begin{tabular}{llrrrr}
+\hline
+Configuration & Ablation & Outcome & Difference & 95\% Welch CI & $p$ \\
+\hline
+stress  & no-tangent      & S2b & $+116.2$ & [97.8, 134.7]    & $3.8\times10^{-18}$ \\
+survey  & no-lookahead    & S2b & $-181.5$ & [$-220.2$, $-142.8$] & $1.6\times10^{-16}$ \\
+survey  & no-lookahead    & S5  & $+7.41$  & [5.50, 9.33]     & $6.1\times10^{-13}$ \\
+stress  & no-lookahead    & S2b & $-75.6$  & [$-90.2$, $-61.1$]  & $3.8\times10^{-12}$ \\
+stress  & naive           & S2b & $+62.7$  & [45.9, 79.4]     & $8.5\times10^{-10}$ \\
+patrol  & no-tangent      & S2b & $+77.4$  & [51.2, 103.7]    & $2.3\times10^{-8}$ \\
+patrol  & no-lookahead    & S2b & $-50.5$  & [$-67.9$, $-33.2$]  & $3.4\times10^{-8}$ \\
+stress  & no-closing-rate & S2b & $+58.0$  & [38.9, 77.1]     & $1.1\times10^{-7}$ \\
+survey  & no-tangent      & S5  & $-5.60$  & [$-7.95$, $-3.24$]  & $5.1\times10^{-6}$ \\
+stress  & no-lookahead    & S5  & $+2.22$  & [1.33, 3.11]     & $6.1\times10^{-6}$ \\
+stress  & no-tangent      & S5  & $-2.20$  & [$-3.11$, $-1.29$]  & $9.6\times10^{-6}$ \\
+patrol  & no-lookahead    & S5  & $+7.06$  & [3.71, 10.40]    & $4.6\times10^{-5}$ \\
+survey  & naive           & S2b & $-78.5$  & [$-121.6$, $-35.5$] & $4.1\times10^{-4}$ \\
+patrol  & no-tangent      & S5  & $-8.12$  & [$-12.60$, $-3.64$] & $4.4\times10^{-4}$ \\
+patrol  & naive           & S2b & $+39.8$  & [17.8, 61.8]     & $4.4\times10^{-4}$ \\
+\hline
+\end{tabular}
+\caption{The 15 of 36 confirmatory comparisons that cleared their
+Holm--Bonferroni threshold, ranked by $p$-value. \texttt{stress} is
+\texttt{patrol-dense-stress}, restricted to $N\ge2{,}000$; \texttt{patrol}
+and \texttt{survey} are the dense configuration at $N\in\{100,500,1{,}000,2{,}000\}$.
+A positive difference means the ablated controller scored higher than
+\texttt{apf-full}. Source: \texttt{docs/evidence/p4-aggregate/campaign/contrasts.csv},
+Figure~\ref{fig:f4-confirmatory-forest}.}
+\label{tab:confirmatory}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/f4-confirmatory-forest.pdf}
+  \caption{All 36 confirmatory comparisons, Welch differences against
+    \texttt{apf-full} with 95\% intervals. Filled markers cleared their Holm
+    threshold; hollow markers did not. Source:
+    \texttt{docs/evidence/p4-aggregate/campaign/contrasts.csv}.}
+  \label{fig:f4-confirmatory-forest}
+\end{figure}
+
+The remaining 21 comparisons did not clear their threshold and are reported,
+in \texttt{docs/evidence/p4-aggregate/campaign/contrasts.csv}, with an
+interval but no significance claim. Two things about Table~\ref{tab:confirmatory}
+are stated plainly rather than left for a reader to notice:
+
+\begin{itemize}
+\item \textbf{Every significant result is on S2b or S5. Not one S6
+  separation-floor comparison cleared Holm.} The two nearest were both
+  \texttt{no-lookahead}: on \texttt{survey}, $p=0.0028$ against a Holm
+  threshold of $0.00238$; on \texttt{stress}, $p=0.0032$ against a threshold
+  of $0.0025$. Both missed. This campaign demonstrably changes how far the
+  swarm flies and how often it comes into conservative contact, and it does
+  \textbf{not} show that the ablated terms change the worst-case separation.
+\item Signs differ between scenarios for the same ablation --- see
+  Section~\ref{sec:results-direction} below, which this table's ranks 13 and
+  15 (\texttt{naive} on \texttt{survey} versus \texttt{patrol}) already
+  anticipate.
+\end{itemize}
+
+\subsection{Direction matters}
+\label{sec:results-direction}
+
+The ablations do not uniformly degrade the swarm, and reporting them as a
+single "degradation" would misstate what Table~\ref{tab:confirmatory} shows.
+\texttt{apf-no-lookahead} \textbf{reduces} conservative contacts in every
+configuration where it is significant --- $-181.5$ on \texttt{survey},
+$-75.6$ on \texttt{stress}, $-50.5$ on \texttt{patrol} --- while
+\textbf{increasing} mean path length in the same three configurations
+($+7.41$, $+2.22$, $+7.06$ respectively). Removing the obstacle lookahead
+term makes the swarm fly further and touch less; a term being ablated is not
+the same as the swarm being made worse, and this manuscript reports the sign
+of each difference rather than summarizing it as degradation.
+
+\texttt{apf-naive} instead \textbf{reverses sign between scenarios} for the
+same outcome: $+39.8$ conservative contacts on \texttt{patrol} against
+$-78.5$ on \texttt{survey}, both significant (ranks 15 and 13 of
+Table~\ref{tab:confirmatory}). No sentence in this manuscript about an
+ablation's effect omits the scenario it was measured in.
+
+Figure~\ref{fig:f2-ablation-distributions} shows the full per-run
+distributions behind these pooled contrasts, by controller, for both
+scenarios.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/f2-ablation-distributions.pdf}
+  \caption{Per-run outcome distributions by controller, \texttt{patrol} and
+    \texttt{survey}, dense spacing, $N$ pooled over
+    $\{100,500,1{,}000,2{,}000\}$. Quartile boxes, median line, 1.5~IQR
+    whiskers, outliers plotted; no bar of means. Source:
+    \texttt{docs/evidence/p4-aggregate/block-b/run-outcomes.csv}.}
+  \label{fig:f2-ablation-distributions}
+\end{figure}
+
+\subsection{The density contrast: prediction P-3}
+\label{sec:results-density}
+
+Block C repeats Block B's \texttt{patrol} configuration, controllers, $N$
+grid and seeds at the shipped \emph{automatic} (sparse) spacing rather than
+the dense, pinned 10.8~m spacing. Prediction P-3, registered before
+measurement, stated that under sparse spacing all ablation effects would be
+indistinguishable from zero at $N\ge1{,}000$.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\begin{tabular}{lrrrr}
+\hline
+Ablation & S2b, sparse & S2b, dense & S2b, sparse & S2b, dense \\
+ & $N=1{,}000$ & $N=1{,}000$ & $N=2{,}000$ & $N=2{,}000$ \\
+\hline
+no-tangent      & $+101.1$ & $+108.7$ & $+121.6$ & $+116.2$ \\
+no-lookahead    & $-79.0$  & $-68.4$  & $-74.1$  & $-75.6$ \\
+no-closing-rate & $+44.3$  & $+44.0$  & $+54.3$  & $+58.0$ \\
+naive           & $+48.7$  & $+47.5$  & $+54.4$  & $+62.7$ \\
+\hline
+\end{tabular}
+\caption{S2b (conservative contacts) Welch differences against
+\texttt{apf-full}, sparse (Block C, automatic spacing) versus dense
+(Block B, 10.8~m pinned spacing), \texttt{patrol}, $N=1{,}000$ and
+$N=2{,}000$. All eight sparse-column intervals exclude zero. Source:
+\texttt{docs/evidence/p4-aggregate/block-c/contrasts.csv} and
+\texttt{docs/evidence/p4-aggregate/block-b/contrasts.csv}, Figure~\ref{fig:f3-density-contrast}.}
+\label{tab:density}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/f3-density-contrast.pdf}
+  \caption{Dense (Block B) against sparse (Block C) spacing, per controller,
+    \texttt{patrol}, $N$ pooled over $\{100,500,1{,}000,2{,}000\}$. Source:
+    \texttt{docs/evidence/p4-aggregate/block-b/run-outcomes.csv},
+    \texttt{docs/evidence/p4-aggregate/block-c/run-outcomes.csv}.}
+  \label{fig:f3-density-contrast}
+\end{figure}
+
+\textbf{P-3 is falsified.} Every one of the sparse-spacing intervals at
+$N\ge1{,}000$ in Table~\ref{tab:density} excludes zero, and the effects are
+not merely non-zero: they sit close to the dense values from the same
+ablation and $N$. \texttt{no-tangent} on S2b, for example, is $+101.1$ under
+sparse spacing against $+108.7$ dense at $N=1{,}000$, and $+121.6$ against
+$+116.2$ at $N=2{,}000$. The density axis, as configured in this campaign,
+did not decouple the swarm at these agent counts: any claim that a result is
+a property of "dense" swarms specifically is unsupported by this campaign,
+and any large-$N$ claim in this manuscript names the spacing that produced
+it (Section~\ref{sec:scenarios}).
+
+\subsection{Dilution with swarm size: predictions P-1 and P-2}
+\label{sec:results-dilution}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\begin{tabular}{lrrrr}
+\hline
+Ablation (S2b) & $N=100$ & $N=500$ & $N=1{,}000$ & $N=2{,}000$ \\
+\hline
+no-tangent      & $+17.3$ & $+67.5$ & $+108.7$ & $+116.2$ \\
+no-lookahead    & $-6.2$  & $-51.9$ & $-68.4$  & $-75.6$ \\
+no-closing-rate & $+6.7$  & $+9.6$  & $+44.0$  & $+58.0$ \\
+\hline
+\end{tabular}
+\caption{S2b (conservative contacts) Welch differences against
+\texttt{apf-full} by $N$, Block B, \texttt{patrol}, dense spacing. Source:
+\texttt{docs/evidence/p4-aggregate/block-b/contrasts.csv}, Figure~\ref{fig:f5-dilution-with-n}.}
+\label{tab:dilution}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/f5-dilution-with-n.pdf}
+  \caption{Exploratory N-wise Welch differences against \texttt{apf-full},
+    Block B, \texttt{patrol}, dense spacing, 30 seeds per cell. Exploratory:
+    no significance claim. Source:
+    \texttt{docs/evidence/p4-aggregate/block-b/contrasts.csv}.}
+  \label{fig:f5-dilution-with-n}
+\end{figure}
+
+Prediction P-1, registered before measurement, stated that the obstacle-term
+ablations (\texttt{no-tangent}, \texttt{no-lookahead}, \texttt{no-closing-rate})
+would show their largest effect at $N=100$ and $N=500$ and dilute
+monotonically as $N$ grows, on the reasoning that a smaller fraction of a
+larger swarm enters the obstacle field. \textbf{P-1 is not supported.} On
+S2b, the outcome most directly about obstacle interaction, every series in
+Table~\ref{tab:dilution} is monotone in the direction \emph{opposite} the
+prediction: the effect grows with $N$ rather than diluting. On S5 the
+picture is mixed rather than confirming: \texttt{no-tangent} is largest in
+magnitude at $N=100$ ($-22.6$~m) and smaller thereafter, which is the
+predicted shape, but the series is not monotone ($-22.6$, $-1.75$, $-5.95$,
+$-2.20$~m). P-1 is not supported on the outcome it was registered about, and
+holds only partially and non-monotonically on path length. The mechanism P-1
+proposed --- that the fraction of agents entering the obstacle field falls as
+$N$ rises --- cannot be checked from this campaign's data: the schema used
+records swarm-wide aggregates only, with no per-agent column, so a
+restricted per-agent analysis was not possible without a schema change this
+work did not make.
+
+Prediction P-2 stated that the inter-drone half of
+\texttt{apf-no-closing-rate}'s effect --- which is closing-rate-weighted
+per-drone repulsion, not the obstacle-term one --- would not dilute with $N$
+under dense spacing, because it is normalized per neighbor rather than by
+obstacle-field coverage. \textbf{P-2 is supported, and then some:} on S2b it
+rises from $+6.7$ at $N=100$ to $+58.0$ at $N=2{,}000$ (Table~\ref{tab:dilution}),
+and on S5 it shows no trend toward zero either ($-3.84$, $+0.39$, $-4.18$,
+$-1.36$~m). The prediction that this effect would stay flat is contradicted
+by the data even as its qualitative claim (no dilution) holds: it is
+reported here as supported in direction but not confirmed in mechanism.
+
+\subsection{End-to-end throughput}
+\label{sec:results-throughput}
+
+Throughput is measured by \texttt{swarm-benchmark --mode end-to-end}
+(Section~\ref{sec:throughput-methodology}), both backends, grid and
+all-pairs neighbor search, single machine (Section~\ref{sec:hardware}).
+Four GPU cells (grid $N=2{,}000$ and $N=10{,}000$; all-pairs $N=1{,}000$ and
+$N=2{,}000$) carry a large, repeat-1-concentrated timing deviation whose
+cause was not determined; Table~\ref{tab:throughput-grid} and
+Table~\ref{tab:throughput-allpairs} report those four cells from repeats
+2--10 only, marked with a dagger, rather than the raw ten-repeat aggregate,
+because the aggregate at those cells folds in that undiagnosed effect and
+would plot an artifact as if it were a trend. One CPU cell, all-pairs
+$N=1{,}000$, carries a smaller, differently shaped two-repeat effect of its
+own; it is reported from repeats 3--10 only, marked with a double dagger, for
+the same reason. Every other cell uses all ten repeats, and every reported
+figure states which basis it uses, per the source record's explicit
+direction (\texttt{docs/evidence/p5-throughput.md}, "Steady-state figures").
+No mechanism is asserted for either effect; both were investigated and the
+obvious candidates (a one-time CUDA initialization cost, in particular) were
+ruled out by the source record without a replacement explanation being
+identified.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\begin{tabular}{llrr}
+\hline
+Backend & $N$ & mean ms/step & RTF \\
+\hline
+cpu & 100      & 0.1097 & 182.4 \\
+cpu & 500      & 0.6764 & 29.6 \\
+cpu & 1{,}000  & 1.5062 & 13.3 \\
+cpu & 2{,}000  & 2.8442 & 7.0 \\
+cpu & 10{,}000 & 13.7675 & 1.45 \\
+gpu & 100      & 0.2755 & 72.6 \\
+gpu & 500      & 0.2688 & 74.4 \\
+gpu & 1{,}000  & 0.3166 & 63.2 \\
+gpu & 2{,}000$^\dagger$  & 0.3147 & 63.6 \\
+gpu & 10{,}000$^\dagger$ & 0.8630 & 23.2 \\
+\hline
+\end{tabular}
+\caption{End-to-end throughput, grid search, both backends. $^\dagger$ repeats
+2--10 only (see text); every other row uses all ten repeats. Source:
+\texttt{docs/evidence/p5-raw/throughput/end-to-end-grid.csv}, Figures~\ref{fig:f6-throughput}--\ref{fig:f7-rtf}.}
+\label{tab:throughput-grid}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\begin{tabular}{llrr}
+\hline
+Backend & $N$ & mean ms/step & RTF \\
+\hline
+cpu & 100                  & 0.0436 & 459.2 \\
+cpu & 500                  & 0.5365 & 37.3 \\
+cpu & 1{,}000$^\ddagger$   & 3.0766 & 6.5 \\
+cpu & 2{,}000              & 11.5953 & 1.72 \\
+gpu & 100                  & 0.1371 & 145.8 \\
+gpu & 500                  & 0.1677 & 119.2 \\
+gpu & 1{,}000$^\dagger$    & 0.3394 & 58.9 \\
+gpu & 2{,}000$^\dagger$    & 0.5842 & 34.2 \\
+\hline
+\end{tabular}
+\caption{End-to-end throughput, all-pairs search, both backends ($N=10{,}000$
+not swept, a recorded scope decision). $^\dagger$ repeats 2--10 only;
+$^\ddagger$ repeats 3--10 only, the CPU-specific basis this one cell
+requires (see text). Every other row uses all ten repeats. Source:
+\texttt{docs/evidence/p5-raw/throughput/end-to-end-all-pairs.csv}.}
+\label{tab:throughput-allpairs}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/f6-throughput.pdf}
+  \caption{End-to-end throughput against swarm size, both backends and
+    search modes. Hollow markers are the repeats-2--10 or repeats-3--10
+    cells; filled markers use all ten repeats. Source:
+    \texttt{docs/evidence/p5-raw/throughput/end-to-end-grid.csv},
+    \texttt{docs/evidence/p5-raw/throughput/end-to-end-all-pairs.csv}.}
+  \label{fig:f6-throughput}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/f7-rtf.pdf}
+  \caption{Real-time factor ($\mathrm{RTF}=20/\text{mean ms/step}$) against
+    swarm size, log-log, same sweeps and repeat basis as
+    Figure~\ref{fig:f6-throughput}. The dotted line marks $\mathrm{RTF}=1$.
+    This measurement does not validate claim C11's legacy $N=1{,}250$
+    dispatch threshold. Source: as Figure~\ref{fig:f6-throughput}.}
+  \label{fig:f7-rtf}
+\end{figure}
+
+Both backends stay well above real time at every swept $N$: the lowest RTF
+in either table is 1.45 (CPU, grid, $N=10{,}000$), still faster than
+real-time. GPU is slower than CPU only at $N=100$ in both search modes; by
+$N=500$ GPU is already faster in both (2.5$\times$ at grid, 3.2$\times$ at
+all-pairs, from the Table~\ref{tab:throughput-grid}--\ref{tab:throughput-allpairs}
+means at $N=500$, a cell unaffected by the first-repeat effect described
+above), and the gap widens with $N$ thereafter.
+
+A crossover between the two backends is visible in this data, between
+$N=100$ and $N=500$ in both search modes on this machine. Per the design
+record's binding instruction, this crossover is reported only as its own
+new, separately-derived quantity: \textbf{it does not validate, refine, or
+replace claim C11's legacy $N=1{,}250$ simplified-backend dispatch
+threshold}, because it comes from a structurally different workload (the
+full \texttt{Simulation::step()} path measured here, rather than the
+simplified \texttt{ISwarmBackend} microbenchmark C11 was derived from), and
+it was not bisected to an exact $N$.
+
+\subsection{Telemetry cost}
+\label{sec:results-telemetry}
+
+Block D also measures the wall-time cost of telemetry recording, with
+\texttt{--scenario none}, $H=20$~s, seeds 1001--1010, on both backends, as
+mean end-to-end process wall time over ten repeats (single machine,
+Section~\ref{sec:hardware}; these are process wall times including startup,
+not per-tick costs, and the telemetry-off arm writes no metrics CSV, so
+these means carry no per-run interval).
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\begin{tabular}{llrrr}
+\hline
+Backend & $N$ & Telemetry on (s) & Telemetry off (s) & Overhead \\
+\hline
+cpu & 100      & 0.801  & 0.346  & $+131.8\%$ \\
+cpu & 500      & 2.142  & 1.855  & $+15.5\%$ \\
+cpu & 1{,}000  & 3.855  & 3.437  & $+12.1\%$ \\
+cpu & 2{,}000  & 7.457  & 7.035  & $+6.0\%$ \\
+cpu & 10{,}000 & 48.617 & 47.773 & $+1.8\%$ \\
+gpu & 100      & 3.528  & 3.231  & $+9.2\%$ \\
+gpu & 500      & 3.833  & 3.014  & $+27.2\%$ \\
+gpu & 1{,}000  & 3.916  & 3.157  & $+24.1\%$ \\
+gpu & 2{,}000  & 3.832  & 3.414  & $+12.2\%$ \\
+gpu & 10{,}000 & 4.293  & 3.158  & $+35.9\%$ \\
+\hline
+\end{tabular}
+\caption{Telemetry on/off mean end-to-end wall time, ten repeats per cell.
+Source: \texttt{docs/evidence/p4-raw/block-d/telemetry-on/index.csv},
+\texttt{docs/evidence/p4-raw/block-d/telemetry-off/index.csv},
+Figure~\ref{fig:f8-telemetry}.}
+\label{tab:telemetry-cost}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/f8-telemetry.pdf}
+  \caption{Telemetry on/off wall-time distributions, per backend and swarm
+    size, ten per-seed runs per cell (box plots; CPU panel log-scaled, GPU
+    panel linear, panels not sharing a $y$-axis). Source:
+    \texttt{docs/evidence/p4-raw/block-d/telemetry-on/index.csv},
+    \texttt{docs/evidence/p4-raw/block-d/telemetry-off/index.csv}.}
+  \label{fig:f8-telemetry}
+\end{figure}
+
+On CPU, telemetry overhead behaves as a roughly fixed cost that becomes
+proportionally negligible as simulation work grows: the $+131.8\%$ figure at
+$N=100$ is a 0.46~s constant against a 0.35~s baseline, not a proportional
+tax, and overhead falls to $+1.8\%$ by $N=10{,}000$. On GPU, where per-tick
+work stays comparatively flat from $N=100$ to $N=10{,}000$, that same
+near-constant telemetry cost remains visible at every $N$ and is largest in
+relative terms at $N=10{,}000$. Table~\ref{tab:telemetry-cost} is an
+order-of-magnitude statement about telemetry cost, not a per-tick
+measurement of the telemetry path.
+
+\subsection{Renderer results}
+\label{sec:results-renderer}
+
+Three renderer claims are reported here, from the R10/R11 acceptance chain
+(single machine, RTX~4070 Laptop GPU, Section~\ref{sec:hardware}); no figure
+accompanies them, consistent with the standing decision that this manuscript
+carries no rendered-asset image (claim C17). Table~\ref{tab:renderer}
+reports the two comparisons that have committed CSVs behind them.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\begin{tabular}{lllll}
+\hline
+Claim & Measurement & R10 (baseline) & R11 High (measured) & Limit \\
+\hline
+C4 & Telemetry aggregation CPU p99 & 0.4243~ms$^\ast$ & 0.5084~ms & 1~ms \\
+C7 & Frame CPU p99 & 0.8966~ms & 1.0175~ms ($+13.48\%$) & $+15\%$ (1.0311~ms) \\
+\hline
+\end{tabular}
+\caption{$^\ast$ Best-of-ten-trials figure; the retained CSV's own
+telemetry-aggregation row reports 0.4417~ms for the specific frame that CSV
+captures (see text). Source: \texttt{docs/evidence/r10-telemetry-cuda-2000.csv},
+\texttt{docs/evidence/r11-high-cuda-2000.csv}.}
+\label{tab:renderer}
+\end{table}
+
+C4 (operational telemetry aggregation stays inside a 1~ms budget at
+2{,}000 CUDA agents) is supported at both measurement points in
+Table~\ref{tab:renderer}: R10's best-of-ten-trials telemetry p99 was
+0.4243~ms, and R11's retained High-preset profile measured 0.5084~ms, both
+comfortably under the 1~ms requirement. C7 (R11 stays within 15\% of the R10
+frame-p99 baseline) is likewise supported: the High preset's measured
+13.48\% increase is below its 15\% limit. Neither figure is presented as a
+general renderer cost beyond the specific preset and hardware named here.
+
+C8 (the Low quality preset reproduces the legacy R7 rendering contract
+exactly) is a checksum result rather than a CSV-derived one: a deterministic
+one-frame CUDA/OpenGL capture taken with the legacy \texttt{--debug --msaa 2}
+flags and one taken with \texttt{--debug --quality low} produced the
+identical SHA-256 digest
+\texttt{21402237594227C5007AD68D157A4A4494AA4812AA9EE67E27DA9C1D9FA202D2}.
+This is a byte-for-byte match of one fixed debug capture, verified by
+re-running the capture command rather than by a stored CSV, and it is a
+rendering-determinism statement about this one preset, not a claim about the
+simulation.
+
+C3 (zero-copy CUDA--OpenGL rendering at 10{,}000 agents, Section~\ref{sec:arch-render})
+is not reported numerically in this section. Its supporting millisecond
+figures and Nsight Systems trace were captured to a file under this
+repository's ignored build-output tree and were never committed as
+repository evidence; per this manuscript's rule that every quantitative
+number trace to a committed CSV, those figures are withheld. What can be
+stated is the structural result established in Section~\ref{sec:arch-render}:
+the CUDA render path writes swarm state directly into mapped OpenGL instance
+buffers and never synchronizes it back to the host, which is a
+mechanism-level, not a measured-latency, description.
