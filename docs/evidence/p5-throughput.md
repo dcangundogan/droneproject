@@ -298,11 +298,15 @@ withdrawn:
     (their combined maximum is 1.2112 ms) — more than half of repeat 1's
     samples are slower than the slowest sample seen anywhere else.
   - **all-pairs N=2,000** is a tail spike, not a plateau: repeat 1's median
-    (0.6882 ms) is unremarkable and close to the other repeats' medians
-    (~0.57–0.59 ms), but its p95 (5.2344 ms) and max (5.8277 ms) are far
-    beyond anything else recorded (other repeats' combined maximum is
-    0.9121 ms). Most of repeat 1 is normal; a minority of samples are
-    extreme outliers.
+    (0.6882 ms) is itself elevated — 16.8% above the highest of the other
+    nine repeats' medians (those medians span 0.5721–0.5894 ms; base = the
+    highest of them, 0.5894 ms) — but that is an excursion of an entirely
+    different order from its p95 (5.2344 ms) and max (5.8277 ms), which are
+    far beyond anything else recorded (other repeats' combined maximum is
+    0.9121 ms). The bulk of repeat 1 therefore sits somewhat above the other
+    repeats rather than in a sustained higher regime, while a minority of
+    its samples are extreme outliers — a tail spike, not the disjoint shift
+    seen at grid N=2,000.
 
 Given at least three distinguishable shapes (full sustained shift, partial
 mixed shift, tail spike) across four cells, this record states what was
@@ -366,19 +370,22 @@ effect described above. Plotted as published, grid GPU RTF reads
 N=1,000 onward. Plotted from steady state it reads
 72.59 → 74.41 → 63.17 → **63.56** → 23.17 — flat from N=1,000 to N=2,000,
 then falling. The published table would plot an artifact of one contaminated
-repeat as if it were a real trend. For the other five cells (grid N=100/500/
-1,000, all-pairs N=100/500), aggregate and steady-state agree to within
-1.03% of each other (base = aggregate; the largest gap is grid GPU N=500)
-and either column may be used.
+repeat as if it were a real trend. For the other five **GPU** cells (grid
+N=100/500/1,000, all-pairs N=100/500), aggregate and steady-state agree to
+within 1.03% of each other (base = aggregate; the largest gap is grid GPU
+N=500) and either column may be used. The CPU cells are covered by the next
+paragraph and the footnote below the all-pairs table, not by this sentence.
 
 **CPU all-pairs N=1,000 needs separate handling: do not use its
 "repeats 2–10" column unmodified either.** Its repeats-2–10 mean (2.9504 ms)
-is 3.63% below its own aggregate (2.8470 ms; base = aggregate) and 4.10%
-below the repeats-3–10-only mean (3.0766 ms; base = repeats-3–10) — see the
-footnote below the all-pairs table, and "A separate, smaller effect on the
-CPU arm at all-pairs N=1,000" above for why. Use the repeats-3–10-only
-figure (3.0766 ms / RTF 6.50) for this one cell if the CPU curve needs to be
-isolated from its own anomaly.
+falls between the cell's other two figures: it is 3.63% **above** its own
+aggregate (2.8470 ms; base = aggregate), because dropping repeat 1 removes
+one of the two low repeats, and still 4.10% **below** the repeats-3–10-only
+mean (3.0766 ms; base = repeats-3–10), because repeat 2's low value is still
+blended in — see the footnote below the all-pairs table, and "A separate,
+smaller effect on the CPU arm at all-pairs N=1,000" above for why. Use the
+repeats-3–10-only figure (3.0766 ms / RTF 6.50) for this one cell if the CPU
+curve needs to be isolated from its own anomaly.
 
 Single machine (see "Hardware manifest" above) for every figure below.
 
@@ -411,15 +418,19 @@ Single machine (see "Hardware manifest" above) for every figure below.
 | **gpu** | **2,000** | **0.5842** | **0.0357** | **34.23** | 0.6236 / 32.07 |
 
 \* CPU all-pairs N=1,000: this "repeats 2–10" figure (2.9504 ms) still
-contains repeat 2's low value (see the previous section) and is 4.10% below
-the repeats-3–10-only mean (base = repeats-3–10; see "Steady-state figures"
-above for the full breakdown). The repeats-3–10-only alternative is
+contains repeat 2's low value and is 4.10% below the repeats-3–10-only mean
+(base = repeats-3–10). The ten per-repeat means behind both figures are
+tabulated in "A separate, smaller effect on the CPU arm at all-pairs
+N=1,000" above. The repeats-3–10-only alternative is
 **3.0766 ms mean, RTF 6.50** — use that figure instead of 2.9504/6.78 if
 this one CPU cell needs to be fully isolated from its own anomaly.
 
-Bold rows are the four cells where steady-state and aggregate diverge by
-more than a few percent; use steady-state for those. All other rows: either
-column, they agree.
+Bold rows are the four GPU cells where steady-state and aggregate diverge by
+6.3% or more (base = aggregate); use steady-state for those. CPU all-pairs
+N=1,000 (marked \*) is not bold, but it is not an "either column" row
+either: its two columns diverge by 3.63% (base = aggregate) and neither
+should be used unmodified — see the footnote above. Every remaining row
+agrees to within 1.03% (base = aggregate) and either column may be used.
 
 ## The GPU arm is genuinely separate data, not the mislabelling recurring
 
@@ -524,10 +535,14 @@ P5 source: `docs/evidence/p5-raw/throughput/end-to-end-all-pairs.csv`):
 | 2,000 | 8.852 | 11.5756 | +30.8% |
 
 (N=100's drift recomputes to +10.1% from the CSVs' full-precision values,
-0.039350100 ms → 0.043320400 ms; the displayed table cells are rounded to 4
-significant figures for readability, so recomputing from those rounded
-cells — 0.039 → 0.0433 — gives a different, incorrect +11.1%. This is why
-the base and the precision of the source values matter, not just the base.)
+0.039350100 ms → 0.043320400 ms. The displayed table cells are rounded for
+readability — the P4 column to three decimal places, the P5 column to four —
+so recomputing from those two rounded cells, (0.0433 − 0.039) / 0.039 × 100,
+gives a different, incorrect **+11.0%** (base = the rounded P4 cell).
+Mixing precisions is worse still: the rounded P4 cell against P5's
+full-precision value, (0.0433204 − 0.039) / 0.039 × 100, gives **+11.1%**.
+Both are wrong; +10.1% is the figure published above. This is why the
+precision of the operands matters, and not only their base.)
 
 The drift is bidirectional (both faster and slower than Block D, depending
 on N). Its cause is unexplained — not a methodology change, since both runs
@@ -535,17 +550,20 @@ use the same command line and hardware, but no specific mechanism is
 identified or claimed here. Grid drift stays within ±17.7% (largest
 magnitude, N=100; base = P4 in every case, as above). All-pairs drift is
 larger at N=1,000 (+28.1%) and N=2,000 (+30.8%). The N=1,000 figure
-plausibly connects to the CPU-side anomaly described above (repeats 1–2
-low, repeats 3–10 high in this P5 run pulls the aggregate mean up relative
-to whatever P4's own run happened to show) — this is circumstantial, not
-proven, since P4 Block D's own per-repeat CSV was not re-examined for a
-matching pattern as part of this task. The N=2,000 figure has no such
-internal explanation: that cell's P5 repeats are mutually consistent
-(repeat-1-vs-rest ratio 0.98×, no anomaly). Its +30.8% drift from Block D
-is, like every drift figure in this section, unexplained — no mechanism is
-identified or claimed for it either, consistent with the rest of this
-record. Both figures are reported as measured; neither is adjusted or
-excluded.
+plausibly connects to the CPU-side anomaly described above: in this P5 run
+eight of that cell's ten repeats sit in the high cluster (2.79–3.34 ms) and
+only repeats 1–2 sit low (1.92–1.94 ms), so the eight high repeats dominate
+the aggregate — the two low ones pull it down, but not nearly far enough to
+offset them — leaving the P5 aggregate above whatever P4's own run happened
+to show. This is circumstantial, not proven, since P4 Block D's own
+per-repeat CSV was not re-examined for a matching pattern as part of this
+task. The N=2,000 figure has no such internal explanation: that cell's P5
+repeats are mutually consistent (repeat-1-vs-rest ratio 1.017×, larger over
+smaller as elsewhere in this record, with repeat 1 the faster of the two;
+no anomaly). Its +30.8% drift from Block D is, like every drift figure in
+this section, unexplained — no mechanism is identified or claimed for it
+either, consistent with the rest of this record. Both figures are reported
+as measured; neither is adjusted or excluded.
 
 ## Limitations
 
