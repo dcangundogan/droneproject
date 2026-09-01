@@ -40,9 +40,11 @@ Section~\ref{sec:discussion}, together with the specific schema and
 measurement changes that would be needed to check the mechanisms proposed
 for each.
 
-Both backends sustained real-time-factor well above one at every swept
-swarm size, with the CUDA backend overtaking the CPU backend by
-$N=500$ and the gap widening thereafter
+Both backends stayed above real time at every swept swarm size, though not
+by a uniform margin: the weakest cell, CPU grid search at $N=10{,}000$,
+still ran at 1.45$\times$ real time, while every other measured cell was
+substantially faster. The CUDA backend overtook the CPU backend by
+$N=500$ and the gap widened thereafter
 (Section~\ref{sec:results-throughput}); this throughput measurement is new
 evidence and does not validate, refine, or replace the pre-existing legacy
 $N=1{,}250$ simplified-backend dispatch threshold (claim C11).

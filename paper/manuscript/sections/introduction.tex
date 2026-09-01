@@ -61,19 +61,22 @@ description of a capability this codebase merely aspires to.
   Section~\ref{sec:arch-controller}. This work is a controller-internal
   ablation study, not a multi-algorithm control platform evaluation, and no
   sentence in this manuscript describes it otherwise.
-\item \textbf{A confirmatory campaign of 2{,}100 runs across 90 cells}
-  (Section~\ref{sec:results-coverage}), with multiplicity control fixed
-  before measurement: a 36-comparison confirmatory family (4 ablations
-  $\times$ 3 outcomes $\times$ 3 scenario/density configurations) under
-  Holm--Bonferroni at family-wise $\alpha=0.05$
-  (Section~\ref{sec:confirmatory-family}). Three predictions were
-  registered against this campaign before it ran and are reported as
-  stated, not reframed after seeing the data: P-3 (density would decouple
-  ablation effects by $N=1{,}000$) is falsified
-  (Section~\ref{sec:results-density}); P-1 (obstacle-term effects would
-  dilute with swarm size) is not supported, and the measured effect instead
-  grows with $N$ (Section~\ref{sec:results-dilution}); P-2 (the
-  closing-rate term's effect would not dilute) is supported in direction.
+\item \textbf{A 2{,}100-run, 90-cell ablation and density campaign,
+  containing a pre-registered 36-comparison confirmatory family.}
+  Only that 36-comparison family (4 ablations $\times$ 3 outcomes
+  $\times$ 3 scenario/density configurations, under Holm--Bonferroni at
+  family-wise $\alpha=0.05$) is confirmatory; the density contrast against
+  \texttt{apf-full} and the throughput and telemetry measurements outside
+  it are reported as exploratory or diagnostic, with an interval but no
+  significance claim (Sections~\ref{sec:results-coverage} and
+  \ref{sec:confirmatory-family}). Three predictions were registered
+  against this campaign before it ran and are reported as stated, not
+  reframed after seeing the data: P-3 (density would decouple ablation
+  effects by $N=1{,}000$) is falsified (Section~\ref{sec:results-density});
+  P-1 (obstacle-term effects would dilute with swarm size) is not
+  supported, and the measured effect instead grows with $N$
+  (Section~\ref{sec:results-dilution}); P-2 (the closing-rate term's
+  effect would not dilute) is supported in direction.
 \item \textbf{Two-backend, end-to-end throughput and telemetry-cost
   characterization.} Both backends are timed executing the real
   \texttt{Simulation::step()} path, not a simplified microbenchmark
