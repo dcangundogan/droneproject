@@ -1,1 +1,114 @@
-% discussion section — placeholder. No prose yet; skeleton build only (task 9).
+\section{Discussion}
+\label{sec:discussion}
+
+The confirmatory campaign (Section~\ref{sec:results-confirmatory}) shows that
+ablating individual APF terms changes conservative-contact counts and mean
+path length in ways that depend on scenario, controller term, and sign, but
+does not detectably move the worst-case separation floor at any Holm-corrected
+comparison. Rather than restate those results, this section interprets three
+places where the campaign's registered predictions and its measurements
+diverged, and states what closing each gap would require.
+
+\subsection{The density axis did not decouple the swarm}
+\label{sec:discussion-density}
+
+The density contrast (Section~\ref{sec:results-density}) was built on a
+specific expectation: that the shipped automatic-spacing formula, which grows
+linearly with swarm size, would disperse a large-$N$ swarm enough that
+ablated controller terms would stop interacting with anything by
+$N=1{,}000$. Prediction P-3 stated this outcome explicitly, and it did not
+happen --- the sparse-spacing effects at $N\ge1{,}000$ were not merely
+non-zero, they sat close to their dense-spacing counterparts.
+
+That result is worth explaining rather than only recording. The automatic
+formula grows the \emph{typical} inter-drone spacing with $N$, but the
+controller terms it was expected to silence do not act on typical spacing:
+drone-drone repulsion (Section~\ref{sec:arch-controller}) responds to nearest
+neighbors, and obstacle avoidance responds to absolute distance from a fixed
+obstacle field that does not itself grow with $N$. A formula that increases
+mean spacing can leave the \emph{closest} neighbor distance, and the
+distance from the nearest obstacle-adjacent drones to the obstacle field,
+essentially unchanged --- particularly once formation geometry, waypoints,
+and the obstacle placement are held fixed while only $N$ and a mean-spacing
+parameter vary. This is offered as the most direct reading consistent with
+what Section~\ref{sec:results-density} measured, not as an established
+mechanism: this campaign recorded configuration-level spacing (dense or
+sparse), not the realized nearest-neighbor or obstacle-proximity distribution
+each cell actually produced, and no claim in this manuscript treats the
+former as a validated proxy for the latter.
+
+Resolving this would need a density axis defined on a measured quantity
+rather than an input formula: recording each run's realized nearest-neighbor
+distance and nearest-obstacle distance directly from the metrics stream, and
+sweeping density by target values of those quantities instead of by the
+automatic-spacing constant. Only then could a claim that a result is specific
+to "dense" or "sparse" swarms be checked against what the swarm's geometry
+actually was, rather than against the configuration that was meant to produce
+it.
+
+\subsection{Obstacle-term effects grow with $N$ rather than diluting}
+\label{sec:discussion-dilution}
+
+Prediction P-1 anticipated the opposite of what Section~\ref{sec:results-dilution}
+found: the obstacle-term ablations were expected to matter most at small $N$
+and dilute as the swarm grew, on the reasoning that a shrinking fraction of a
+larger swarm ever enters the obstacle field. On the outcome the prediction was
+registered against, the measured effect instead grew with $N$.
+
+The mechanism P-1 proposed --- a falling per-agent encounter fraction --- may
+still be correct; growth in a swarm-\emph{wide} count is not, by itself,
+evidence against a falling per-agent rate, since a wider swarm produces more
+opportunities for the same per-agent rate to register as a larger aggregate
+count. But that is exactly the distinction this campaign's data cannot draw.
+Every field in both metrics schemas used here, \texttt{p2-v1} and
+\texttt{p4-v1} (Section~\ref{sec:arch-metrics}), is a swarm-wide aggregate;
+neither carries a per-agent column recording whether a given drone entered
+the obstacle field on a given tick. Without that column, there is no way to
+condition the obstacle-term contrast on the subset of agents the mechanism is
+actually about, and the aggregate-level result in
+Section~\ref{sec:results-dilution} is consequently the only level at which
+this campaign can speak to P-1 at all.
+
+Checking the proposed mechanism, rather than only the aggregate outcome it
+was meant to explain, would need a schema change: a per-agent (or
+per-agent-tick) flag recording obstacle-field occupancy, written by
+\texttt{MetricsRecorder} alongside the existing swarm-wide fields rather than
+in place of them, so that a restricted analysis over only the agents that
+entered the obstacle field becomes possible without discarding the aggregate
+statistics this manuscript already reports.
+
+\subsection{The completion gate is a scale defect, not a controller result}
+\label{sec:discussion-completion}
+
+S1 and S4 were constant across every one of the 2{,}100 campaign runs
+(Section~\ref{sec:results-mission-scope}), and the reason is structural
+rather than a property of any axis this campaign varies. The gate underlying
+both criteria is all-or-nothing: it requires every live, armed drone in the
+swarm to be simultaneously within tolerance at the same instant. Under active
+inter-drone repulsion, holding an entire swarm inside a shared tolerance band
+at once is a substantially harder condition than holding any individual drone
+there, and at every swarm size this campaign tested, at least one drone was
+essentially always outside it. This is a property of the gate's arithmetic at
+swarm scale, not evidence that any ablated controller term, density level, or
+scenario failed to produce a working swarm --- it is why S1 and S4 carry no
+variance for any comparison in this campaign to test, and why the
+confirmatory family was built on S2b, S5 and S6 instead
+(Section~\ref{sec:confirmatory-family}).
+
+It follows that nothing in this manuscript should be read as a mission-success
+comparison between controllers, densities, or scenarios: that reading is
+foreclosed by the gate's design, not by anything the controller does. A
+criterion that could support such a comparison at swarm scale would need to
+relax the all-or-nothing conjunction into something that varies continuously
+with how close the swarm gets --- for example, a criterion computed from the
+fraction of live, armed drones within tolerance rather than requiring all of
+them, or a per-agent completion flag aggregated to a rate. Section~\ref{sec:confirmatory-family}
+records why no such threshold was introduced after the fact here: a
+fractional criterion considered during this campaign was rejected specifically
+because any percentage would have been chosen only after already knowing the
+literal criterion fails in every cell, which is exactly the kind of
+post-hoc threshold this manuscript's pre-registration discipline is built to
+avoid. A defensible swarm-scale completion criterion is a design decision for
+a future campaign to register and fix \emph{before} measurement, not a
+threshold this manuscript could retrofit onto data already collected under
+the all-or-nothing definition.

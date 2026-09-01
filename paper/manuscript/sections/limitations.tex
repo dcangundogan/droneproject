@@ -1,1 +1,169 @@
-% limitations section — placeholder. No prose yet; skeleton build only (task 9).
+\section{Limitations}
+\label{sec:limitations}
+
+\subsection{Design record and measurement (thirteen, carried unabridged)}
+\label{sec:limitations-p4}
+
+The confirmatory and scalability campaign's own limitations record
+(\texttt{docs/evidence/p4-ablation-campaign.md}, \S Limitations) carries
+thirteen items: eight fixed in the design record before any block ran, and
+five added once measurement was complete. All thirteen are reproduced below
+without compression, so that each one remains individually traceable to its
+source.
+
+\begin{enumerate}
+\item \textbf{Single machine.} Every number in this manuscript comes from the
+  one hardware manifest recorded in Section~\ref{sec:hardware}
+  (\texttt{docs/evidence/p0-baseline.md}). A second-GPU crossover subset is
+  not available and is stated as such rather than estimated.
+\item \textbf{Claim C16 is unavailable.} The ablation axis
+  (Section~\ref{sec:ablations}) varies terms of one APF controller family; it
+  introduces no separate baseline algorithm and this manuscript is not a
+  multi-algorithm control platform evaluation of any kind.
+\item \textbf{Claim C17 is unavailable.} No figure in this manuscript may
+  contain rendered content from \texttt{assets/}; every P4-derived figure
+  plots aggregate CSV data only.
+\item \textbf{Claim C15's scale caveat carries over.} Collision statistics
+  always name the threshold that produced them (S2a or S2b,
+  Section~\ref{sec:success-criteria}), and the CPU/CUDA crash-parity result
+  established in Section~\ref{sec:arch-parity} rests on the semantic fixtures
+  built for that gate, not on the scale cells reported in
+  Section~\ref{sec:results-scalability}.
+\item \textbf{Density is a configuration, not a scenario, and its dense level
+  is a repurposed constant.} The dense spacing used throughout Blocks B, C
+  and D's confirmatory cells is the automatic-spacing formula's own output at
+  its default $N=25$, not a value chosen or tuned for this campaign
+  (Section~\ref{sec:scenarios}); the design record's expectation, going in,
+  was that the shipped automatic spacing at large $N$ would make a large
+  swarm effectively non-interacting. Any claim about behavior at a given $N$
+  in this manuscript states which spacing level produced it. This premise is
+  revisited in Section~\ref{sec:discussion-density}: it did not hold at the
+  agent counts this campaign tested.
+\item \textbf{The obstacle-dilution premise, as originally stated.} The design
+  record's working assumption was that obstacle-term ablation effects would
+  dilute at large $N$ because a shrinking fraction of a larger swarm enters
+  the obstacle field, and that the \texttt{p2-v1}/\texttt{p4-v1} schema's
+  lack of a per-agent column (Section~\ref{sec:arch-metrics}) would prevent
+  that mechanism from being checked directly. Item~11 below records what
+  measurement actually found.
+\item \textbf{No sensor or estimation layer.} The controller consumes exact
+  simulation state at every tick; no measurement noise, quantization, or
+  estimation delay is modeled anywhere in this system, and every result in
+  this manuscript is correspondingly optimistic relative to a system with a
+  real perception or estimation stack.
+\item \textbf{Throughput is new evidence, not a validation of claim C11.} The
+  end-to-end throughput methodology (Section~\ref{sec:throughput-methodology})
+  measures a structurally different workload than the legacy simplified-backend
+  microbenchmark C11's $N=1{,}250$ dispatch threshold was derived from,
+  and no figure in this manuscript treats the two as comparable.
+\item \textbf{S1 and S4 are constant by construction.} The completion gate is
+  all-or-nothing and never closed in any of the 2{,}100 campaign runs
+  (Section~\ref{sec:results-mission-scope}). This work supports no
+  mission-success claim of any kind; S1 and S4 are reported strictly as
+  secondary diagnostics throughout. Section~\ref{sec:discussion-completion}
+  argues that this is a defect of the gate's design at swarm scale, not a
+  controller result.
+\item \textbf{The $O(N^3)$ formation-assignment cost is present and unfixed.}
+  Wall time for any scenario containing a formation step is dominated by a
+  single host-side optimal-assignment solve, identical on both backends and
+  unrelated to the controller term under test (Section~\ref{sec:scenarios}).
+  This is why the ablation and density blocks stop at $N=2{,}000$ rather than
+  running the full swarm-size range, and no per-tick cost may be inferred
+  from any block's total wall time.
+\item \textbf{The obstacle-dilution premise (item~6) is untested on its own
+  terms, and its conclusion is contradicted.} Obstacle-term ablation effects
+  on S2b grew with $N$ rather than diluting (prediction P-1,
+  Section~\ref{sec:results-dilution}). The dilution mechanism the design
+  record proposed cannot be checked from this campaign's data: the schema
+  used records swarm-wide aggregates only, with no per-agent column, so a
+  restricted per-agent analysis was not possible without a schema change this
+  work did not make. Section~\ref{sec:discussion-dilution} discusses what
+  such a change would need to provide.
+\item \textbf{As originally recorded, no end-to-end CUDA throughput existed.}
+  \texttt{swarm-benchmark}'s end-to-end mode reported the GPU backend
+  \texttt{not\_available} at every $N$ on hardware where \texttt{drone-sim}
+  used that same GPU successfully elsewhere in the same campaign, so Block
+  D's throughput evidence, as originally recorded, was CPU-only and supported
+  no CPU/CUDA crossover claim of any kind. \textbf{This specific limitation is
+  superseded}, as described in Section~\ref{sec:limitations-p5} below: the
+  defect that produced the empty GPU arm was repaired for P5 and both
+  backends were re-measured under the identical methodology.
+\item \textbf{Grid and all-pairs neighbor search were never compared on
+  mission outcome.} All 1{,}900 mission runs in Blocks A--C used the spatial
+  grid search, as did Block D's 200 \texttt{scenario none} runs; all-pairs
+  search appears in this campaign only as a throughput axis
+  (Section~\ref{sec:throughput-methodology}). The two search modes' numerical
+  equivalence was established once, structurally (claim C10), but was never
+  exercised as a mission-outcome comparison within this campaign, and no
+  claim that the two modes agree in mission outcome, as opposed to
+  throughput, is made anywhere in this manuscript.
+\end{enumerate}
+
+\subsection{Added for this manuscript (P5)}
+\label{sec:limitations-p5}
+
+\begin{enumerate}
+\setcounter{enumi}{13}
+\item \textbf{No rendered figure exists in this manuscript.} Asset provenance
+  under \texttt{assets/} remains uncleared: claim C17 is \texttt{Unavailable},
+  and \texttt{docs/asset-licenses.md} records every one of this project's
+  binary rendered assets as either \texttt{REPLACE} (no established license
+  or upstream origin) or \texttt{DO-NOT-USE-IN-PAPER} (an additional,
+  stronger bar on one asset whose material naming suggests a possible
+  non-redistributable commercial origin). Given that state, the deliberate
+  decision for this manuscript is that every renderer result --- the R10/R11
+  acceptance chain and the C4, C7 and C8 findings reported in
+  Section~\ref{sec:results-renderer} --- is reported as tables and prose
+  only, with no accompanying rendered image of any kind.
+\item \textbf{The throughput re-measurement supersedes an earlier empty GPU
+  arm, and remains single-machine.} The two-backend end-to-end throughput
+  sweep reported in Section~\ref{sec:results-throughput}
+  (\texttt{docs/evidence/p5-throughput.md}) replaces the CPU-only figure
+  recorded as item~12 above. The cause of the earlier empty arm is named
+  plainly rather than left implicit: a stale gate inside
+  \texttt{swarm-benchmark} reported the CUDA end-to-end backend
+  \texttt{not\_available} regardless of the hardware actually present, and,
+  independently, the requested backend kind was never threaded into the
+  end-to-end measurement path itself, so a run's reported label and its
+  actually-measured execution path could silently disagree. Both defects
+  were repaired for P5, and a regression guard now asserts that the two
+  backends remain distinguishable at $N=2{,}000$
+  (Section~\ref{sec:throughput-methodology}), before the sweep reported here
+  was taken. The repair changes what was measured, not the hardware: this
+  remains a single-machine result, on the same manifest named in
+  Section~\ref{sec:hardware}, and generalizes no further than every other
+  number in this manuscript.
+\item \textbf{Two measurements are not reproducible from the evidence
+  deposited with this manuscript.} Claim C3's zero-copy rendering figures
+  (Section~\ref{sec:arch-render}) and the R6 acceptance record's
+  post-change measurement each trace only to an uncommitted,
+  \texttt{.gitignore}-excluded \texttt{out/*-profile.csv} file on the
+  machine that produced them; \texttt{docs/data-manifest.md} \S5 records
+  both cases in full, including the specific missing files
+  (\texttt{out/r3-profile.csv} and \texttt{out/r6-profile.csv}) and the
+  confirmation that neither is, or has ever been, tracked by this
+  repository's git history. The consequence is stated plainly: those specific
+  millisecond figures do not appear anywhere in this manuscript. Claim C3 is
+  instead reported in Section~\ref{sec:results-renderer} from its mechanism
+  description (Section~\ref{sec:arch-render}) and its test evidence --- the
+  GL-free and CUDA acceptance suites and the Nsight Systems
+  no-device-to-host-memcpy finding, as a pass/fail result --- rather than
+  from the withheld numbers.
+\item \textbf{A first-repeat effect of undetermined cause affects five
+  throughput cells.} Four GPU cells (grid search, $N=2{,}000$ and
+  $N=10{,}000$; all-pairs search, $N=1{,}000$ and $N=2{,}000$) and one CPU
+  cell (all-pairs search, $N=1{,}000$) each carry an anomalous timing
+  concentration in their earliest repeat(s) large enough to distort the
+  raw ten-repeat aggregate into an apparent trend that is not present once
+  those repeats are excluded (Section~\ref{sec:results-throughput}).
+  \texttt{docs/evidence/p5-throughput.md} investigated this directly, ruled
+  out the obvious one-time-cost candidates (in particular, CUDA context or
+  first-call initialization amortized once per process) because the affected
+  cells do not share one profile with each other and the effect does not
+  appear at the very first GPU cell measured in either sweep, and explicitly
+  declines to name a replacement mechanism for what remains. This manuscript
+  follows that same discipline: Tables~\ref{tab:throughput-grid} and
+  \ref{tab:throughput-allpairs} report the affected cells from their
+  steady-state repeats rather than the contaminated aggregate, and no
+  mechanism is asserted here either.
+\end{enumerate}
