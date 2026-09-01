@@ -12,3 +12,6 @@ __pycache__/
 # Keep indexes, hashes, metadata, stderr logs, and parity CSVs versioned.
 /docs/evidence/p4-raw/**/metrics.csv
 /docs/evidence/p4-raw/**/stdout.log
+
+# Figures are regenerated from committed CSVs by paper/tools/p5_figures.py.
+/paper/figures/
