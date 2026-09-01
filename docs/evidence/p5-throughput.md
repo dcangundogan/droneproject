@@ -240,8 +240,10 @@ same caveat as above — see the next two sections and "Steady-state figures".
 
 Single machine (see "Hardware manifest" above) for every time below. Four
 GPU cells show a large, repeat-1-concentrated deviation from the other nine
-repeats. Computed directly from the committed CSVs (repeat means in ms;
-"ratio" is the larger of the two divided by the smaller):
+repeats. Computed directly from the committed CSVs (grid rows from
+`end-to-end-grid.csv`, all-pairs rows from `end-to-end-all-pairs.csv`;
+repeat means in ms; "ratio" is the larger of the two divided by the
+smaller):
 
 | Source | N | repeat 1 mean | repeats 2–10 mean | ratio | published (aggregate) mean / RTF | steady-state (repeats 2–10) mean / RTF |
 |---|---:|---:|---:|---:|---:|---:|
@@ -262,11 +264,13 @@ counter-example to a GPU-only framing and is analyzed in its own section,
 read it together with this section rather than treating this one as
 GPU-exclusive.
 
-GPU rows at N=100 and N=500 show no comparable effect (ratios 1.03–1.11×).
-In three of those four (grid N=100, grid N=500, all-pairs N=100) repeat 1
-runs faster than the rest; in the fourth, all-pairs N=500, repeat 1 runs
-**slower** (0.1719 ms vs. 0.1677 ms, 1.025×). Direction is not consistent
-even within this small-N, unaffected group.
+GPU rows at N=100 and N=500 show no comparable effect. The four ratios are
+1.03× (grid N=100), 1.11× (grid N=500), 1.05× (all-pairs N=100) and 1.02×
+(all-pairs N=500), so the range is **1.02–1.11×**. In three of those four
+(grid N=100, grid N=500, all-pairs N=100) repeat 1 runs faster than the
+rest; in the fourth, all-pairs N=500, repeat 1 runs **slower** (0.1719 ms
+vs. 0.1677 ms, the 1.02× figure). Direction is not consistent even within
+this small-N, unaffected group.
 
 **The cause was not determined, and no mechanism is asserted here.** An
 earlier internal hypothesis — CUDA context/first-call initialization cost
@@ -364,13 +368,15 @@ N=1,000 onward. Plotted from steady state it reads
 then falling. The published table would plot an artifact of one contaminated
 repeat as if it were a real trend. For the other five cells (grid N=100/500/
 1,000, all-pairs N=100/500), aggregate and steady-state agree to within
-~2% and either column may be used.
+1.03% of each other (base = aggregate; the largest gap is grid GPU N=500)
+and either column may be used.
 
 **CPU all-pairs N=1,000 needs separate handling: do not use its
-"repeats 2–10" column unmodified either.** It differs from its own
-aggregate by 3.6% and from the repeats-3–10-only figure by 8.1% (see the
+"repeats 2–10" column unmodified either.** Its repeats-2–10 mean (2.9504 ms)
+is 3.63% below its own aggregate (2.8470 ms; base = aggregate) and 4.10%
+below the repeats-3–10-only mean (3.0766 ms; base = repeats-3–10) — see the
 footnote below the all-pairs table, and "A separate, smaller effect on the
-CPU arm at all-pairs N=1,000" above for why). Use the repeats-3–10-only
+CPU arm at all-pairs N=1,000" above for why. Use the repeats-3–10-only
 figure (3.0766 ms / RTF 6.50) for this one cell if the CPU curve needs to be
 isolated from its own anomaly.
 
@@ -404,9 +410,11 @@ Single machine (see "Hardware manifest" above) for every figure below.
 | **gpu** | **1,000** | **0.3394** | **0.0414** | **58.94** | 0.4622 / 43.27 |
 | **gpu** | **2,000** | **0.5842** | **0.0357** | **34.23** | 0.6236 / 32.07 |
 
-\* CPU all-pairs N=1,000: this "repeats 2–10" figure still contains repeat
-2's low value (see the previous section). The repeats-3–10-only alternative
-is **3.0766 ms mean, RTF 6.50** — use that figure instead of 2.9504/6.78 if
+\* CPU all-pairs N=1,000: this "repeats 2–10" figure (2.9504 ms) still
+contains repeat 2's low value (see the previous section) and is 4.10% below
+the repeats-3–10-only mean (base = repeats-3–10; see "Steady-state figures"
+above for the full breakdown). The repeats-3–10-only alternative is
+**3.0766 ms mean, RTF 6.50** — use that figure instead of 2.9504/6.78 if
 this one CPU cell needs to be fully isolated from its own anomaly.
 
 Bold rows are the four cells where steady-state and aggregate diverge by
@@ -459,8 +467,10 @@ unaffected by the repeat-1 effect (both aggregate and steady-state agree at
 those N):
 
 - **Grid search:** at N=100, GPU (0.2755 ms steady) is slower than CPU
-  (0.1097 ms steady) — fixed CUDA dispatch/synchronization overhead
-  dominates. By N=500, GPU (0.2688 ms steady) is already faster than CPU
+  (0.1097 ms steady) — consistent with fixed CUDA dispatch/synchronization
+  overhead dominating at this N (see "The GPU arm is genuinely separate
+  data" above; no mechanism is asserted beyond that). By N=500, GPU
+  (0.2688 ms steady) is already faster than CPU
   (0.6764 ms steady). The crossover therefore falls **between N=100 and
   N=500** for grid search on this machine — **2.5–12.5× lower** than the
   legacy N=1,250 figure (1,250 / 500 = 2.5; 1,250 / 100 = 12.5), and derived
@@ -486,7 +496,11 @@ seed the simulation" above: nothing pins initial conditions, so only
 machine-timing noise separates the two runs), but the gap is large enough at
 some N that a reader comparing the two published tables deserves to see it
 stated rather than discover it unexplained. Single machine, both runs (see
-"Hardware manifest" above).
+"Hardware manifest" above). Every drift percentage below is
+`(P5 − P4) / P4 × 100` — **base = the P4 Block D figure** — computed from
+each CSV's full-precision `mean_ms` field, not from the table's own rounded
+display values (rounding the operands before dividing changes the
+percentage; see the all-pairs N=100 row for a case where it does).
 
 **Grid**, mean ms/step (P4 source: `docs/evidence/p4-raw/block-d/benchmark/end-to-end-grid.csv`;
 P5 source: `docs/evidence/p5-raw/throughput/end-to-end-grid.csv`):
@@ -504,25 +518,34 @@ P5 source: `docs/evidence/p5-raw/throughput/end-to-end-all-pairs.csv`):
 
 | N | P4 Block D | P5 (this record) | Drift |
 |---:|---:|---:|---:|
-| 100 | 0.039 | 0.0433 | +11.1% |
+| 100 | 0.039 | 0.0433 | +10.1% |
 | 500 | 0.559 | 0.5368 | −4.0% |
 | 1,000 | 2.222 | 2.8470 | +28.1% |
 | 2,000 | 8.852 | 11.5756 | +30.8% |
 
+(N=100's drift recomputes to +10.1% from the CSVs' full-precision values,
+0.039350100 ms → 0.043320400 ms; the displayed table cells are rounded to 4
+significant figures for readability, so recomputing from those rounded
+cells — 0.039 → 0.0433 — gives a different, incorrect +11.1%. This is why
+the base and the precision of the source values matter, not just the base.)
+
 The drift is bidirectional (both faster and slower than Block D, depending
 on N). Its cause is unexplained — not a methodology change, since both runs
 use the same command line and hardware, but no specific mechanism is
-identified or claimed here. Grid drift
-stays within ±18%. All-pairs drift is larger at N=1,000 (+28.1%) and N=2,000
-(+30.8%). The N=1,000 figure plausibly connects to the CPU-side anomaly
-described above (repeats 1–2 low, repeats 3–10 high in this P5 run pulls the
-aggregate mean up relative to whatever P4's own run happened to show) — this
-is circumstantial, not proven, since P4 Block D's own per-repeat CSV was not
-re-examined for a matching pattern as part of this task. The N=2,000 figure
-has no such internal explanation: that cell's P5 repeats are mutually
-consistent (repeat-1-vs-rest ratio 0.98×, no anomaly), so its +30.8% drift
-from Block D is unexplained beyond ordinary machine variance. Both figures
-are reported as measured; neither is adjusted or excluded.
+identified or claimed here. Grid drift stays within ±17.7% (largest
+magnitude, N=100; base = P4 in every case, as above). All-pairs drift is
+larger at N=1,000 (+28.1%) and N=2,000 (+30.8%). The N=1,000 figure
+plausibly connects to the CPU-side anomaly described above (repeats 1–2
+low, repeats 3–10 high in this P5 run pulls the aggregate mean up relative
+to whatever P4's own run happened to show) — this is circumstantial, not
+proven, since P4 Block D's own per-repeat CSV was not re-examined for a
+matching pattern as part of this task. The N=2,000 figure has no such
+internal explanation: that cell's P5 repeats are mutually consistent
+(repeat-1-vs-rest ratio 0.98×, no anomaly). Its +30.8% drift from Block D
+is, like every drift figure in this section, unexplained — no mechanism is
+identified or claimed for it either, consistent with the rest of this
+record. Both figures are reported as measured; neither is adjusted or
+excluded.
 
 ## Limitations
 
