@@ -1,0 +1,64 @@
+% ============================================================================
+% STAND-IN DOCUMENT CLASS -- READ BEFORE SUBMITTING
+% ============================================================================
+% This manuscript is built against the standard `article` class as a
+% STAND-IN for the official MDPI Drones LaTeX class (`mdpi.cls`).
+%
+% `mdpi.cls` could not be vendored when this skeleton was built:
+%   - `kpsewhich mdpi.cls` finds nothing on this machine.
+%   - MiKTeX's package manager does not offer an "mdpi" package -- mdpi.cls
+%     is not a CTAN package, it is distributed only from MDPI's own site
+%     (https://www.mdpi.com/authors/latex) and unofficial mirrors.
+%   - Fetching either means downloading a third-party file, which requires
+%     the user's explicit go-ahead and could not be requested during this
+%     non-interactive build.
+%
+% THIS DOCUMENT IS NOT SUBMISSION-READY.
+%
+% Before submission:
+%   1. Download the official MDPI Drones LaTeX template from
+%      https://www.mdpi.com/authors/latex
+%   2. Put its Definitions/ contents (mdpi.cls, mdpi.bst, logos, etc.) into
+%      paper/manuscript/Definitions/ -- see the README there.
+%   3. Record the vendored files' origin and licence in
+%      docs/asset-licenses.md as a DEPENDENCY entry (a document class is
+%      not rendered content, so claim C17 is unaffected).
+%   4. Replace the \documentclass line below with the MDPI incantation,
+%      e.g. \documentclass[Drones,article,submit,pdftex]{Definitions/mdpi}
+%      (confirm exact options against the vendored template.tex).
+%   5. Re-run build.ps1 and confirm main.pdf still builds.
+%
+% Every \input filename below is already the name the MDPI version will
+% use, so swapping the class is the only change step 4 requires -- the
+% eight-section structure does not move.
+% ============================================================================
+\documentclass[11pt]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{natbib}
+\usepackage{hyperref}
+
+\title{Manuscript skeleton -- placeholder title}
+\author{Placeholder author list}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\input{sections/introduction}
+\input{sections/related-work}
+\input{sections/architecture}
+\input{sections/methodology}
+\input{sections/results}
+\input{sections/discussion}
+\input{sections/limitations}
+\input{sections/conclusions}
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}
