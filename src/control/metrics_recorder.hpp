@@ -36,6 +36,8 @@ struct ScenarioLifecycle {
     float completion_tolerance = 0.0F;
     bool completion_time_available = false;
     double completion_time = 0.0;
+    bool gate_satisfied = true;
+    std::size_t gated_steps = 0;
 };
 
 struct MetricsRow {
@@ -60,6 +62,7 @@ struct MetricsRow {
     double mean_path_length = 0.0;
     std::size_t scenario_step = 0;
     std::size_t scenario_step_count = 0;
+    std::size_t scenario_steps_gated = 0;
     bool scenario_finished = false;
     bool scenario_looping = false;
     bool completion_available = false;
@@ -69,7 +72,9 @@ struct MetricsRow {
 
 class MetricsRecorder {
 public:
-    static constexpr std::string_view schema_version = "p2-v1";
+    // p4-v1 adds scenario_steps_gated. Aggregation still accepts p2-v1, so
+    // recorded P2 evidence keeps reproducing.
+    static constexpr std::string_view schema_version = "p4-v1";
     static constexpr float conservative_contact_distance = 0.654F;
     static constexpr double deadlock_duration_seconds = 5.0;
     static constexpr float deadlock_speed_threshold = 0.10F;

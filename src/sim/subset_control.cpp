@@ -157,6 +157,9 @@ void Simulation::set_formation(
     slots.reserve(count);
     if (formation == FormationKind::grid) {
         float spacing = parameter;
+        if (spacing <= 0.0F && formation_spacing_override_ > 0.0F) {
+            spacing = formation_spacing_override_;
+        }
         if (spacing <= 0.0F) {
             const float extra = std::max(
                 0.0F, static_cast<float>(count) - 25.0F) * 0.06F;
@@ -189,6 +192,7 @@ void Simulation::set_formation(
         }
     } else if (formation == FormationKind::v) {
         const float spacing = parameter > 0.0F ? parameter :
+            formation_spacing_override_ > 0.0F ? formation_spacing_override_ :
             std::max(6.0F, config_.avoidance_radius * 1.4F);
         constexpr float angle = 40.0F * std::numbers::pi_v<float> / 180.0F;
         for (std::size_t i = 0; i < count; ++i) {
@@ -199,6 +203,7 @@ void Simulation::set_formation(
         }
     } else if (formation == FormationKind::column) {
         const float spacing = parameter > 0.0F ? parameter :
+            formation_spacing_override_ > 0.0F ? formation_spacing_override_ :
             std::max(6.0F, config_.avoidance_radius * 1.4F);
         for (std::size_t i = 0; i < count; ++i) {
             slots.push_back({
@@ -209,6 +214,7 @@ void Simulation::set_formation(
         }
     } else if (formation == FormationKind::arrow) {
         const float spacing = parameter > 0.0F ? parameter :
+            formation_spacing_override_ > 0.0F ? formation_spacing_override_ :
             std::max(7.0F, config_.avoidance_radius * 1.5F);
         for (std::size_t row = 0; slots.size() < count; ++row) {
             for (std::size_t column = 0;
@@ -237,6 +243,7 @@ void Simulation::set_formation(
         }
     } else {
         const float spacing = parameter > 0.0F ? parameter :
+            formation_spacing_override_ > 0.0F ? formation_spacing_override_ :
             std::max(6.0F, config_.avoidance_radius * 1.3F);
         const std::size_t inner = std::min(
             count, std::max<std::size_t>(3, count / 3U));

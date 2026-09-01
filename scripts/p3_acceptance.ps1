@@ -179,8 +179,11 @@ foreach ($paths in $smallPaths) {
     $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $paths.Csv).Hash
     $hashLines += "$digest  $($paths.Csv)"
 }
+# Evidence artifacts are hashed byte-for-byte, so the line ending is fixed to
+# LF rather than left to WriteAllLines' platform default.
 $encoding = New-Object System.Text.UTF8Encoding($false)
-[System.IO.File]::WriteAllLines($hashPath, $hashLines, $encoding)
+[System.IO.File]::WriteAllText(
+    $hashPath, (($hashLines -join "`n") + "`n"), $encoding)
 
 Write-Output "P3 ACCEPTANCE: small cells and forecast are green"
 

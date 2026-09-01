@@ -45,7 +45,8 @@ drone::ScenarioLifecycle lifecycle_of(const drone::ScenarioRunner& scenario) {
     return {
         scenario.step_index(), scenario.step_count(), scenario.finished(),
         scenario.looping(), scenario.completion_tolerance(),
-        scenario.completion_time_available(), scenario.completion_time()
+        scenario.completion_time_available(), scenario.completion_time(),
+        scenario.gate_satisfied(), scenario.gated_steps()
     };
 }
 }  // namespace
@@ -114,6 +115,7 @@ int main(int argc, const char* const* argv) {
         }
 
         std::cout << "paralleldrone native | backend=" << drone::backend_name(backend_kind)
+                  << " controller=" << drone::controller_ablation_name(options.controller)
                   << " drones=" << options.drones
                   << " search=" << (options.neighbor_search == drone::NeighborSearch::spatial_grid ? "grid" : "all-pairs")
                   << " ws=" << (options.websocket ? std::to_string(options.websocket_port) : "off") << '\n';
@@ -132,7 +134,8 @@ int main(int argc, const char* const* argv) {
             // synchronization boundary, taken at most once per tick.
             drone::Simulation simulation(
                 options.drones, backend_kind, options.neighbor_search,
-                options.seed);
+                options.seed, options.controller);
+            simulation.set_formation_spacing_override(options.formation_spacing);
             simulation.set_obstacles(environment.obstacle_placements);
             simulation.reset();
             drone::ScenarioRunner scenario(

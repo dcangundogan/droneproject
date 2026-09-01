@@ -1,0 +1,18 @@
+{
+  "schema_version": "p1-metadata-v1",
+  "utc_timestamp": "2026-08-31T18:40:37Z",
+  "git_commit": "d526fa842bc7135c9ca1dedf4da0f09fb7e6179a",
+  "dirty_working_tree": "true",
+  "git_status_porcelain": "?? docs/evidence/p4-raw/block-d/",
+  "os": "Windows 10.0.26200",
+  "cpu_model": "AMD Ryzen 7 7840HS w/ Radeon 780M Graphics",
+  "logical_core_count": "16",
+  "gpu_model": "NVIDIA GeForce RTX 4070 Laptop GPU",
+  "cuda_toolkit_version": "12.9",
+  "cuda_driver_version": "616.56",
+  "compiler": "MSVC 19.44.35219.0",
+  "cmake_version": "3.29.2",
+  "build_preset": "windows-cuda",
+  "build_type": "Release",
+  "command_line": "\"C:\\Users\\gundo\\CLionProjects\\droneproject\\out\\build\\windows-cuda\\Release\\swarm-benchmark.exe\" --mode end-to-end --backend all --search all-pairs --drones 100,500,1000,2000 --samples 200 --warmup 20 --repeats 10 --seed 1001 --csv C:\\Users\\gundo\\CLionProjects\\droneproject\\docs\\evidence\\p4-raw\\block-d\\benchmark\\end-to-end-all-pairs.csv --metadata C:\\Users\\gundo\\CLionProjects\\droneproject\\docs\\evidence\\p4-raw\\block-d\\benchmark\\end-to-end-all-pairs.csv.metadata.json"
+}

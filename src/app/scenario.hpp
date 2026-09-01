@@ -18,6 +18,14 @@ public:
     [[nodiscard]] std::size_t step_count() const noexcept { return steps_.size(); }
     [[nodiscard]] bool looping() const noexcept { return loop_; }
     [[nodiscard]] float completion_tolerance() const noexcept;
+    // Whether the current step's own completion gate is satisfied right now.
+    // The recorder uses this instead of inferring progress from a formation
+    // error, which is the wrong quantity for an altitude or transition gate.
+    [[nodiscard]] bool gate_satisfied() const;
+    // Steps that advanced because their gate was reached rather than because
+    // their timeout expired. A mission that ran the clock out on every step is
+    // not a mission that succeeded.
+    [[nodiscard]] std::size_t gated_steps() const noexcept { return gated_steps_; }
     [[nodiscard]] bool completion_time_available() const noexcept {
         return completion_time_available_;
     }
@@ -54,6 +62,7 @@ private:
     std::vector<Step> steps_;
     std::vector<std::size_t> all_indices_;
     std::size_t index_ = 0;
+    std::size_t gated_steps_ = 0;
     Phase phase_ = Phase::idle;
     double phase_time_ = 0.0;
     double completion_time_ = 0.0;

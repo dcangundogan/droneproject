@@ -135,6 +135,7 @@ set(
     src/control/operations_monitor.cpp
     src/cpu/backend_cpu.cpp
     src/core/backend.cpp
+    src/core/ablation.cpp
     src/core/benchmark_statistics.cpp
     src/core/parity_gate.cpp
     src/net/frame_recorder.cpp
@@ -334,6 +335,7 @@ if(DRONE_BUILD_TESTS)
         tests/test_benchmark_statistics.cpp
         tests/test_physics.cpp
         tests/test_controller_trajectory.cpp
+        tests/test_controller_ablation.cpp
         tests/test_crash.cpp
         tests/test_step_allocations.cpp
         tests/test_obstacles.cpp
@@ -474,6 +476,7 @@ if(DRONE_BUILD_TESTS)
         tests/test_p3_command_parity.cpp
         tests/test_cuda_operational_readback.cpp
         tests/test_cuda_end_to_end_parity.cpp
+        tests/test_cuda_controller_ablation.cpp
         )
         target_include_directories(
             p3-parity-tests PRIVATE
@@ -549,6 +552,33 @@ if(DRONE_BUILD_TESTS)
         p2_deterministic_runner PROPERTIES LABELS "p2;experiment;integration"
     )
 
+    if(DRONE_POWERSHELL_EXECUTABLE)
+        add_test(
+            NAME p4_runner_guards
+            COMMAND "${CMAKE_COMMAND}"
+                -DDRONE_SIM=$<TARGET_FILE:drone-sim>
+                -DPOWERSHELL=${DRONE_POWERSHELL_EXECUTABLE}
+                -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+                -DTEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_p4_runner.cmake"
+        )
+        set_tests_properties(
+            p4_runner_guards PROPERTIES LABELS "p4;experiment;integration"
+        )
+
+        add_test(
+            NAME p4_campaign_orchestration
+            COMMAND "${CMAKE_COMMAND}"
+                -DPOWERSHELL=${DRONE_POWERSHELL_EXECUTABLE}
+                -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+                -DTEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_p4_campaign.cmake"
+        )
+        set_tests_properties(
+            p4_campaign_orchestration PROPERTIES LABELS "p4;experiment;integration"
+        )
+    endif()
+
     if(Python3_Interpreter_FOUND)
         add_test(
             NAME p3_divergence_forecast_tool
@@ -566,6 +596,24 @@ if(DRONE_BUILD_TESTS)
         )
         set_tests_properties(
             p2_aggregate_metrics PROPERTIES LABELS "p2;experiment;tools"
+        )
+
+        add_test(
+            NAME p4_statistics_tool
+            COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/paper/tools/test_p4_statistics.py"
+        )
+        set_tests_properties(
+            p4_statistics_tool PROPERTIES LABELS "p4;experiment;tools"
+        )
+
+        add_test(
+            NAME p4_figures_tool
+            COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/paper/tools/test_p4_figures.py"
+        )
+        set_tests_properties(
+            p4_figures_tool PROPERTIES LABELS "p4;experiment;tools"
         )
     endif()
 

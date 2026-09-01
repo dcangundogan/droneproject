@@ -49,6 +49,14 @@ drone::ScenarioLifecycle active_lifecycle() {
     return {1U, 4U, false, false, 1.0F};
 }
 
+// A step whose own completion gate is not satisfied: the swarm wants to move
+// and has not arrived. This is what a deadlock looks like.
+drone::ScenarioLifecycle blocked_lifecycle() {
+    auto lifecycle = active_lifecycle();
+    lifecycle.gate_satisfied = false;
+    return lifecycle;
+}
+
 }  // namespace
 
 TEST_CASE("P2 metrics derive path crash contact and completion transitions", "[p2][metrics_recorder]") {
@@ -141,12 +149,54 @@ TEST_CASE("P2 deadlock requires five continuous simulated seconds", "[p2][metric
     telemetry.average_formation_error = 2.0F;
     telemetry.average_speed = 0.0F;
 
-    REQUIRE(recorder.sample(telemetry, state, active_lifecycle(), 0.0, 0.0));
+    REQUIRE(recorder.sample(telemetry, state, blocked_lifecycle(), 0.0, 0.0));
     REQUIRE_FALSE(recorder.last_row().deadlock);
-    REQUIRE(recorder.sample(telemetry, state, active_lifecycle(), 4.99, 4.99));
+    REQUIRE(recorder.sample(telemetry, state, blocked_lifecycle(), 4.99, 4.99));
     REQUIRE_FALSE(recorder.last_row().deadlock);
-    REQUIRE(recorder.sample(telemetry, state, active_lifecycle(), 5.0, 5.0));
+    REQUIRE(recorder.sample(telemetry, state, blocked_lifecycle(), 5.0, 5.0));
     REQUIRE(recorder.last_row().deadlock);
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("P4 a satisfied gate is never a deadlock however long it holds",
+          "[p4][metrics_recorder]") {
+    // The Block 0 probe flagged deadlock at t = 9.5 s during takeoff, because
+    // the detector compared average_formation_error against the step's
+    // tolerance as a proxy for "not yet arrived". That proxy is the wrong
+    // quantity for an altitude gate, so an intentional hover at the correct
+    // altitude read as a deadlock. The gate itself is now the condition.
+    const auto path = std::filesystem::path("p4_metrics_hover.csv");
+    std::filesystem::remove(path);
+    drone::MetricsRecorder recorder(path, identity(), 3U, 16U);
+    auto state = state_of_three();
+    auto telemetry = telemetry_for(state);
+    // Stationary, and far from its formation slots, but the step's own gate is
+    // satisfied: this is a hold, not a deadlock.
+    telemetry.average_formation_error = 50.0F;
+    telemetry.average_speed = 0.0F;
+
+    for (const double time : {0.0, 5.0, 20.0, 100.0}) {
+        REQUIRE(recorder.sample(telemetry, state, active_lifecycle(), time, time));
+        REQUIRE_FALSE(recorder.last_row().deadlock);
+    }
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("P4 the recorder reports how many steps reached their gate",
+          "[p4][metrics_recorder]") {
+    // A mission that ran its timeout out on every step is not a mission that
+    // succeeded, so the gated-step count is recorded alongside the step count.
+    const auto path = std::filesystem::path("p4_metrics_gated.csv");
+    std::filesystem::remove(path);
+    drone::MetricsRecorder recorder(path, identity(), 3U, 16U);
+    const auto state = state_of_three();
+    const auto telemetry = telemetry_for(state);
+
+    auto lifecycle = active_lifecycle();
+    lifecycle.gated_steps = 3U;
+    REQUIRE(recorder.sample(telemetry, state, lifecycle, 0.0, 0.0));
+    REQUIRE(recorder.last_row().scenario_steps_gated == 3U);
+    REQUIRE(recorder.last_row().scenario_step_count == 4U);
     std::filesystem::remove(path);
 }
 
@@ -188,8 +238,8 @@ TEST_CASE("P2 CSV is ordered and reports unavailable values literally", "[p2][me
     REQUIRE(static_cast<bool>(std::getline(input, first)));
     REQUIRE(static_cast<bool>(std::getline(input, second)));
     REQUIRE(header.starts_with("schema_version,run_id,seed,backend"));
-    REQUIRE(first.starts_with("p2-v1,schema-run,7,cpu,grid,3,showcase,0,"));
-    REQUIRE(second.starts_with("p2-v1,schema-run,7,cpu,grid,3,showcase,0.25,0.26,"));
+    REQUIRE(first.starts_with("p4-v1,schema-run,7,cpu,grid,3,showcase,0,"));
+    REQUIRE(second.starts_with("p4-v1,schema-run,7,cpu,grid,3,showcase,0.25,0.26,"));
     REQUIRE(first.find("unavailable") != std::string::npos);
     input.close();
     std::filesystem::remove(path);

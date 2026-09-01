@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "core/backend.hpp"
+#include "core/ablation.hpp"
 #include "core/config.hpp"
 #include "core/state.hpp"
 #include "sim/controller.hpp"
@@ -24,16 +25,26 @@ public:
     explicit Simulation(
         std::size_t count,
         NeighborSearch neighbor_search = NeighborSearch::spatial_grid,
-        std::uint64_t seed = 42U
+        std::uint64_t seed = 42U,
+        ControllerAblation ablation = ControllerAblation::apf_full
     );
     Simulation(
         std::size_t count,
         BackendKind backend,
         NeighborSearch neighbor_search = NeighborSearch::spatial_grid,
-        std::uint64_t seed = 42U
+        std::uint64_t seed = 42U,
+        ControllerAblation ablation = ControllerAblation::apf_full
     );
 
     void reset();
+    // P4 density axis. Zero keeps the shipped automatic spacing; a positive
+    // value replaces automatic spacing without changing explicit commands.
+    void set_formation_spacing_override(float spacing) noexcept {
+        formation_spacing_override_ = spacing > 0.0F ? spacing : 0.0F;
+    }
+    [[nodiscard]] float formation_spacing_override() const noexcept {
+        return formation_spacing_override_;
+    }
     void takeoff(float altitude);
     void land();
     void set_waypoint(float x, float y, float z);
@@ -66,6 +77,9 @@ public:
     [[nodiscard]] const SwarmState& state() const noexcept { return physics_.state(); }
     [[nodiscard]] SwarmState& mutable_state() noexcept { return physics_.state(); }
     [[nodiscard]] float time() const noexcept { return time_; }
+    [[nodiscard]] const SimulationConfig& config() const noexcept {
+        return config_;
+    }
     [[nodiscard]] SwarmState synchronized_state() const;
     // Non-blocking operational readback. On the CPU model the state is already
     // resident, so the trio resolves immediately against it; on CUDA it drives
@@ -158,6 +172,7 @@ private:
     float formation_center_y_ = 0.0F;
     float formation_center_z_ = 0.1F;
     float cruise_altitude_ = 50.0F;
+    float formation_spacing_override_ = 0.0F;
     float control_dt_ = 0.02F;
     float time_ = 0.0F;
 };

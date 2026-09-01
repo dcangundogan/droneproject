@@ -243,7 +243,7 @@ def write_artifacts(out: Path, small: dict, reference: dict,
     csv_path = out.with_suffix(".csv")
     out.parent.mkdir(parents=True, exist_ok=True)
     with csv_path.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=(
+        writer = csv.DictWriter(handle, lineterminator="\n", fieldnames=(
             "metric", "target_drones", "source_horizon", "error_25",
             "error_100", "informative_checkpoints", "exponent", "forecast",
             "bound", "verdict"))
@@ -306,7 +306,10 @@ def write_artifacts(out: Path, small: dict, reference: dict,
                 lines.append(f"| {earlier} s | {later} s | {ratio:.6g} |")
             lines.append("")
 
-    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    # Evidence artifacts are hashed byte-for-byte, so the line ending is
+    # fixed to LF rather than left to the platform default.
+    with out.open("w", newline="\n", encoding="utf-8") as handle:
+        handle.write("\n".join(lines) + "\n")
 
 
 def main(argv: list[str]) -> int:

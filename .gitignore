@@ -7,3 +7,8 @@ __pycache__/
 *.tmp
 /.codex/
 /.worktrees/
+
+# P4 bulk metrics and reproducible banners are deposited with the release.
+# Keep indexes, hashes, metadata, stderr logs, and parity CSVs versioned.
+/docs/evidence/p4-raw/**/metrics.csv
+/docs/evidence/p4-raw/**/stdout.log

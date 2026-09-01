@@ -8,6 +8,7 @@
 
 #include "app/scenario.hpp"
 #include "control/operations_monitor.hpp"
+#include "core/ablation.hpp"
 #include "core/parity_gate.hpp"
 #include "sim/obstacles.hpp"
 #include "sim/parity_geometry.hpp"
@@ -57,6 +58,7 @@ struct Options {
     std::size_t drones = 0;
     double horizon = 0.0;
     std::uint64_t seed = 42U;
+    drone::ControllerAblation controller = drone::ControllerAblation::apf_full;
     std::string scenario = "none";
     std::filesystem::path csv;
     std::filesystem::path metadata;
@@ -66,7 +68,7 @@ struct Options {
     throw std::invalid_argument(
         message +
         "\nusage: p3-parity-acceptance --drones N --horizon H --seed S"
-        " --scenario NAME --csv PATH --metadata PATH"
+        " --scenario NAME [--controller NAME] --csv PATH --metadata PATH"
         "\npermitted cells: 25x60s, 100x60s, 2000x10s, 10000x2s"
         "\ntolerances are fixed in docs/cuda-parity-architecture.md and cannot"
         " be overridden");
@@ -92,6 +94,13 @@ Options parse(int argc, const char* const* argv) {
             ++i;
         } else if (argument == "--scenario") {
             options.scenario = require_value(i, argc, argv);
+            ++i;
+        } else if (argument == "--controller") {
+            if (!drone::parse_controller_ablation(
+                    require_value(i, argc, argv), options.controller)) {
+                usage_error("--controller must be one of: " +
+                            std::string(drone::controller_ablation_names()));
+            }
             ++i;
         } else if (argument == "--csv") {
             options.csv = require_value(i, argc, argv);
@@ -248,10 +257,12 @@ int main(int argc, char** argv) {
         const auto obstacles = acceptance_obstacles();
         drone::Simulation cpu(
             options.drones, drone::BackendKind::cpu_parallel,
-            drone::NeighborSearch::spatial_grid, options.seed);
+            drone::NeighborSearch::spatial_grid, options.seed,
+            options.controller);
         drone::Simulation cuda(
             options.drones, drone::BackendKind::cuda,
-            drone::NeighborSearch::spatial_grid, options.seed);
+            drone::NeighborSearch::spatial_grid, options.seed,
+            options.controller);
         cpu.set_obstacles(obstacles);
         cuda.set_obstacles(obstacles);
         drone::ScenarioRunner cpu_scenario(cpu, options.scenario, false);
@@ -384,6 +395,8 @@ int main(int argc, char** argv) {
                  << "  \"cpu_reference_fp_flags\": \"/fp:strict\",\n"
                  << "  \"cuda_kernel_fp_flags\": "
                     "\"--fmad=false --prec-div=true --prec-sqrt=true\",\n"
+                 << "  \"controller\": \""
+                 << drone::controller_ablation_name(options.controller) << "\",\n"
                  << "  \"drones\": " << options.drones << ",\n"
                  << "  \"horizon_seconds\": " << options.horizon << ",\n"
                  << "  \"seed\": " << options.seed << ",\n"

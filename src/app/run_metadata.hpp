@@ -28,6 +28,8 @@ struct RunMetadata {
     std::filesystem::path raw_csv_path;
     std::string backend;
     std::string neighbor_search;
+    std::string controller = "apf-full";
+    std::string formation_spacing = "automatic";
     std::size_t drone_count = 0;
     std::string scenario;
     bool scenario_loop = true;

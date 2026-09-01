@@ -73,7 +73,9 @@ void ScenarioRunner::tick() {
         phase_time_ = now;
     }
     if (phase_ == Phase::running) {
-        if (!gate_reached(step) && now - phase_time_ < step.timeout) return;
+        const bool reached = gate_reached(step);
+        if (!reached && now - phase_time_ < step.timeout) return;
+        if (reached) ++gated_steps_;
         phase_ = Phase::dwell;
         phase_time_ = now;
         return;
@@ -91,6 +93,11 @@ void ScenarioRunner::tick() {
     }
     phase_ = Phase::idle;
     phase_time_ = now;
+}
+
+bool ScenarioRunner::gate_satisfied() const {
+    if (finished_ || steps_.empty() || index_ >= steps_.size()) return true;
+    return gate_reached(steps_[index_]);
 }
 
 bool ScenarioRunner::gate_reached(const Step& step) const {
