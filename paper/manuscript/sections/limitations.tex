@@ -106,12 +106,12 @@ source.
 \setcounter{enumi}{13}
 \item \textbf{No rendered figure exists in this manuscript.} Asset provenance
   under \texttt{assets/} remains uncleared: claim C17 is \texttt{Unavailable},
-  and \texttt{docs/asset-licenses.md} records every one of this project's
-  binary rendered assets as either \texttt{REPLACE} (no established license
-  or upstream origin) or \texttt{DO-NOT-USE-IN-PAPER} (an additional,
-  stronger bar on one asset whose material naming suggests a possible
-  non-redistributable commercial origin). Given that state, the deliberate
-  decision for this manuscript is that every renderer result --- the R10/R11
+  and \texttt{docs/asset-licenses.md} records that all nine binary rendered
+  assets in this project are either \texttt{REPLACE} (eight files, no
+  established license or upstream origin) or \texttt{DO-NOT-USE-IN-PAPER}
+  (one file, an additional, stronger bar, whose material naming suggests a
+  possible non-redistributable commercial origin). Given that state, the
+  deliberate decision for this manuscript is that every renderer result --- the R10/R11
   acceptance chain and the C4, C7 and C8 findings reported in
   Section~\ref{sec:results-renderer} --- is reported as tables and prose
   only, with no accompanying rendered image of any kind.
@@ -150,20 +150,41 @@ source.
   no-device-to-host-memcpy finding, as a pass/fail result --- rather than
   from the withheld numbers.
 \item \textbf{A first-repeat effect of undetermined cause affects five
-  throughput cells.} Four GPU cells (grid search, $N=2{,}000$ and
-  $N=10{,}000$; all-pairs search, $N=1{,}000$ and $N=2{,}000$) and one CPU
-  cell (all-pairs search, $N=1{,}000$) each carry an anomalous timing
-  concentration in their earliest repeat(s) large enough to distort the
-  raw ten-repeat aggregate into an apparent trend that is not present once
-  those repeats are excluded (Section~\ref{sec:results-throughput}).
-  \texttt{docs/evidence/p5-throughput.md} investigated this directly, ruled
-  out the obvious one-time-cost candidates (in particular, CUDA context or
-  first-call initialization amortized once per process) because the affected
-  cells do not share one profile with each other and the effect does not
-  appear at the very first GPU cell measured in either sweep, and explicitly
-  declines to name a replacement mechanism for what remains. This manuscript
-  follows that same discipline: Tables~\ref{tab:throughput-grid} and
-  \ref{tab:throughput-allpairs} report the affected cells from their
-  steady-state repeats rather than the contaminated aggregate, and no
-  mechanism is asserted here either.
+  throughput cells, and the GPU and CPU instances are not the same
+  investigation.} \texttt{docs/evidence/p5-throughput.md} treats these as
+  two separate findings and warns against conflating them; this item keeps
+  them separate for the same reason.
+
+  \textbf{GPU: four cells, repeat 1 only.} Grid search at $N=2{,}000$ and
+  $N=10{,}000$, and all-pairs search at $N=1{,}000$ and $N=2{,}000$, each
+  carry an anomalous timing concentration confined to their first repeat,
+  large enough to distort the raw ten-repeat aggregate into an apparent
+  trend that is not present once that repeat is excluded
+  (Section~\ref{sec:results-throughput}). The source record investigated
+  this directly and ruled out the obvious one-time-cost candidate --- CUDA
+  context or first-call initialization amortized once per process --- on
+  two grounds: the four affected cells do not share one profile with each
+  other (three distinguishable shapes are documented across them: a full
+  sustained shift, a partial mixed shift, and a tail spike), and the effect
+  does not appear at the very first GPU cell measured in either sweep,
+  where a once-per-process cost would have to show up if that were the
+  cause. No replacement mechanism is named for what remains, and this
+  manuscript does not name one either.
+
+  \textbf{CPU: one cell, a two-repeat cluster, not investigated the same
+  way.} All-pairs search at $N=1{,}000$ on the CPU backend shows its own,
+  structurally different anomaly: its first \emph{two} repeats cluster low
+  and the remaining eight cluster high, which does not match the GPU
+  cells' repeat-1-only shape and is reported separately in the source
+  record rather than folded into the GPU finding. Because there is no CUDA
+  path on a CPU-only run, the CUDA-context elimination reasoning above was
+  never applicable to this cell and was not applied to it; the source
+  record states plainly that the cause here, too, was not determined, but
+  it was not subjected to the same shape-by-shape elimination analysis as
+  the GPU cells, and this manuscript does not imply otherwise.
+
+  Tables~\ref{tab:throughput-grid} and \ref{tab:throughput-allpairs} report
+  all five affected cells from their steady-state repeats rather than the
+  contaminated aggregate, and no mechanism is asserted here for either the
+  GPU or the CPU instance.
 \end{enumerate}
