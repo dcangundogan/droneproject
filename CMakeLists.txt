@@ -529,7 +529,9 @@ if(DRONE_BUILD_TESTS)
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_p5_benchmark_cuda.cmake"
         )
         set_tests_properties(
-            p5_benchmark_cuda_end_to_end PROPERTIES LABELS "p5;benchmark;cuda"
+            p5_benchmark_cuda_end_to_end PROPERTIES
+            LABELS "p5;benchmark;cuda"
+            SKIP_RETURN_CODE 77
         )
     endif()
 
