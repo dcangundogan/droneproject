@@ -524,7 +524,7 @@ aggregate. **15 of 36 comparisons cleared their Holm threshold.**
 | patrol | no-tangent | S2b | +77.4 | [51.2, 103.7] | 2.3e-08 | 6 |
 | patrol | no-lookahead | S2b | −50.5 | [−67.9, −33.2] | 3.4e-08 | 7 |
 | stress | no-closing-rate | S2b | +58.0 | [38.9, 77.1] | 1.1e-07 | 8 |
-| survey | no-tangent | S5 | −5.60 | [−7.95, −3.24] | 5.1e-06 | 9 |
+| survey | no-tangent | S5 | −5.60 | [−7.95, −3.24] | 5.0e-06 | 9 |
 | stress | no-lookahead | S5 | +2.22 | [1.33, 3.11] | 6.1e-06 | 10 |
 | stress | no-tangent | S5 | −2.20 | [−3.11, −1.29] | 9.6e-06 | 11 |
 | patrol | no-lookahead | S5 | +7.06 | [3.71, 10.40] | 4.6e-05 | 12 |
