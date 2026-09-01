@@ -318,15 +318,22 @@ THROUGHPUT_CAPTION = (
     'only, and the CPU all-pairs N=1,000 cell from repeats 3-10 only -- both '
     'documented, undiagnosed first-repeat timing effects that would '
     'otherwise read as a trend (see "Steady-state figures" and its footnote '
-    'in the source record). Every other cell uses all ten repeats. Single '
+    'in the source record). Every other cell uses all ten repeats. Marker '
+    'fill encodes this per point: hollow markers are the repeats-2-10 or '
+    'repeats-3-10 cells, filled markers use all ten repeats. Single '
     'machine throughout (docs/evidence/p0-baseline.md); no number here '
     'generalizes to other hardware.')
 
 RTF_CAPTION = (
     'Real-time factor (RTF = 20 / mean ms-per-step) against swarm size N, '
-    'from the same P5 Task 2 sweeps and the same repeat basis as '
-    'f6-throughput.pdf -- see that caption for the per-cell steady-state '
-    'rule. The horizontal line marks RTF = 1 (real time). This measurement '
+    'log-log, from the same P5 Task 2 sweeps and the same repeat basis and '
+    'hollow/filled marker convention as f6-throughput.pdf -- see that '
+    'caption for the per-cell steady-state rule and what each marker fill '
+    'means. RTF spans roughly 1.4-462 across the swept N, over two decades, '
+    'so the y-axis is logarithmic like the x-axis; a linear y-axis collapses '
+    'the RTF=1 line and every curve\'s approach to it into an unreadable '
+    'band a few pixels tall. The dotted horizontal line marks RTF = 1 (real '
+    'time). This measurement '
     'does not validate claim C11\'s N=1,250 legacy dispatch threshold and is '
     'not reported as an end-to-end crossover or a parity result for that '
     'claim: C11 was derived from a different, simplified ISwarmBackend '
@@ -347,7 +354,12 @@ TELEMETRY_CAPTION = (
     'telemetry-off row still carries the requested label ("gpu") in its own '
     'backend column. Boxes are quartiles with the median line and 1.5 IQR '
     'whiskers over the individual per-seed runs; outliers are drawn. No bar '
-    'of the ten means appears in this figure. Single machine throughout '
+    'of the ten means appears in this figure. The CPU panel\'s y-axis is '
+    'logarithmic (its wall time spans ~0.34-53 s across N, over two '
+    'decades, and reads as a flat line near zero on a linear axis); the GPU '
+    'panel stays linear (~1.5-7.6 s across N, under one decade, where '
+    'linear already keeps each N\'s on/off pair legible). The two panels do '
+    'not share a y-axis. Single machine throughout '
     '(docs/evidence/p0-baseline.md); no number here generalizes to other '
     'hardware.')
 
@@ -374,6 +386,47 @@ FIGURES = FIGURES + NEW_FIGURES
 _SEARCH_LINESTYLE = {'grid': '-', 'all-pairs': '--'}
 _SEARCH_MARKER = {'grid': 'o', 'all-pairs': 's'}
 _BACKEND_COLOR = {'cpu': 'C0', 'gpu': 'C1'}
+# f8-telemetry's CPU panel spans ~0.34-53 s across N (~157x, over two
+# decades) and reads as a flat line near zero on a linear axis; its GPU
+# panel spans only ~1.5-7.6 s (~5x, under one decade), where linear already
+# keeps each N's on/off pair legible and log would buy nothing. Chosen by
+# inspecting both rendered panels (fix round 1), not by rule of thumb alone.
+_TELEMETRY_LOG_Y_BACKENDS = {'cpu'}
+
+
+def _draw_throughput_series(axis, series, value_of, low_of=None, high_of=None):
+    """One line per (backend, search); each point's marker fill encodes its
+    `ThroughputPoint.basis` -- filled for a cell using all ten repeats (the
+    published aggregate), hollow for a cell drawn from repeats 2-10 or
+    repeats 3-10 instead (the steady-state correction documented in
+    docs/evidence/p5-throughput.md and encoded in `steady_state_basis`).
+    Points are drawn one at a time, separately from the connecting line, so
+    each can carry its own fill; the line/error-bar call itself carries no
+    markers to avoid drawing every point twice.
+    """
+    for backend, search in sorted(series):
+        points = series[(backend, search)]
+        counts = [point.drone_count for point in points]
+        values = [value_of(point) for point in points]
+        color = _BACKEND_COLOR[backend]
+        linestyle = _SEARCH_LINESTYLE[search]
+        marker = _SEARCH_MARKER[search]
+        label = '{} / {}'.format(backend, search)
+        if low_of is not None:
+            lower = [value_of(point)-low_of(point) for point in points]
+            upper = [high_of(point)-value_of(point) for point in points]
+            axis.errorbar(counts, values, yerr=[lower, upper], capsize=2,
+                          color=color, linestyle=linestyle, marker='None',
+                          elinewidth=0.9, label=label)
+        else:
+            axis.plot(counts, values, color=color, linestyle=linestyle,
+                      marker='None', label=label)
+        for point in points:
+            filled = point.basis.startswith('all repeats')
+            axis.plot([point.drone_count], [value_of(point)], marker=marker,
+                      markersize=5, linestyle='None',
+                      markerfacecolor=color if filled else 'none',
+                      markeredgecolor=color, markeredgewidth=1.1)
 
 
 def _render_throughput(pyplot, spec, root, output):
@@ -381,16 +434,9 @@ def _render_throughput(pyplot, spec, root, output):
     all_pairs_rows = read_rows(root/spec.sources[1])
     series = throughput_series(grid_rows, all_pairs_rows)
     figure, axis = pyplot.subplots(figsize=(6.4, 4.6))
-    for backend, search in sorted(series):
-        points = series[(backend, search)]
-        counts = [point.drone_count for point in points]
-        means = [point.mean_ms for point in points]
-        lower = [point.mean_ms-point.low_ms for point in points]
-        upper = [point.high_ms-point.mean_ms for point in points]
-        axis.errorbar(counts, means, yerr=[lower, upper], capsize=2, markersize=4,
-                      marker=_SEARCH_MARKER[search], linestyle=_SEARCH_LINESTYLE[search],
-                      color=_BACKEND_COLOR[backend],
-                      label='{} / {}'.format(backend, search))
+    _draw_throughput_series(axis, series, lambda point: point.mean_ms,
+                            low_of=lambda point: point.low_ms,
+                            high_of=lambda point: point.high_ms)
     axis.set_xscale('log')
     axis.set_yscale('log')
     axis.set_xlabel('swarm size N')
@@ -407,15 +453,19 @@ def _render_rtf(pyplot, spec, root, output):
     all_pairs_rows = read_rows(root/spec.sources[1])
     series = throughput_series(grid_rows, all_pairs_rows)
     figure, axis = pyplot.subplots(figsize=(6.4, 4.6))
-    for backend, search in sorted(series):
-        points = series[(backend, search)]
-        counts = [point.drone_count for point in points]
-        rtf = [point.rtf for point in points]
-        axis.plot(counts, rtf, marker=_SEARCH_MARKER[search],
-                  linestyle=_SEARCH_LINESTYLE[search], color=_BACKEND_COLOR[backend],
-                  markersize=4, label='{} / {}'.format(backend, search))
-    axis.axhline(1.0, color='black', linewidth=0.8, linestyle=':')
+    _draw_throughput_series(axis, series, lambda point: point.rtf)
+    axis.axhline(1.0, color='black', linewidth=0.8, linestyle=':', zorder=0)
     axis.set_xscale('log')
+    # RTF spans ~1.4-462 (more than two decades); a linear axis collapses
+    # the RTF=1 reference line and every curve's approach to it -- the
+    # figure's entire purpose -- into an unreadable band a few pixels tall.
+    # Log-y matches how f6-throughput already handles the same dynamic
+    # range. The explicit bottom keeps RTF=1 comfortably inside the frame
+    # rather than flush against it, regardless of exactly where the data's
+    # own minimum falls.
+    axis.set_yscale('log')
+    bottom, top = axis.get_ylim()
+    axis.set_ylim(bottom=min(bottom, 0.85), top=top)
     axis.set_xlabel('swarm size N')
     axis.set_ylabel('RTF (simulated / wall time)')
     axis.legend(fontsize=7)
@@ -440,6 +490,8 @@ def _render_telemetry(pyplot, spec, root, output):
                         medianprops=dict(linewidth=1.4))
             axis.set_xticks(range(1, len(labels)+1))
             axis.set_xticklabels(labels, rotation=60, ha='right', fontsize=7)
+        if backend in _TELEMETRY_LOG_Y_BACKENDS:
+            axis.set_yscale('log')
         axis.set_title(backend, loc='left')
         axis.set_ylabel('wall time per run (s)')
     figure.suptitle(spec.title)
