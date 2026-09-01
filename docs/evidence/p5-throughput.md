@@ -4,8 +4,9 @@ Status: **complete.** Task 2 of the P5 implementation plan. This record
 supersedes the CPU-only throughput section of P4 Block D
 (`docs/evidence/p4-ablation-campaign.md`, "Block D — throughput and telemetry
 cost") with a genuine two-backend measurement. Single machine throughout —
-see "Hardware manifest" below; no number in this record generalizes to other
-hardware.
+hardware recorded in `docs/evidence/p0-baseline.md` and, per run, in the
+verbatim sidecars under "Hardware manifest" below; no number in this record
+generalizes to other hardware.
 
 Design record: `docs/p4-campaign-design.md` §6.4 (the throughput methodology
 statement is binding on this record too; P5 changed no methodology, only the
@@ -249,11 +250,23 @@ repeats. Computed directly from the committed CSVs (repeat means in ms;
 | all-pairs | 1,000 | 1.5675 | 0.3394 | 4.62× | 0.4622 / 43.27 | 0.3394 / 58.94 |
 | all-pairs | 2,000 | 0.9778 | 0.5842 | 1.67× | 0.6236 / 32.07 | 0.5842 / 34.23 |
 
-No CPU row shows anything comparable at these same four cells (repeat-1 vs.
-repeats-2–10 ratios of 1.00–1.02×, i.e. ordinary noise) — this is specific
-to the GPU arm at N ≥ 1,000. GPU rows at N=100 and N=500 also show no such
-effect (ratios 1.03–1.11×, and where they deviate at all, repeat 1 runs
-**faster**, not slower, the opposite direction).
+**This is not exclusively a GPU effect.** Of the CPU rows at these same
+four cells, three show ordinary noise (repeat-1-vs-repeats-2–10 ratios of
+1.003×, 1.012× and 1.017× at grid N=2,000, grid N=10,000 and all-pairs
+N=2,000 respectively) — but the fourth, CPU all-pairs N=1,000, has a
+**1.539× ratio** (repeat 1 mean 1.9170 ms vs. repeats 2–10 mean 2.9504 ms),
+comparable in size to two of the four GPU ratios above (1.67×, 1.84×) and
+larger than ordinary noise by any measure. That CPU cell is a genuine
+counter-example to a GPU-only framing and is analyzed in its own section,
+"A separate, smaller effect on the CPU arm at all-pairs N=1,000", below —
+read it together with this section rather than treating this one as
+GPU-exclusive.
+
+GPU rows at N=100 and N=500 show no comparable effect (ratios 1.03–1.11×).
+In three of those four (grid N=100, grid N=500, all-pairs N=100) repeat 1
+runs faster than the rest; in the fourth, all-pairs N=500, repeat 1 runs
+**slower** (0.1719 ms vs. 0.1677 ms, 1.025×). Direction is not consistent
+even within this small-N, unaffected group.
 
 **The cause was not determined, and no mechanism is asserted here.** An
 earlier internal hypothesis — CUDA context/first-call initialization cost
@@ -298,7 +311,8 @@ cause, and no such claim should be read into it.
 Single machine (see "Hardware manifest" above) for every time below. While
 checking whether the GPU repeat-1 effect above had any CPU analogue, the
 all-pairs N=1,000 CPU cell showed its own anomaly — structurally different
-from the GPU one, and smaller:
+from the GPU one, and smaller. Per-repeat `mean_ms`, cpu, all-pairs, N=1,000
+(source: `end-to-end-all-pairs.csv`):
 
 | Repeat | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -319,10 +333,15 @@ below; readers who want this one cell fully isolated from its own anomaly
 should use the repeats-3–10 alternative noted there, not the repeats-2–10
 column, for **this cell only**.
 
-No other CPU cell in either sweep shows a comparable pattern (all other
-CPU repeat-1-vs-rest ratios fall in 1.00–1.06×; the largest deviation
-anywhere else is grid N=500's 1.03×, in the opposite direction from a
-"slow start").
+No other CPU cell in either sweep shows a comparable pattern: excluding this
+cell, every other CPU repeat-1-vs-rest ratio falls in 1.00–1.06×. The
+largest of these is all-pairs N=100 at 1.057× (repeat 1 faster); grid N=100
+(1.032×, repeat 1 faster) also exceeds grid N=500 (1.027×, repeat 1
+slower). Direction is mixed and not systematically a "slow start": repeat 1
+runs faster than the rest at grid N=100, all-pairs N=100 and all-pairs
+N=2,000, and slower at grid N=500, N=1,000, N=2,000, N=10,000 and all-pairs
+N=500 — none of these approach the 1.5×+ scale of the all-pairs N=1,000
+anomaly above.
 
 ## Steady-state figures (repeats 2–10) — what Task 4 must use, and why
 
@@ -346,6 +365,14 @@ then falling. The published table would plot an artifact of one contaminated
 repeat as if it were a real trend. For the other five cells (grid N=100/500/
 1,000, all-pairs N=100/500), aggregate and steady-state agree to within
 ~2% and either column may be used.
+
+**CPU all-pairs N=1,000 needs separate handling: do not use its
+"repeats 2–10" column unmodified either.** It differs from its own
+aggregate by 3.6% and from the repeats-3–10-only figure by 8.1% (see the
+footnote below the all-pairs table, and "A separate, smaller effect on the
+CPU arm at all-pairs N=1,000" above for why). Use the repeats-3–10-only
+figure (3.0766 ms / RTF 6.50) for this one cell if the CPU curve needs to be
+isolated from its own anomaly.
 
 Single machine (see "Hardware manifest" above) for every figure below.
 
@@ -407,13 +434,16 @@ by ctest `p5_benchmark_cuda_end_to_end_speedup`
 measures both backends at N=2,000 in one process and fails the build unless
 `gpu_mean < 0.9 * cpu_mean` — anyone can re-run it.
 
-GPU means at N=100 and N=500 are higher, relative to CPU, than at N=1,000
-and above in both sweeps (grid: GPU is *slower* than CPU at N=100 and
-*faster* by only a narrow margin at N=500; all-pairs shows the same shape).
-This internal pattern — visible entirely within the committed sweep, without
-reference to any external number — is consistent with fixed per-call
-dispatch and synchronization overhead that a larger N's per-tick work has
-not yet grown past. See the crossover section below.
+GPU is slower than CPU only at N=100 in both sweeps; by N=500 GPU is already
+substantially faster — 2.5× at grid (CPU 0.6782 ms vs. GPU 0.2661 ms) and
+3.2× at all-pairs (CPU 0.5368 ms vs. GPU 0.1682 ms), not a narrow margin.
+The GPU mean itself stays roughly flat from N=100 to N=500 (0.2746 →
+0.2661 ms grid; 0.1365 → 0.1682 ms all-pairs) while the CPU mean grows
+several-fold over the same interval. This internal pattern — visible
+entirely within the committed sweep, without reference to any external
+number — is consistent with a roughly fixed per-call dispatch and
+synchronization floor on the GPU side that CPU's per-tick cost has already
+grown past by N=500. See the crossover section below.
 
 ## A crossover appears — and it is explicitly not C11
 
@@ -456,11 +486,10 @@ seed the simulation" above: nothing pins initial conditions, so only
 machine-timing noise separates the two runs), but the gap is large enough at
 some N that a reader comparing the two published tables deserves to see it
 stated rather than discover it unexplained. Single machine, both runs (see
-"Hardware manifest" above); P4 Block D's own manifest is in
-`docs/evidence/p4-raw/block-d/benchmark/end-to-end-grid.csv.metadata.json`
-and the all-pairs sibling.
+"Hardware manifest" above).
 
-**Grid**, mean ms/step:
+**Grid**, mean ms/step (P4 source: `docs/evidence/p4-raw/block-d/benchmark/end-to-end-grid.csv`;
+P5 source: `docs/evidence/p5-raw/throughput/end-to-end-grid.csv`):
 
 | N | P4 Block D | P5 (this record) | Drift |
 |---:|---:|---:|---:|
@@ -470,7 +499,8 @@ and the all-pairs sibling.
 | 2,000 | 2.698 | 2.8452 | +5.5% |
 | 10,000 | 12.150 | 13.7840 | +13.4% |
 
-**All-pairs**, mean ms/step:
+**All-pairs**, mean ms/step (P4 source: `docs/evidence/p4-raw/block-d/benchmark/end-to-end-all-pairs.csv`;
+P5 source: `docs/evidence/p5-raw/throughput/end-to-end-all-pairs.csv`):
 
 | N | P4 Block D | P5 (this record) | Drift |
 |---:|---:|---:|---:|
@@ -480,9 +510,9 @@ and the all-pairs sibling.
 | 2,000 | 8.852 | 11.5756 | +30.8% |
 
 The drift is bidirectional (both faster and slower than Block D, depending
-on N) and is consistent with ordinary run-to-run machine noise — background
-load, thermal state, OS scheduling — not a methodology change; both runs use
-the same binary-equivalent code path, command line and hardware. Grid drift
+on N). Its cause is unexplained — not a methodology change, since both runs
+use the same command line and hardware, but no specific mechanism is
+identified or claimed here. Grid drift
 stays within ±18%. All-pairs drift is larger at N=1,000 (+28.1%) and N=2,000
 (+30.8%). The N=1,000 figure plausibly connects to the CPU-side anomaly
 described above (repeats 1–2 low, repeats 3–10 high in this P5 run pulls the
@@ -511,9 +541,9 @@ are reported as measured; neither is adjusted or excluded.
   arm" above.
 - **The CPU all-pairs N=1,000 cell shows a separate, smaller, differently
   shaped effect (repeats 1–2 vs. repeats 3–10) whose cause was also not
-  determined.** See "A separate effect on the CPU arm at all-pairs N=1,000"
-  above; use the repeats-3–10-only figure (3.0766 ms / RTF 6.50) if this
-  cell needs to be isolated from its own anomaly.
+  determined.** See "A separate, smaller effect on the CPU arm at all-pairs
+  N=1,000" above; use the repeats-3–10-only figure (3.0766 ms / RTF 6.50) if
+  this cell needs to be isolated from its own anomaly.
 - The crossover reported above was not bisected to find a precise N; it is
   bounded only to the (100, 500) interval on each search mode.
 - CPU-arm drift against P4 Block D reaches +30.8% at one cell (all-pairs
