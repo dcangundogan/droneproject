@@ -167,7 +167,8 @@
 \node[sink] (metrics) at (9.2,-17.1)
   {\texttt{MetricsRecorder} + \texttt{OperationsMonitor} \\ samples \texttt{host\_state()} every \texttt{-{}-metrics-period}};
 \node[box, fill=sinkFill!50, draw=sinkLine, text width=4.4cm] (csv) at (9.2,-19.5)
-  {\texttt{p2-v1} schema experiment CSV \\ \texttt{docs/evidence/p4-raw/\ldots} -- the campaign's input};
+  {\texttt{p4-v1} schema experiment CSV \\ \texttt{docs/evidence/p4-raw/\ldots} -- the campaign's input \\
+   (aggregation also accepts the earlier \texttt{p2-v1} schema)};
 
 \draw[arr, sinkLine] (host-state) -- (ws);
 \draw[arr, sinkLine] (host-state) -- (metrics);
