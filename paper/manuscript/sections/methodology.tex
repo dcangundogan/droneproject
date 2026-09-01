@@ -16,15 +16,18 @@ number is reported.
 The NVIDIA display driver differs across the evidence this manuscript draws
 on, because it was updated on the host machine between measurement phases,
 not because the two figures disagree about one machine's state. The CPU/CUDA
-parity gate (Section~\ref{sec:arch-parity}) and the renderer acceptance
-evidence it reuses were captured under driver~610.74; the ablation and
-density campaign (Section~\ref{sec:ablations}--\ref{sec:completion-gate}) and
-the end-to-end throughput sweep (Section~\ref{sec:throughput-methodology})
-were captured under driver~616.56, after that update. Both driver versions
-are genuine records of the same physical machine at different points in
-time; neither is treated as authoritative over the other, and no comparison
-in this manuscript is drawn across the two driver versions without noting
-which measurement used which.
+parity gate (Section~\ref{sec:arch-parity}) was captured under
+driver~610.74; the ablation and density campaign
+(Section~\ref{sec:ablations}--\ref{sec:completion-gate}) and the end-to-end
+throughput sweep (Section~\ref{sec:throughput-methodology}) were captured
+under driver~616.56, after that update. Both driver versions are genuine
+records of the same physical machine at different points in time; neither is
+treated as authoritative over the other, and no comparison in this
+manuscript is drawn across the two driver versions without noting which
+measurement used which. The renderer acceptance evidence this manuscript
+also draws on does not record a driver version at all -- it was captured
+2026-08-19, before either confirmed reading -- so no driver value is stated
+for it, and none is guessed.
 
 \subsection{The ablations, and how each was proved inert}
 \label{sec:ablations}

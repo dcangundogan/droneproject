@@ -165,16 +165,17 @@ stall) at a configurable metrics period and feeds it to
 \texttt{MetricsRecorder} and \texttt{OperationsMonitor}, which write one row
 of swarm-wide aggregate state per sample. The raw schema used by the
 experiment campaign described in Section~\ref{sec:methodology} is
-\texttt{p4-v1}, a 30-column row ending in \texttt{scenario\_step},
-\texttt{scenario\_step\_count}, \texttt{scenario\_steps\_gated},
-\texttt{completion\_status} and \texttt{completion\_time}; the aggregation
-tooling also accepts the earlier \texttt{p2-v1} schema, which lacks the
-\texttt{scenario\_steps\_gated} column, for backward compatibility with
-earlier evidence. Every field in this schema is a swarm-wide aggregate ---
-there is no per-agent column --- so no analysis restricted to a subset of
-agents (for example, only those that enter a particular obstacle region) is
-possible from this data without a schema change that was not made for this
-work.
+\texttt{p4-v1}, a 31-column row whose final fields are
+\texttt{scenario\_step}, \texttt{scenario\_step\_count},
+\texttt{scenario\_steps\_gated}, \texttt{completion\_status},
+\texttt{completion\_time} and, last, \texttt{deadlock}; the aggregation
+tooling also accepts the earlier, 30-column \texttt{p2-v1} schema, which
+lacks the \texttt{scenario\_steps\_gated} column but otherwise ends the same
+way. Every field in both schemas, \texttt{deadlock} included, is a
+swarm-wide aggregate --- there is no per-agent column --- so no analysis
+restricted to a subset of agents (for example, only those that enter a
+particular obstacle region) is possible from this data without a schema
+change that was not made for this work.
 
 \begin{figure}[htbp]
   \centering
