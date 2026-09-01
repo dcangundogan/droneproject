@@ -678,7 +678,7 @@ git commit -m "docs(p5): reproduction guide, executed end to end"
 
 `CITATION.cff` is stale. Its abstract still says the CUDA path lacks obstacle
 avoidance, formations, missions and collision detection — P3 delivered parity
-and P4 ran 1,800 CUDA ablation runs through exactly those code paths.
+and P4 ran 1,200 CUDA ablation runs (Block B) through exactly those code paths.
 
 **Files:**
 - Modify: `CITATION.cff`
