@@ -1,1 +1,76 @@
-% conclusions section — placeholder. No prose yet; skeleton build only (task 9).
+\section{Conclusions}
+\label{sec:conclusions}
+
+This work verified a CPU/CUDA-parity simulation infrastructure for a single
+artificial-potential-field (APF) controller family and used it to run a
+pre-registered ablation and density campaign of 2{,}100 runs across 90
+cells. The conclusions below restate only what Section~\ref{sec:results}
+established; nothing here extends beyond it.
+
+The native simulation was numerically verified against a pinned Python
+reference (claim C1), and a dedicated parity gate established CPU/CUDA
+agreement at up to 10{,}000 agents over the specific horizons that gate
+tested (claim C5). At swarm scale, CPU and CUDA outcome distributions
+overlapped in every cell of the scalability sweep
+(Section~\ref{sec:results-scalability}) -- consistent with, though not an
+independent proof beyond, that trajectory-level parity gate.
+
+Ablating individual APF terms produces measurable, direction-dependent
+effects: 15 of the pre-registered 36 confirmatory comparisons cleared their
+Holm--Bonferroni threshold, all on conservative-contact count (S2b) or mean
+path length (S5), and none on the separation floor (S6)
+(Section~\ref{sec:results-confirmatory}). These effects are not uniformly
+degrading -- removing the obstacle lookahead term reduced conservative
+contacts while increasing path length in every configuration where it was
+significant, and the \texttt{naive} ablation reversed sign on the same
+outcome between scenarios (Section~\ref{sec:results-direction}) -- so no
+ablated term is reported here as simply "worse."
+
+Two of this campaign's three registered predictions did not hold as
+stated. Prediction P-3 (that automatic, size-scaled spacing would decouple
+ablation effects from swarm size by $N=1{,}000$) is falsified: sparse- and
+dense-spacing effects were close in magnitude at $N=1{,}000$ and
+$N=2{,}000$ (Section~\ref{sec:results-density}). Prediction P-1 (that
+obstacle-term effects would dilute as swarm size grew) is not supported on
+the outcome it was registered against; the measured effect on S2b instead
+grew with $N$ (Section~\ref{sec:results-dilution}). Prediction P-2 (that
+the closing-rate term's effect would not dilute) is supported in direction.
+Both departures are interpreted, not merely recorded, in
+Section~\ref{sec:discussion}, together with the specific schema and
+measurement changes that would be needed to check the mechanisms proposed
+for each.
+
+Both backends sustained real-time-factor well above one at every swept
+swarm size, with the CUDA backend overtaking the CPU backend by
+$N=500$ and the gap widening thereafter
+(Section~\ref{sec:results-throughput}); this throughput measurement is new
+evidence and does not validate, refine, or replace the pre-existing legacy
+$N=1{,}250$ simplified-backend dispatch threshold (claim C11).
+
+Three scope limits governed every result above and are restated here
+rather than left implicit. This is not a multi-algorithm control
+comparison: claim C16 is \texttt{Unavailable}, and every comparison in this
+manuscript is between configurations of one APF controller family, never
+against ORCA, a control barrier function, or any other control law. This
+work supports no mission-success claim of any kind: the all-or-nothing
+completion gate never closed across any of the 2{,}100 campaign runs, so
+S1 and S4 carried no variance for this campaign's comparisons to test and
+are reported strictly as secondary diagnostics
+(Section~\ref{sec:completion-gate}). And every measurement in this
+manuscript comes from a single hardware manifest
+(Section~\ref{sec:hardware}); no result is claimed to generalize beyond it.
+
+Closing the gaps this campaign exposed is future work, not a result of
+this manuscript. A density axis defined on realized nearest-neighbor and
+nearest-obstacle distance, rather than on the input spacing formula, would
+let a "dense" or "sparse" claim be checked against the swarm's actual
+geometry (Section~\ref{sec:discussion-density}). A per-agent occupancy
+field in the metrics schema would let the obstacle-dilution mechanism
+proposed for P-1 be checked directly rather than only at the swarm-wide
+aggregate level this campaign's schema supports
+(Section~\ref{sec:discussion-dilution}). And a swarm-scale completion
+criterion that varies continuously with the fraction of drones within
+tolerance, registered and fixed before measurement, would be needed before
+any future campaign on this infrastructure could support a mission-outcome
+comparison at all (Section~\ref{sec:discussion-completion}). None of these
+three changes has been made in this work.
