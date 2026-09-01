@@ -153,7 +153,11 @@ in this statement: the committed evidence documents and CSVs under
 `docs/evidence/`, the committed derived aggregates, and the raw per-run
 data to be deposited with the release are all data and documentation
 authored in this repository, and fall under the Apache-2.0 grant along with
-the rest of the source and documentation tree.
+the rest of the source and documentation tree. **This reading is an
+interpretation, not an explicit grant** — measurement data is not verbatim
+"documentation" in the sense `NOTICE` most naturally means, and the point
+is pending confirmation as part of the Task 15 licensing checkpoint before
+deposit.
 
 ## Persistent identifier
 
