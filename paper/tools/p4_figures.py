@@ -273,7 +273,7 @@ def _save(figure, path):
     figure.savefig(path, format='png', metadata={'Software': 'p4_figures'})
 
 
-def _render_scalability(pyplot, spec, aggregate, output):
+def _render_scalability(pyplot, spec, aggregate, output, save=_save):
     rows = read_rows(aggregate/spec.sources[0])
     figure, axes = pyplot.subplots(1, len(spec.panels), figsize=(11, 3.4))
     for axis, outcome in zip(axes, spec.panels):
@@ -290,7 +290,7 @@ def _render_scalability(pyplot, spec, aggregate, output):
         axis.set_ylabel(LABELS[outcome])
     axes[0].legend(title='backend')
     figure.suptitle(spec.title)
-    _save(figure, output/(spec.name+'.png'))
+    save(figure, output/(spec.name+'.png'))
     pyplot.close(figure)
 
 
@@ -303,7 +303,7 @@ def _box(axis, groups, labels=None):
                          rotation=30, ha='right')
 
 
-def _render_ablation_distributions(pyplot, spec, aggregate, output):
+def _render_ablation_distributions(pyplot, spec, aggregate, output, save=_save):
     rows = read_rows(aggregate/spec.sources[0])
     scenarios = ('patrol', 'survey')
     figure, axes = pyplot.subplots(len(scenarios), len(spec.panels), figsize=(11, 7))
@@ -319,11 +319,11 @@ def _render_ablation_distributions(pyplot, spec, aggregate, output):
             if column == 0:
                 axis.set_title(scenario, loc='left')
     figure.suptitle(spec.title)
-    _save(figure, output/(spec.name+'.png'))
+    save(figure, output/(spec.name+'.png'))
     pyplot.close(figure)
 
 
-def _render_density_contrast(pyplot, spec, aggregate, output):
+def _render_density_contrast(pyplot, spec, aggregate, output, save=_save):
     dense = read_rows(aggregate/spec.sources[0])
     sparse = read_rows(aggregate/spec.sources[1])
     figure, axes = pyplot.subplots(1, len(spec.panels), figsize=(12, 3.8))
@@ -343,11 +343,11 @@ def _render_density_contrast(pyplot, spec, aggregate, output):
             _box(axis, paired, labels)
         axis.set_ylabel(LABELS[outcome])
     figure.suptitle(spec.title)
-    _save(figure, output/(spec.name+'.png'))
+    save(figure, output/(spec.name+'.png'))
     pyplot.close(figure)
 
 
-def _render_forest(pyplot, spec, aggregate, output):
+def _render_forest(pyplot, spec, aggregate, output, save=_save):
     rows = read_rows(aggregate/spec.sources[0])
     figure, axes = pyplot.subplots(1, len(spec.panels), figsize=(13.5, 4.6))
     for axis, outcome in zip(axes, spec.panels):
@@ -372,11 +372,11 @@ def _render_forest(pyplot, spec, aggregate, output):
         axis.invert_yaxis()
         axis.set_xlabel('difference against apf-full, '+LABELS[outcome])
     figure.suptitle(spec.title)
-    _save(figure, output/(spec.name+'.png'))
+    save(figure, output/(spec.name+'.png'))
     pyplot.close(figure)
 
 
-def _render_dilution(pyplot, spec, aggregate, output):
+def _render_dilution(pyplot, spec, aggregate, output, save=_save):
     rows = read_rows(aggregate/spec.sources[0])
     figure, axes = pyplot.subplots(1, len(spec.panels), figsize=(11, 3.6))
     for axis, outcome in zip(axes, spec.panels):
@@ -398,7 +398,7 @@ def _render_dilution(pyplot, spec, aggregate, output):
         axis.set_ylabel('difference, '+LABELS[outcome])
     axes[0].legend(fontsize=7)
     figure.suptitle(spec.title)
-    _save(figure, output/(spec.name+'.png'))
+    save(figure, output/(spec.name+'.png'))
     pyplot.close(figure)
 
 

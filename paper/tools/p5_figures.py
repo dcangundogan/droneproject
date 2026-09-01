@@ -13,8 +13,10 @@ Output is vector PDF: MDPI submission takes vector figures, not raster PNGs.
 
 The five P4 figures (ablation and scalability) are re-declared here with
 repository-relative sources and rendered by importing the P4 renderer
-functions unchanged -- `p4_figures.py` is not modified, and its own reductions
-and renderers are reused rather than duplicated. Task 4 appends P1/P2/P3
+functions, which each take an optional `save` callback (default: p4_figures'
+own PNG writer) so this driver can redirect their output to PDF without
+touching any shared module state. p4_figures.py's own reductions and
+renderers are reused rather than duplicated. Task 4 appends P1/P2/P3
 throughput, RTF, and telemetry-cost figures to `FIGURES` below.
 
 Reductions are pure and stdlib-only; matplotlib is imported only to render,
@@ -26,27 +28,22 @@ from __future__ import annotations
 
 import argparse
 import subprocess
-from dataclasses import dataclass, field
 from pathlib import Path
 
 import p4_figures
 
-# Re-used, not re-implemented: p4_figures owns the reductions and renderers.
-from p4_figures import read_rows, scalability, distributions, forest, dilution  # noqa: F401
+# Re-used, not re-implemented: p4_figures owns the dataclass, the reductions,
+# and the renderers. Importing Figure (rather than redefining an identical
+# dataclass under this module) keeps instances comparable: two structurally
+# identical but separately-defined @dataclass types never compare equal to
+# each other, since dataclass equality is gated on class identity.
+from p4_figures import (  # noqa: F401
+    Figure, read_rows, scalability, distributions, forest, dilution)
 
 
 FORMAT = 'pdf'
 REPO_ROOT = Path(__file__).resolve().parents[2]
 P4_AGGREGATE = 'docs/evidence/p4-aggregate'
-
-
-@dataclass(frozen=True)
-class Figure:
-    name: str
-    title: str
-    sources: tuple
-    caption: str
-    panels: tuple = field(default=())
 
 
 def require_committed_source(path):
@@ -104,16 +101,24 @@ FIGURES = tuple(_rebase(spec) for spec in p4_figures.FIGURES)
 
 
 def _save_as_pdf(figure, path):
-    """Stand-in for p4_figures' private `_save`, invoked via that module's
-    globals from inside its unmodified renderer bodies (Python resolves a
-    free variable like `_save` from the defining module's namespace at call
-    time, so patching `p4_figures._save` redirects every P4 renderer without
-    editing a single line of p4_figures.py). `path` arrives with the '.png'
-    suffix the renderer bodies hardcode; swap it for '.pdf' so the file that
-    lands on disk matches FORMAT, and use PDF-native metadata keys -- 'Software'
-    is a PNG tag matplotlib's PDF backend does not accept.
+    """The `save` callback passed into each reused P4 renderer, in place of
+    p4_figures' own default `_save`. No shared module state is mutated: each
+    renderer function takes `save` as an ordinary optional parameter
+    (defaulting to p4_figures' own PNG writer), so passing this callback
+    explicitly leaves p4_figures.py's default behaviour -- and any other
+    caller of its renderers or RENDERERS dict in the same process -- completely
+    unaffected. `path` arrives with the '.png' suffix the renderer bodies
+    hardcode; assert that and swap it for '.pdf' so the file that lands on
+    disk matches FORMAT, rather than silently mis-handling a future figure
+    name that happens to contain a period. PDF-native metadata keys are used
+    since matplotlib's PDF backend does not accept the PNG-only 'Software' key
+    p4_figures.py uses.
     """
-    figure.savefig(Path(path).with_suffix('.pdf'), format='pdf',
+    path = Path(path)
+    if path.suffix != '.png':
+        raise ValueError('expected a p4_figures .png path to redirect to pdf: {}'
+                         .format(path))
+    figure.savefig(path.with_suffix('.pdf'), format='pdf',
                     metadata={'Creator': 'p5_figures'})
 
 
@@ -126,8 +131,7 @@ def _p4_renderer(name):
         # aggregate root to resolve against; adapt this driver's
         # repository-relative spec back to that shape.
         original = next(s for s in p4_figures.FIGURES if s.name == name)
-        p4_figures._save = _save_as_pdf
-        renderer(pyplot, original, root/P4_AGGREGATE, output)
+        renderer(pyplot, original, root/P4_AGGREGATE, output, save=_save_as_pdf)
 
     return render
 
