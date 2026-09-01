@@ -6,7 +6,7 @@ consumes it. This is Task 6 of the P5 publication-package plan: the Day 7
 acceptance checklist requires that every number in the manuscript trace to
 a hashed CSV, and this document is that trace.
 
-- **Generated:** 2026-09-01, against `p5-publication` at commit `8eab4d2`.
+- **Generated:** 2026-09-01, against `p5-publication` at commit `92d6ff3`.
 - **Scope:** every file `git ls-files` reports under `docs/evidence/`, not
   everything that happens to sit on disk there. A file that is not tracked
   by git is not evidence, per the Task 6 brief.
@@ -337,7 +337,7 @@ For completeness, since the brief asks the search to be thorough: every
 other `out/`-path evidence citation found across `docs/cpp-port-notes.md`
 and `docs/evidence/*.md` was checked and is **not** a gap of this kind:
 
-- `docs/evidence/p1-measurement-integrity.md` cites nine `out/p1-*.csv`
+- `docs/evidence/p1-measurement-integrity.md` cites six `out/p1-*.csv`
   smoke files by name (§"Scratch examples..."). The document itself
   labels these *"ignored build output, not retained publication
   evidence"* and states outright that the smoke numbers derived from them
