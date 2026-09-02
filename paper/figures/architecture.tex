@@ -1,0 +1,201 @@
+% Hand-drawn architecture and data-flow figure for the P5 manuscript.
+% Boxes, arrows and labels only -- no screenshot, no rendered geometry, no
+% assets/ content (claim C17 forbids it; see paper/figures/captions.md).
+% This file is versioned; the generated architecture.pdf is not.
+\documentclass[tikz,border=6pt]{standalone}
+\usepackage{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
+
+\definecolor{entryFill}{RGB}{224,236,250}
+\definecolor{entryLine}{RGB}{44,90,160}
+\definecolor{cpuFill}{RGB}{236,236,236}
+\definecolor{cpuLine}{RGB}{70,70,70}
+\definecolor{cudaFill}{RGB}{253,232,209}
+\definecolor{cudaLine}{RGB}{196,110,20}
+\definecolor{interopFill}{RGB}{250,222,222}
+\definecolor{interopLine}{RGB}{178,34,34}
+\definecolor{sinkFill}{RGB}{221,240,222}
+\definecolor{sinkLine}{RGB}{47,110,55}
+\definecolor{coreLine}{RGB}{40,40,40}
+
+\begin{document}
+\begin{tikzpicture}[
+  font=\scriptsize,
+  every node/.style={align=center},
+  box/.style={draw, rounded corners=2pt, thick, text width=3.5cm,
+              minimum height=1.05cm, inner sep=4pt},
+  entrypoint/.style={box, fill=entryFill, draw=entryLine, text width=4.1cm},
+  cpustage/.style={box, fill=cpuFill, draw=cpuLine, text width=3.6cm},
+  cudastage/.style={box, fill=cudaFill, draw=cudaLine, text width=3.6cm},
+  interop/.style={box, fill=interopFill, draw=interopLine, text width=5.4cm},
+  sink/.style={box, fill=sinkFill, draw=sinkLine, text width=4.0cm},
+  headerlbl/.style={font=\bfseries\scriptsize, align=center},
+  arr/.style={-{Latex[length=2.2mm,width=1.6mm]}, thick},
+  arrlbl/.style={font=\tiny, align=center, fill=white, inner sep=1pt},
+  dashedarr/.style={arr, dashed},
+]
+
+%% ---------------------------------------------------------------- Row 0
+\node[entrypoint] (sim) at (3.0,0)
+  {\textbf{drone-sim} \\ \texttt{src/app/main.cpp} \\[1pt]
+   headless experiment runner: one \texttt{Simulation}, scenario playback,
+   telemetry \& metrics sinks};
+\node[entrypoint] (view) at (11.0,0)
+  {\textbf{drone-view} \\ \texttt{src/app/view\_main.cpp} \\[1pt]
+   interactive/scripted viewer: \texttt{LiveSource} owns a \texttt{Simulation},
+   drives the renderer};
+\node[entrypoint] (bench) at (19.4,0)
+  {\textbf{swarm-benchmark} \\ \texttt{bench/backend\_benchmark.cpp} \\[1pt]
+   \texttt{-{}-mode backend}: simplified \texttt{ISwarmBackend} step \\
+   \texttt{-{}-mode end-to-end}: real \texttt{Simulation::step()}};
+
+%% ---------------------------------------------------------------- swarm_core container
+\node[headerlbl, anchor=north west] at (-1.1,-1.55)
+  {\texttt{swarm\_core} (static library)};
+
+\node[box, fill=white, draw=coreLine, thick, text width=13.4cm,
+      minimum height=0.95cm, anchor=north west] (facade)
+  at (-0.8,-2.0)
+  {\textbf{Simulation} -- \texttt{ISwarmControl} / \texttt{ISimulationBackend} facade \\
+   owns model time, commands, formations, obstacles; one instance per run, either backend};
+
+\node[headerlbl, cpuLine] (cpuhdr) at (3.6,-3.55) {CPU execution path \\ \footnotesize\normalfont(\texttt{ControllerCpu} + \texttt{PhysicsEngine})};
+\node[headerlbl, cudaLine] (cudahdr) at (10.6,-3.55) {CUDA execution path \\ \footnotesize\normalfont(device kernels, P3 formula parity)};
+
+\node[cpustage] (cpu-ns) at (3.6,-5.0)
+  {Neighbour search \\ host spatial grid or all-pairs (\texttt{NeighborSearch})};
+\node[cudastage] (cuda-ns) at (10.6,-5.0)
+  {Neighbour search \\ device grid, sorted by \texttt{(bucket, drone\_index)} -- CPU traversal order};
+
+\node[cpustage] (cpu-ctl) at (3.6,-6.7)
+  {Controller \\ \texttt{ControllerCpu::compute} -- APF target + obstacle + drone terms};
+\node[cudastage] (cuda-ctl) at (10.6,-6.7)
+  {Controller \\ ported kernel, same term order, \texttt{/fp:strict} / \texttt{-{}-fmad=false} reference};
+
+\node[cpustage] (cpu-int) at (3.6,-8.4)
+  {Integration \\ \texttt{PhysicsEngine::step} $\times$5 substeps, motor lag + drag};
+\node[cudastage] (cuda-int) at (10.6,-8.4)
+  {Integration \\ physics kernel $\times$5 substeps, device state updated in place};
+
+\node[cpustage] (cpu-col) at (3.6,-10.1)
+  {Collision detection \\ \texttt{detect\_crashes} (host), then formation transition};
+\node[cudastage] (cuda-col) at (10.6,-10.1)
+  {Collision detection \\ device candidate + apply crash kernels, symmetric pair marking};
+
+\node[font=\tiny, align=center, text width=2.9cm] (cadence) at (7.1,-6.7)
+  {\texttt{control\_dt} = 20\,ms, then 5 $\times$ \texttt{physics\_dt} =
+   4\,ms substeps -- identical cadence, both backends (P3 parity)};
+
+\node[cpustage, text width=3.6cm, fill=cpuFill!60] (cpu-state) at (3.6,-12.55)
+  {host \texttt{SwarmState} (\texttt{physics\_.state()}) -- \texttt{FrameView} borrows it directly};
+\node[cudastage, text width=3.6cm, fill=cudaFill!60] (cuda-state) at (10.6,-12.55)
+  {device \texttt{SwarmState} buffers (positions, velocities, motors, \ldots) -- resident on GPU};
+
+\node[box, fill=white, draw=coreLine, text width=5.4cm, anchor=west] (iswarm)
+  at (13.3,-6.7)
+  {\textbf{ISwarmBackend} \\ P1 simplified microbenchmark, boids workload \\
+   CPU + CUDA variants; \emph{not} \texttt{Simulation::step()}};
+
+\begin{scope}[on background layer]
+\node[draw=coreLine, thick, rounded corners=4pt, fill=coreLine!3,
+      fit=(facade)(cpuhdr)(cudahdr)(cpu-ns)(cuda-ns)(cpu-state)(cuda-state)(cadence)(iswarm),
+      inner sep=10pt] (core-outer) {};
+\end{scope}
+
+%% ---------------------------------------------------------------- entry arrows into facade
+\draw[arr, entryLine] (sim) -- (3.6,-1.05) node[arrlbl, midway] {constructs\\\texttt{Simulation(backend,\ldots)}};
+\draw[arr, entryLine] (view) to[out=250,in=90] node[arrlbl, pos=0.55] {via \texttt{LiveSource}} (9.4,-2.0);
+\draw[arr, entryLine] (bench.south) -- ++(0,-0.45) -| node[arrlbl, pos=0.32] {\texttt{-{}-mode end-to-end}} (12.2,-1.95);
+\draw[arr, entryLine] (bench.south) -- ++(0,-0.25) -| node[arrlbl, pos=0.55] {\texttt{-{}-mode backend}\\(default)} (iswarm.north);
+
+\draw[arr, coreLine] (facade.south -| cpuhdr) -- (cpuhdr.north);
+\draw[arr, coreLine] (facade.south -| cudahdr) -- (cudahdr.north);
+
+%% ---------------------------------------------------------------- per-column pipeline arrows
+\draw[arr, cpuLine] (cpuhdr) -- (cpu-ns);
+\draw[arr, cpuLine] (cpu-ns) -- (cpu-ctl);
+\draw[arr, cpuLine] (cpu-ctl) -- (cpu-int);
+\draw[arr, cpuLine] (cpu-int) -- (cpu-col);
+\draw[arr, cpuLine] (cpu-col) -- (cpu-state);
+
+\draw[arr, cudaLine] (cudahdr) -- (cuda-ns);
+\draw[arr, cudaLine] (cuda-ns) -- (cuda-ctl);
+\draw[arr, cudaLine] (cuda-ctl) -- (cuda-int);
+\draw[arr, cudaLine] (cuda-int) -- (cuda-col);
+\draw[arr, cudaLine] (cuda-col) -- (cuda-state);
+
+%% ---------------------------------------------------------------- CUDA-OpenGL interop (claim C3)
+\node[interop] (dsv) at (24.6,-4.0)
+  {\texttt{DeviceSwarmView} \\ borrowed device pointers: \texttt{positions\_xyz}, \texttt{velocities\_xyz} -- opaque outside CUDA render code};
+\node[interop] (pack) at (24.6,-6.5)
+  {\texttt{CudaInstancePacker::pack} \\ \texttt{classify\_instances} $\to$ \texttt{choose\_l0\_boundary} $\to$
+   \texttt{pack\_instances} $\to$ \texttt{build\_draw\_commands} kernels};
+\node[interop] (glbuf) at (24.6,-9.0)
+  {GL instance buffers L0/L1/L2 + indirect-draw-command buffer \\
+   \texttt{cudaGraphicsMapResources} (WriteDiscard) -- kernels write straight into the mapped pointers};
+\node[interop] (draw) at (24.6,-11.3)
+  {GL indirect draw calls $\to$ rendered frame in the \texttt{drone-view} window (not depicted here)};
+
+\draw[arr, interopLine] (cuda-state.east) to[out=15,in=185] node[arrlbl, pos=0.4] {device pointers only\\(zero-copy render path)} (dsv.west);
+\draw[arr, interopLine] (dsv) -- (pack);
+\draw[arr, interopLine] (pack) -- (glbuf);
+\draw[arr, interopLine] (glbuf) -- (draw);
+
+\begin{scope}[on background layer]
+\node[draw=interopLine, dashed, thick, rounded corners=4pt,
+      fit=(dsv)(pack)(glbuf)(draw), inner sep=9pt,
+      label={[interopLine, font=\bfseries\tiny, align=center, text width=5.6cm]
+             north:Claim C3 -- zero-copy interop:\\no device-to-host copy of\\swarm state on the render path}]
+  (interop-outer) {};
+\end{scope}
+
+\node[cpustage, text width=5.4cm, fill=cpuFill!60] (cpu-render) at (24.6,-0.55)
+  {CPU backend (\texttt{drone-view}): \texttt{FrameView} (host pointers) feeds the same
+   GL buffers by conventional host-side instance upload -- not zero-copy,
+   outside claim C3, not detailed here};
+
+%% ---------------------------------------------------------------- telemetry / metrics sinks
+\node[headerlbl, sinkLine, anchor=north west] at (-1.1,-13.75) {Telemetry and metrics sinks};
+
+\node[sink] (host-state) at (3.2,-14.85)
+  {\texttt{host\_state()} in \texttt{drone-sim} \\ CPU: \texttt{state()} directly; CUDA: explicit \texttt{synchronized\_state()} sync -- headless, no frame to stall};
+\node[sink] (ws) at (-0.4,-17.1)
+  {\texttt{UnifiedWebSocketServer} \\ broadcasts state, $\approx$34\,ms cadence};
+\node[sink] (rec) at (4.4,-17.1)
+  {\texttt{FrameRecorder} \\ optional tap: session capture file};
+\node[sink] (metrics) at (9.2,-17.1)
+  {\texttt{MetricsRecorder} + \texttt{OperationsMonitor} \\ samples \texttt{host\_state()} every \texttt{-{}-metrics-period}};
+\node[box, fill=sinkFill!50, draw=sinkLine, text width=4.4cm] (csv) at (9.2,-19.5)
+  {\texttt{p4-v1} schema experiment CSV \\ \texttt{docs/evidence/p4-raw/\ldots} -- the campaign's input \\
+   (aggregation also accepts the earlier \texttt{p2-v1} schema)};
+
+\draw[arr, sinkLine] (host-state) -- (ws);
+\draw[arr, sinkLine] (host-state) -- (metrics);
+\draw[arr, sinkLine] (ws) -- (rec);
+\draw[arr, sinkLine] (metrics) -- (csv);
+\draw[dashedarr, entryLine] (rec.south) to[out=260,in=100] node[arrlbl, pos=0.7, text width=3.0cm]
+  {offline replay input for \texttt{drone-view -{}-replay} (not shown)} (2.6,-19.9);
+\draw[arr, coreLine] (core-outer.south -| host-state) -- (host-state.north);
+
+\node[sink] (readback) at (14.8,-14.85)
+  {Async operational readback \\ double-buffered pinned memory, 0.25\,s cadence
+   (\texttt{LiveSource::prepare\_operations} / \texttt{refresh\_operations}) -- newest completed snapshot only};
+\node[box, fill=sinkFill!50, draw=sinkLine, text width=4.0cm] (hud) at (14.8,-17.4)
+  {HUD / GCS telemetry panel (\texttt{drone-view}) -- avoids stalling the render frame};
+
+\draw[dashedarr, cudaLine] (cuda-state.south) to[out=250,in=90] node[arrlbl, pos=0.35, text width=2.8cm]
+  {explicit sync,\\bypasses the C3 render path} (readback.north);
+\draw[arr, sinkLine] (readback) -- (hud);
+
+%% ---------------------------------------------------------------- legend
+\begin{scope}[shift={(16.6,-19.5)}]
+  \node[box, fill=entryFill, draw=entryLine, minimum height=0.5cm, text width=2.0cm] (lg1) at (0,0) {entry point};
+  \node[box, fill=cpuFill, draw=cpuLine, minimum height=0.5cm, text width=2.0cm] (lg2) at (2.6,0) {CPU stage / state};
+  \node[box, fill=cudaFill, draw=cudaLine, minimum height=0.5cm, text width=2.0cm] (lg3) at (5.2,0) {CUDA stage / state};
+  \node[box, fill=interopFill, draw=interopLine, minimum height=0.5cm, text width=2.4cm] (lg4) at (7.9,0) {GL interop (C3)};
+  \node[box, fill=sinkFill, draw=sinkLine, minimum height=0.5cm, text width=2.4cm] (lg5) at (10.65,0) {telemetry / metrics sink};
+\end{scope}
+
+\end{tikzpicture}
+\end{document}

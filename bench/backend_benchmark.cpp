@@ -105,7 +105,7 @@ struct ResultRow {
         "\n"
         "Measurement modes:\n"
         "  --mode backend|end-to-end   Simplified ISwarmBackend step or real Simulation::step()\n"
-        "  --backend cpu|gpu|all       CUDA end-to-end is unavailable until P3\n"
+        "  --backend cpu|gpu|all       backend to measure\n"
         "  --search grid|all-pairs|all Neighbor-search implementation\n"
         "\n"
         "Workload and sampling:\n"
@@ -266,16 +266,30 @@ void synchronize_cuda() {
 }
 
 [[nodiscard]] std::vector<double> measure_end_to_end_repeat(
-    std::size_t count, drone::NeighborSearch search, const Options& options
+    std::size_t count, drone::BackendKind kind, drone::NeighborSearch search,
+    const Options& options
 ) {
-    drone::Simulation simulation(count, search);
+    const bool cuda = kind == drone::BackendKind::cuda;
+    std::optional<drone::Simulation> simulation_storage;
+    if (cuda) {
+        simulation_storage.emplace(count, kind, search);
+    } else {
+        simulation_storage.emplace(count, search);
+    }
+    drone::Simulation& simulation = *simulation_storage;
     simulation.takeoff(10.0F);
     for (std::size_t index = 0U; index < options.warmup; ++index) simulation.step();
+#ifdef DRONE_HAS_CUDA
+    if (cuda) synchronize_cuda();
+#endif
     std::vector<double> samples;
     samples.reserve(options.samples);
     for (std::size_t index = 0U; index < options.samples; ++index) {
         const auto start = std::chrono::steady_clock::now();
         simulation.step();
+#ifdef DRONE_HAS_CUDA
+        if (cuda) synchronize_cuda();
+#endif
         const auto stop = std::chrono::steady_clock::now();
         samples.push_back(std::chrono::duration<double, std::milli>(stop - start).count());
     }
@@ -286,16 +300,16 @@ void add_measurements(
     std::vector<ResultRow>& rows, const Options& options, std::size_t count,
     std::string_view backend, drone::NeighborSearch search
 ) {
+    const auto kind = backend == "gpu"
+        ? drone::BackendKind::cuda : drone::BackendKind::cpu_parallel;
     std::vector<double> aggregate_samples;
     aggregate_samples.reserve(options.samples * options.repeats);
     for (std::size_t repeat = 1U; repeat <= options.repeats; ++repeat) {
         std::vector<double> samples;
         if (options.mode == Mode::backend) {
-            const auto kind = backend == "gpu"
-                ? drone::BackendKind::cuda : drone::BackendKind::cpu_parallel;
             samples = measure_backend_repeat(count, kind, search, options);
         } else {
-            samples = measure_end_to_end_repeat(count, search, options);
+            samples = measure_end_to_end_repeat(count, kind, search, options);
         }
         const auto statistics = drone::benchmark::summarize(
             samples, simulated_seconds_per_sample);
@@ -578,11 +592,6 @@ int main(int argc, char** argv) {
             std::cout << usage();
             return 0;
         }
-        if (options.mode == Mode::end_to_end && options.backend == BackendSelection::gpu) {
-            throw std::invalid_argument(
-                "CUDA end-to-end mode is not available until P3 establishes semantic parity; "
-                "use --mode backend --backend gpu or --mode end-to-end --backend cpu");
-        }
 #ifndef DRONE_HAS_CUDA
         if (options.mode == Mode::backend && options.backend == BackendSelection::gpu) {
             throw std::invalid_argument(
@@ -610,26 +619,21 @@ int main(int argc, char** argv) {
                     add_measurements(rows, options, count, "cpu", search);
                 }
                 if (options.backend != BackendSelection::cpu) {
-                    if (options.mode == Mode::end_to_end) {
-                        std::cerr << "CUDA end-to-end " << search_name(search)
-                                  << " N=" << count << ": not_available until P3\n";
-                        add_unavailable(rows, options, count, search);
-                    } else {
 #ifdef DRONE_HAS_CUDA
-                        if (drone::cuda_runtime_available()) {
-                            add_measurements(rows, options, count, "gpu", search);
-                        } else {
-                            std::cerr << "CUDA backend " << search_name(search)
-                                      << " N=" << count << ": not_available (no runtime device)\n";
-                            add_unavailable(rows, options, count, search);
-                        }
-#else
+                    if (drone::cuda_runtime_available()) {
+                        add_measurements(rows, options, count, "gpu", search);
+                    } else {
                         std::cerr << "CUDA backend " << search_name(search)
                                   << " N=" << count
-                                  << ": not_available (CPU-only build)\n";
+                                  << ": not_available (no runtime device)\n";
                         add_unavailable(rows, options, count, search);
-#endif
                     }
+#else
+                    std::cerr << "CUDA backend " << search_name(search)
+                              << " N=" << count
+                              << ": not_available (CPU-only build)\n";
+                    add_unavailable(rows, options, count, search);
+#endif
                 }
             }
         }

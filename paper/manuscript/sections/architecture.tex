@@ -1,0 +1,199 @@
+\section{Architecture}
+\label{sec:architecture}
+
+\subsection{Entry points and the simulation facade}
+\label{sec:arch-entry-points}
+
+The system is built around one static library, \texttt{swarm\_core}, and three
+executables that link it: \texttt{drone-sim}, a headless experiment runner
+that drives scenario playback and writes telemetry and metrics; \texttt{drone-view},
+an interactive and scriptable viewer whose \texttt{LiveSource} owns a
+simulation and drives the renderer; and \texttt{swarm-benchmark}, which offers
+two unrelated measurement modes described in Section~\ref{sec:methodology}. All
+three constructions are shown in Figure~\ref{fig:architecture}.
+
+The single authoritative facade is the \texttt{Simulation} class. It owns
+model time, command and formation semantics, obstacle generations, and a
+selected internal backend implementing an \texttt{ISimulationBackend}
+interface with a CPU and a CUDA variant. \texttt{Simulation} implements a
+backend-independent \texttt{ISwarmControl} interface exposing per-subset
+takeoff, land, hold, waypoint, altitude, speed-limit, return-home and
+formation commands, together with completion evaluation and phase
+transitions; \texttt{CommandCenter} and \texttt{ScenarioRunner} depend on this
+interface rather than on a concrete backend, so global convenience commands
+resolve to the same subset operations on either backend. Exactly one
+\texttt{Simulation} is constructed per run, on either backend, and the
+interactive viewer's fixed-tick loop and the headless runner drive it through
+the same command-playback and \texttt{Simulation::step} calls.
+
+A second, deliberately narrower interface, \texttt{ISwarmBackend}, exists
+alongside \texttt{Simulation}. It is the simplified microbenchmark surface
+used by \texttt{swarm-benchmark}'s \texttt{--mode backend}: one neighbor
+build, one control evaluation and one integration step on a boids-style
+workload with no obstacles, formations, missions or the reduced-order physics
+described below. It is not expanded into the full simulation API, its
+workload is never described as \texttt{Simulation::step()}, and the two
+surfaces are drawn as visually separate paths in Figure~\ref{fig:architecture}
+specifically so that the distinction is not lost when the figure is read on
+its own. \texttt{swarm-benchmark --mode end-to-end}, by contrast, constructs
+the real \texttt{Simulation} and times its actual step function; the
+distinction between the two benchmark modes is load-bearing for the
+throughput methodology in Section~\ref{sec:throughput-methodology}.
+
+\subsection{The vehicle model}
+\label{sec:arch-vehicle-model}
+
+Every drone is driven by a reduced-order translational model with motor lag,
+quadratic drag, and a thrust-tilt approximation. This is not a resolved
+rigid-body attitude model: all four motors receive an identical scalar
+command, there is no torque or inertia tensor, and roll and pitch are derived
+from the commanded velocity through a first-order filter rather than
+integrated from angular dynamics. The filtered roll and pitch values feed
+back into the thrust decomposition below purely as a kinematic tilt cue, not
+as a resolved rotational state.
+
+Both backends execute one controller evaluation at a 0.020~s control tick,
+followed by exactly five physics substeps at 0.004~s, with targets and
+obstacles held fixed across the five substeps; crash detection and formation
+transitions are evaluated after the fifth substep. Each substep applies, in
+order: a first-order motor-lag filter with time constant
+$\alpha = dt / (\tau_\mathrm{motor} + dt)$; a desired-acceleration and
+thrust-limiting step that derives an armed-dependent target thrust and a
+clamped common motor command; a per-motor RPM/thrust conversion; a
+ground-effect ratio and cap; a quadratic drag term applied per velocity
+component; velocity-limited integration of velocity and position; an
+armed-dependent linear battery decrement; and the cosmetic roll/pitch filter
+update. Battery state is exposed to inspection as model state only --- it
+decreases at a constant rate independent of thrust, speed or mass, and no
+endurance, range or energy claim is made from it anywhere in this
+manuscript.
+
+The ground-effect term follows the classical image-rotor result of
+Cheeseman and Bennett~\citep{cheeseman1955ground}: thrust is scaled by
+$1/(1-(R/4z)^2)$ in terms of rotor radius $R$ and height above ground $z$,
+capped at a ratio of 1.5 and disabled above a height of 2~m, where its
+influence is negligible.
+
+\subsection{The controller}
+\label{sec:arch-controller}
+
+Both backends run the same artificial-potential-field (APF) controller,
+executed in a fixed term order per drone: an attractive term toward the
+current target, computed from target error, a safe-magnitude clamp, a
+braking-distance and motor-lag allowance, and a deadband; drone-drone
+repulsion, an inverse-distance potential over neighboring drones with a
+closing-rate-weighted approach boost and a common speed cap; and obstacle
+avoidance, which evaluates a signed-distance field at the drone's present and
+a lookahead position, distinguishes present penetration from a predicted
+approach, and produces both a radial evacuation term and a tangential
+deflection term so that the drone slides around an obstacle's silhouette
+rather than only backing away from it. The three contributions are summed and
+then speed-limited per drone in the horizontal plane and clamped in the
+vertical axis. This is one controller family, not a set of independently
+selectable algorithms: the ablation study in Section~\ref{sec:ablations}
+varies individual terms of this same expression and never substitutes a
+different control law.
+
+\subsection{CPU/CUDA backend parity}
+\label{sec:arch-parity}
+
+The CPU backend moves the pre-existing controller and physics engine behind
+\texttt{ISimulationBackend} without changing their formulas, constants,
+evaluation order or five-substep cadence. The CUDA backend ports the same
+controller and physics expressions, in the same order, to device kernels; its
+spatial grid sorts particles by \texttt{(bucket, drone\_index)} so that
+per-bucket and dense-fallback traversal visits drones in the same
+deterministic order the CPU path uses, rather than in an unordered
+atomic-scatter order. Device state ownership includes position, velocity,
+roll, pitch, per-motor state, battery, armed/crashed flags, targets, speed
+limits, home positions, cruise altitudes, formation offsets and phases, and
+obstacle data; uploads are generation-tracked so that unchanged host state
+(for example, an obstacle field that has not been replaced) triggers no
+re-upload on the hot path. Crash detection uses a two-stage device procedure
+--- a pre-tick candidate pass followed by a symmetric apply pass --- so that
+two drones entering a collision on the same tick are marked together rather
+than through an order-dependent cascade.
+
+The native C++ simulation was itself first checked against a pinned Python
+reference, numerically verified using explicit component and trajectory
+tolerances rather than any bit-exact criterion. CPU/CUDA agreement was then
+established by a dedicated parity gate comparing the two backends,
+instantiated in the same process with the same seed, obstacles, targets,
+commands and sampling ticks, against tolerances fixed before any measurement
+was taken. That gate supports describing the system as a GPU-accelerated
+closed-loop control platform for up to 10{,}000 agents, on the hardware
+recorded in Section~\ref{sec:hardware}, over the horizons the gate actually
+tested: 60~s at $N\le100$, 10~s at $N=2{,}000$, and 2~s at $N=10{,}000$. This
+does not generalize beyond those horizons or to other hardware, and it is a
+statement about closed-loop control and open-loop kinematic agreement, not a
+mission-success claim of any kind (Section~\ref{sec:completion-gate}). The
+two large cells additionally carry no predicted divergence to be checked
+against: the forecast computed from the small cells before they ran returned
+\texttt{not\_estimable}, so each large cell rests on its own precommitted
+bound and its own measurement alone --- stated in full in
+Section~\ref{sec:limitations-p5}.
+
+\subsection{Rendering and the zero-copy interop path}
+\label{sec:arch-render}
+
+When the CUDA backend drives the interactive viewer, device swarm state is
+exposed to the renderer only through \texttt{DeviceSwarmView}, a set of
+borrowed device pointers that stay opaque outside CUDA-aware translation
+units. The render path never synchronizes or copies this state back to the
+host: \texttt{CudaInstancePacker::pack} runs a kernel sequence
+(\texttt{classify\_instances} $\to$ \texttt{choose\_l0\_boundary} $\to$
+\texttt{pack\_instances} $\to$ \texttt{build\_draw\_commands}) that writes
+directly into OpenGL instance buffers mapped through
+\texttt{cudaGraphicsMapResources} in write-discard mode, followed by an
+indirect draw call. This is a structural, mechanism-level description of the
+interop path; the specific millisecond figures previously associated with it
+are not reproducible from any committed evidence file and are therefore not
+quoted here. The CPU backend feeds the same GL buffers through a conventional
+host-side instance upload from \texttt{FrameView}'s borrowed host pointers;
+this path is not zero-copy and is not part of the interop mechanism just
+described.
+
+Two further host access paths exist alongside the zero-copy render path and
+the CPU \texttt{FrameView} path: an asynchronous operational-telemetry
+readback, double-buffered in pinned memory and populated at a 0.25~s
+cadence, which ordinary GCS inspection and telemetry consume without ever
+stalling a render frame; and an explicit, named synchronization used only by
+acceptance tests, headless evidence capture, and a formation command that
+genuinely needs current positions to compute assignment.
+
+\subsection{Telemetry and the metrics pipeline}
+\label{sec:arch-metrics}
+
+The headless runner samples \texttt{host\_state()} (direct on CPU, an
+explicit synchronized read on CUDA, since a headless run has no frame to
+stall) at a configurable metrics period and feeds it to
+\texttt{MetricsRecorder} and \texttt{OperationsMonitor}, which write one row
+of swarm-wide aggregate state per sample. The raw schema used by the
+experiment campaign described in Section~\ref{sec:methodology} is
+\texttt{p4-v1}, a 31-column row whose final fields are
+\texttt{scenario\_step}, \texttt{scenario\_step\_count},
+\texttt{scenario\_steps\_gated}, \texttt{completion\_status},
+\texttt{completion\_time} and, last, \texttt{deadlock}; the aggregation
+tooling also accepts the earlier, 30-column \texttt{p2-v1} schema, which
+lacks the \texttt{scenario\_steps\_gated} column but otherwise ends the same
+way. Every field in both schemas, \texttt{deadlock} included, is a
+swarm-wide aggregate --- there is no per-agent column --- so no analysis
+restricted to a subset of agents (for example, only those that enter a
+particular obstacle region) is possible from this data without a schema
+change that was not made for this work.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/architecture.pdf}
+  \caption{System architecture and data flow. Three entry points
+    (\texttt{drone-sim}, \texttt{drone-view}, \texttt{swarm-benchmark})
+    construct or drive a \texttt{Simulation} on either the CPU or the CUDA
+    execution path inside \texttt{swarm\_core}; the two paths share the same
+    control cadence and formula order (Section~\ref{sec:arch-parity}). The
+    CUDA render path (right) reaches the GPU-OpenGL instance buffers without
+    a device-to-host copy of swarm state; telemetry and metrics sinks (below)
+    sample host state through two distinct readback disciplines and write
+    the \texttt{p4-v1} experiment schema consumed by the ablation campaign in
+    Section~\ref{sec:methodology}.}
+  \label{fig:architecture}
+\end{figure}

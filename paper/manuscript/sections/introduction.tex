@@ -1,0 +1,134 @@
+\section{Introduction}
+\label{sec:introduction}
+
+Simulating large drone swarms is attractive precisely because flying them
+is expensive, slow, and constrained by airspace, hardware attrition, and
+safety margins that a simulator does not have to respect. That attraction
+is only useful if the simulator's answer at scale can be trusted, and trust
+in a scaled-up numerical result is exactly what is hardest to establish: a
+CPU implementation and a GPU implementation of the same controller can
+silently diverge under floating-point reordering, thread scheduling, or a
+neighbor-search implementation detail long before either one's output looks
+obviously wrong, and a swarm-scale ablation study run on an unverified
+backend risks measuring an implementation artifact rather than a controller
+property. This manuscript addresses that trust problem directly, before
+using the resulting infrastructure to ask a substantive question about one
+family of reactive controllers.
+
+The controller family in question is the artificial potential field (APF):
+an attractive term pulling each drone toward its current target, a
+repulsive term keeping drones apart from one another, and an obstacle term
+combining radial evacuation with tangential deflection
+(Section~\ref{sec:arch-controller}). APF controllers are simple, local, and
+cheap to evaluate per agent, which is why they remain a common choice at
+swarm scale; they are also known to admit local minima and
+scenario-dependent tuning sensitivity (Section~\ref{sec:rw-apf}). This work
+does not introduce a new APF variant. It ablates four specific terms of one
+existing APF controller -- the obstacle tangential-steering gain, the
+obstacle lookahead time, the closing-rate approach boost, and all three
+together -- and asks, under a pre-registered set of predictions and a fixed
+multiplicity-control plan, what each term is actually doing at swarm scale.
+
+\subsection{Contributions}
+\label{sec:intro-contributions}
+
+Every contribution listed below is stated so that it can be checked against
+a specific evidence record referenced in this manuscript; none is a
+description of a capability this codebase merely aspires to.
+
+\begin{enumerate}
+\item \textbf{A CPU/CUDA-parity simulation infrastructure.} The native C++
+  simulation was first verified against a pinned Python reference using
+  explicit component and trajectory tolerances (claim C1,
+  Section~\ref{sec:arch-parity}). A dedicated parity gate then established
+  CPU/CUDA agreement, instantiating both backends in the same process with
+  identical seeds, obstacles, targets, and commands, against tolerances
+  fixed before measurement, supporting description of the system as a
+  GPU-accelerated closed-loop control platform for up to 10{,}000 agents
+  over the specific horizons the gate tested -- 60~s at $N\le100$, 10~s at
+  $N=2{,}000$, 2~s at $N=10{,}000$ (claim C5) -- and not beyond those
+  horizons or this manuscript's single hardware manifest
+  (Section~\ref{sec:hardware}).
+\item \textbf{A pre-registered ablation methodology for one APF controller
+  family.} Each of the four non-default ablations was required to satisfy
+  an inertness obligation and a liveness obligation on both backends before
+  entering the campaign, and was separately run through the full CPU/CUDA
+  parity gate before any seed- or agent-count-varying block used it
+  (Section~\ref{sec:ablations}). This is deliberately \emph{not} a
+  comparison against a differently formulated controller: claim C16 is
+  \texttt{Unavailable} in the ledger governing this manuscript, and every
+  ablation varies a term inside the single APF family described in
+  Section~\ref{sec:arch-controller}. This work is a controller-internal
+  ablation study, not a multi-algorithm control platform evaluation, and no
+  sentence in this manuscript describes it otherwise.
+\item \textbf{A 2{,}100-run, 90-cell ablation and density campaign,
+  containing a pre-registered 36-comparison confirmatory family.}
+  Only that 36-comparison family (4 ablations $\times$ 3 outcomes
+  $\times$ 3 scenario/density configurations, under Holm--Bonferroni at
+  family-wise $\alpha=0.05$) is confirmatory; the density contrast against
+  \texttt{apf-full} and the throughput and telemetry measurements outside
+  it are reported as exploratory or diagnostic, with an interval but no
+  significance claim (Sections~\ref{sec:results-coverage} and
+  \ref{sec:confirmatory-family}). Three predictions were registered
+  against this campaign before it ran and are reported as stated, not
+  reframed after seeing the data: P-3 (density would decouple ablation
+  effects by $N=1{,}000$) is falsified (Section~\ref{sec:results-density});
+  P-1 (obstacle-term effects would dilute with swarm size) is not
+  supported, and the measured effect instead grows with $N$
+  (Section~\ref{sec:results-dilution}); P-2 (the closing-rate term's
+  effect would not dilute) is supported in direction.
+\item \textbf{Two-backend, end-to-end throughput and telemetry-cost
+  characterization.} Both backends are timed executing the real
+  \texttt{Simulation::step()} path, not a simplified microbenchmark
+  surrogate, at swarm sizes up to 10{,}000 (grid search) and 2{,}000
+  (all-pairs search), reported with steady-state figures wherever a
+  first-repeat timing effect of undetermined cause would otherwise distort
+  the aggregate (Section~\ref{sec:results-throughput}); this measurement is
+  reported as new evidence, and is never described as validating,
+  refining, or replacing the pre-existing legacy $N=1{,}250$
+  simplified-backend dispatch threshold (claim C11).
+\end{enumerate}
+
+\subsection{What this manuscript does not claim}
+\label{sec:intro-scope}
+
+Three scope boundaries hold throughout and are stated here so that no later
+section needs to re-establish them from nothing.
+
+First, \textbf{this is not a multi-algorithm control comparison.} Claim
+C16 is \texttt{Unavailable}: no ORCA, control-barrier-function, or other
+non-APF baseline was implemented or run. Every comparison in this
+manuscript is between configurations of one APF family.
+
+Second, \textbf{this manuscript supports no mission-success claim of any
+kind.} The all-or-nothing completion gate underlying S1 (mission completed)
+and S4 (no deadlock) never closed in any of the 2{,}100 campaign runs, at
+any controller, scenario, density level, or backend
+(Section~\ref{sec:completion-gate}); this is a property of the gate's
+arithmetic at swarm scale, not a result about any axis this campaign
+varies, and S1/S4 are reported throughout strictly as secondary
+diagnostics.
+
+Third, \textbf{every number in this manuscript is single-machine.} All
+measurements come from one hardware manifest
+(Section~\ref{sec:hardware}); no result is claimed to generalize to other
+hardware. Where a supporting figure is not reproducible from evidence
+committed to this repository -- the zero-copy rendering path's specific
+millisecond figures (claim C3) and the R6 acceptance record's post-change
+measurement -- that figure is withheld rather than quoted from an
+uncommitted file, and the corresponding claim is instead reported from its
+mechanism description or its pass/fail test evidence
+(Section~\ref{sec:results-renderer}).
+
+Section~\ref{sec:related-work} places this controller family and this
+infrastructure within the wider literature on artificial potential fields,
+flocking, and large-scale swarm simulation.
+Sections~\ref{sec:architecture}--\ref{sec:methodology} describe the system
+and the campaign's methodology; Section~\ref{sec:results} reports the
+confirmatory campaign, the scalability sweep, the throughput and
+telemetry-cost measurements, and the renderer acceptance results;
+Section~\ref{sec:discussion} interprets the three points where the
+campaign's registered predictions and its measurements diverged;
+Section~\ref{sec:limitations} carries this work's limitations record
+forward unabridged; and Section~\ref{sec:conclusions} states only what
+Section~\ref{sec:results} established.

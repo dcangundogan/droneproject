@@ -520,6 +520,32 @@ if(DRONE_BUILD_TESTS)
             LABELS "p3;cuda;runner;integration"
             SKIP_RETURN_CODE 77
         )
+
+        add_test(
+            NAME p5_benchmark_cuda_end_to_end
+            COMMAND "${CMAKE_COMMAND}"
+                -DBENCHMARK=$<TARGET_FILE:swarm-benchmark>
+                -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/p5-cuda-end-to-end.csv
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_p5_benchmark_cuda.cmake"
+        )
+        set_tests_properties(
+            p5_benchmark_cuda_end_to_end PROPERTIES
+            LABELS "p5;benchmark;cuda"
+            SKIP_RETURN_CODE 77
+        )
+
+        add_test(
+            NAME p5_benchmark_cuda_end_to_end_speedup
+            COMMAND "${CMAKE_COMMAND}"
+                -DBENCHMARK=$<TARGET_FILE:swarm-benchmark>
+                -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/p5-cuda-end-to-end-speedup.csv
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_p5_benchmark_cuda_speedup.cmake"
+        )
+        set_tests_properties(
+            p5_benchmark_cuda_end_to_end_speedup PROPERTIES
+            LABELS "p5;benchmark;cuda"
+            SKIP_RETURN_CODE 77
+        )
     endif()
 
     add_test(
@@ -614,6 +640,15 @@ if(DRONE_BUILD_TESTS)
         )
         set_tests_properties(
             p4_figures_tool PROPERTIES LABELS "p4;experiment;tools"
+        )
+
+        add_test(
+            NAME p5_figures_tool
+            COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/paper/tools/test_p5_figures.py"
+        )
+        set_tests_properties(
+            p5_figures_tool PROPERTIES LABELS "p5;experiment;tools"
         )
     endif()
 

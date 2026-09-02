@@ -12,3 +12,21 @@ __pycache__/
 # Keep indexes, hashes, metadata, stderr logs, and parity CSVs versioned.
 /docs/evidence/p4-raw/**/metrics.csv
 /docs/evidence/p4-raw/**/stdout.log
+
+# Figures are regenerated from committed CSVs by paper/tools/p5_figures.py.
+# architecture.tex is hand-drawn and is versioned.
+/paper/figures/*
+!/paper/figures/architecture.tex
+
+# LaTeX build artefacts. Manuscript sources (main.tex, sections/*.tex,
+# references.bib, build.ps1, Definitions/) stay tracked.
+/paper/manuscript/*.aux
+/paper/manuscript/*.log
+/paper/manuscript/*.out
+/paper/manuscript/*.bbl
+/paper/manuscript/*.blg
+/paper/manuscript/*.pdf
+/paper/manuscript/*.toc
+/paper/manuscript/*.fls
+/paper/manuscript/*.fdb_latexmk
+/paper/manuscript/*.synctex.gz

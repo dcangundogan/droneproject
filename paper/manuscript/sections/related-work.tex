@@ -1,0 +1,116 @@
+\section{Related Work}
+\label{sec:related-work}
+
+% NOTE TO REVIEWERS / BEFORE SUBMISSION: the entries in references.bib added
+% for this section have not had a dedicated bibliographic verification pass
+% -- they were written from confident recollection of author, title, venue
+% and year, not re-checked against the publisher record or a DOI resolver.
+% They are believed correct, but this file must not leave this repository
+% for submission without that check. See the accompanying task-13 report
+% for which entries are considered solid and which specific details (page
+% ranges in particular) should be re-confirmed first -- as of fix round 1,
+% that list is koren1991potential, vandenberg2011orca and ames2019control,
+% none of which carry a page range in references.bib for exactly this
+% reason.
+
+\subsection{Artificial potential fields}
+\label{sec:rw-apf}
+
+The controller exercised throughout this manuscript belongs to the
+artificial-potential-field (APF) family introduced by
+Khatib~\citep{khatib1986realtime} for real-time obstacle avoidance in
+manipulators and mobile robots: attractive terms pull an agent toward a
+goal, repulsive terms push it away from obstacles and other agents, and the
+summed field is followed greedily at each control step. The same
+architectural choice used here -- an attractive goal term, an inter-agent
+repulsive term, and an obstacle term with both radial and tangential
+components (Section~\ref{sec:arch-controller}) -- is a direct descendant of
+that formulation. APF methods are also known to admit local minima and
+oscillation near closely spaced obstacles, catalogued
+by Koren and Borenstein~\citep{koren1991potential}; this manuscript does not
+attempt to resolve that limitation, and the tangential-deflection and
+lookahead terms ablated in Section~\ref{sec:ablations} are best read as this
+codebase's specific, unvalidated-in-general mitigations for exactly the
+failure mode that work describes, rather than as a general solution to it.
+
+\subsection{Flocking and large-scale swarm simulation}
+\label{sec:rw-flocking}
+
+The drone-drone repulsion term and the boids-style microbenchmark workload
+described in Section~\ref{sec:arch-entry-points} both trace to Reynolds'
+distributed flocking model~\citep{reynolds1987flocks}, in which each agent
+reacts only to nearby neighbors rather than to a global plan, and to the
+related self-propelled-particle alignment model
+of Vicsek et al.~\citep{vicsek1995novel}, which established that simple
+local interaction rules can produce large-scale collective motion. At the
+scale of physical outdoor drone swarms, Vásárhelyi et
+al.~\citep{vasarhelyi2018optimized} demonstrated flocking control for tens
+of real quadrotors in confined environments and analyzed how local
+interaction parameters must be tuned as swarm size and environment density
+change -- the same qualitative question this manuscript's density
+contrast (Section~\ref{sec:results-density}) and dilution-with-$N$ analysis
+(Section~\ref{sec:results-dilution}) ask of a single APF family in
+simulation, at swarm sizes (up to 10{,}000) that a physical flight campaign
+cannot reach.
+
+\subsection{Alternative multi-agent avoidance formalisms}
+\label{sec:rw-alternatives}
+
+Two other formalisms are common in the multi-robot collision-avoidance
+literature and are named here for context, not as baselines this work
+implements or measures against: reciprocal velocity obstacles, in
+particular ORCA~\citep{vandenberg2011orca}, which computes a
+provably collision-free velocity for each agent under a reciprocity
+assumption between pairs; and control barrier functions
+(CBFs)~\citep{ames2019control}, which enforce a safety set via a
+constraint added to an underlying controller or optimization rather than
+through a summed potential field. As stated in
+Section~\ref{sec:arch-controller} and repeated in Limitations
+(claim C16, `Unavailable' in the ledger governing this manuscript), no
+ORCA, CBF, or other non-APF baseline was implemented or run in this work:
+the ablation campaign varies terms inside one APF controller family, and
+every comparison in Section~\ref{sec:results-confirmatory} is against that
+same family's unablated form, never against a differently formulated
+controller. These two formalisms are cited so a reader can locate this
+work's controller family within the wider design space, not to claim a
+comparison this manuscript does not perform.
+
+\subsection{Simulation platforms and direct comparators}
+\label{sec:rw-simulators}
+
+Among general-purpose robotics simulators, AirSim~\citep{shah2017airsim}
+targets high-fidelity visual and physical simulation of a small number of
+autonomous vehicles, prioritizing sensor and rendering realism over agent
+count; the system in this manuscript instead prioritizes agent count and
+CPU/CUDA backend parity (Section~\ref{sec:arch-parity}) over sensor
+fidelity, and carries no sensor or estimation layer at all (claim C14). At
+the GPU-parallel end of the design space, Isaac
+Gym~\citep{makoviychuk2021isaac} runs thousands of physics-simulated agents
+per environment entirely on the GPU for reinforcement-learning workloads;
+this work shares the goal of large agent counts on a GPU path but differs
+in scope and validation strategy -- its CUDA backend is checked for
+step-by-step parity against an independent CPU backend and, prior to that,
+against a pinned Python reference (claim C1), rather than being the sole
+execution path. As a comparator from physical swarm robotics rather than
+simulation, Crazyswarm~\citep{preiss2017crazyswarm} coordinates a swarm of
+real nano-quadcopters and is named here to mark the scale gap this
+manuscript's simulation-only results do not close: nothing reported in
+Section~\ref{sec:results} was flown, and every agent count above the low
+tens in this manuscript is a simulation-only result on the single machine
+described in Section~\ref{sec:hardware}.
+
+\subsection{Positioning of this work}
+\label{sec:rw-positioning}
+
+This manuscript's contribution is narrower than a survey of the space just
+described might suggest is available: it is a CPU/CUDA-parity simulation
+infrastructure for one APF controller family, exercised by a
+pre-registered ablation and density campaign at swarm sizes up to
+10{,}000 (Section~\ref{sec:introduction}). It is not a new APF
+variant, not a new flocking model, and -- because claim C16 is
+`Unavailable' -- not a comparison against ORCA, CBFs, or any other
+control law. What is new here is the combination of a verified CPU/CUDA
+parity gate at this scale (Section~\ref{sec:arch-parity}) with a
+pre-registered, multiplicity-controlled ablation of a single controller
+family's terms (Section~\ref{sec:confirmatory-family}), reported with its
+predictions stated and checked rather than fit after the fact.

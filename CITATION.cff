@@ -17,11 +17,18 @@ abstract: >-
   device-to-host state readback on the measured hardware. An operational
   ground control station adds targeting, groups, a gated command lifecycle,
   waypoint missions, a tactical map, and telemetry aggregation that stays
-  inside a one-millisecond budget at two thousand agents. The CPU and CUDA
-  paths are currently separate: state-changing ground-control commands,
-  obstacle avoidance, formations, missions, and collision detection are
-  available on the CPU path only. Phase-gated acceptance scripts and retained
-  evidence files accompany each capability.
+  inside a one-millisecond budget at two thousand agents. CPU/CUDA parity for
+  the closed-loop model, including state-changing ground-control commands,
+  obstacle avoidance, formations, missions, and collision detection, is
+  established against explicit per-checkpoint tolerances at 25, 100, 2,000,
+  and 10,000 agents and is exercised further by a 1,200-run CUDA ablation
+  campaign across obstacle avoidance, formations, and collision detection.
+  Crash-detection parity itself rests on dedicated semantic fixtures rather
+  than on the large-scale parity cells, since a real collision cannot pass
+  through the guard band that admits a checkpoint as parity evidence; all
+  parity and campaign measurements come from one machine and are not shown to
+  generalize to others. Phase-gated acceptance scripts and retained evidence
+  files accompany each capability.
 type: software
 authors:
   - family-names: "Gündoğan"
