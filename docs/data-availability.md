@@ -1,9 +1,9 @@
 # Data Availability Statement (draft)
 
 **Status: draft.** This document is written for inclusion in the manuscript
-produced by the P5 publication package (Tasks 9-13, not yet written). It
-describes what exists in the repository today and is updated if that changes
-before submission.
+produced by the P5 publication package (Tasks 9-13), which now exists under
+`paper/manuscript/`. It describes what exists in the repository today and is
+updated if that changes before submission.
 
 ## Repository and commit
 
@@ -30,7 +30,7 @@ recorded precisely in `docs/data-manifest.md` (Task 6 of this plan):
   metadata sidecars, logs, figures, and 73 evidence CSVs that are small
   enough to version directly. `docs/data-manifest.md` hashes every one of
   these 73 CSVs individually (SHA-256, byte count, row count) and totals
-  them at 4,198,073 bytes (~4.10 MiB), out of 4,279 tracked files under
+  them at 4,198,073 bytes (~4.10 MiB), out of 4,280 tracked files under
   `docs/evidence/`.
 - **Deposited with the release, not committed:** the raw per-run
   `metrics.csv` files written by the P4 ablation campaign (Blocks A-D and
