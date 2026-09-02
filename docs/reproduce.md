@@ -38,6 +38,7 @@ hardware.
 | CUDA architectures | `86;89` |
 | `dev` preset compiler | MinGW GCC (`C:/Strawberry/c/bin/c++.exe`), `CMAKE_BUILD_TYPE=Debug`, Ninja |
 | `windows-cuda` preset | Visual Studio 17 2022, x64, `Release`, MSVC 19.44.35219.0 |
+| CMake | **3.29 or newer** — 3.29.2 here. `CMakeLists.txt` declares `cmake_minimum_required(VERSION 3.25)`, but three test-driver scripts (`tests/check_p3_cuda_runner.cmake`, `tests/check_p5_benchmark_cuda.cmake`, `tests/check_p5_benchmark_cuda_speedup.cmake`) call `cmake_language(EXIT 77)` to report a skip, and the `EXIT` mode of `cmake_language` was added in CMake 3.29. On 3.25–3.28 those three tests fail with an unknown-mode error instead of skipping. |
 | Python | 3.9.13, with `matplotlib` installed (3.4.4 here) for the figure and statistics tools |
 
 **Important:** a CUDA 11.8 `nvcc` may be first on `PATH`. The `windows-cuda`
@@ -302,6 +303,11 @@ the aggregate committed, since they write straight into
 and (per the missing-guard note above) would silently overwrite it:
 
 ```bash
+# DO NOT RUN AS-IS. These --output paths are the committed aggregate tree.
+# p4_statistics.py has no overwrite guard, so running these in a checkout
+# that already has docs/evidence/p4-aggregate/ silently overwrites it.
+# To re-derive, point --output at a scratch directory and diff, as shown
+# in the block above this one.
 python paper/tools/p4_statistics.py --index docs/evidence/p4-raw/block-a/index.csv --output docs/evidence/p4-aggregate/block-a
 python paper/tools/p4_statistics.py \
   --index docs/evidence/p4-raw/block-d/telemetry-on/index.csv \
@@ -355,7 +361,46 @@ git-tracked — `git ls-files paper/figures/` lists only `architecture.tex`
 `.aux` and `.log` build products are untracked too) — so regenerating the
 eight figures does not touch anything under version control.
 
-## 8. Verify any artifact against `docs/data-manifest.md`
+There is a **ninth** figure that this command does not produce:
+`paper/figures/architecture.pdf`, the hand-drawn TikZ system-architecture
+diagram. Its source, `paper/figures/architecture.tex`, is the only
+git-tracked file under `paper/figures/`; the PDF it compiles to is
+gitignored like the other eight. `sections/architecture.tex`
+`\includegraphics`es it, and `pdflatex` aborts with `! Emergency stop.` if
+it is absent, so a clean checkout must build it before the manuscript.
+Step 8 below does that automatically.
+
+## 8. Build the manuscript
+
+```powershell
+# Run Step 7 first -- build.ps1 does not generate the eight data figures.
+powershell -NoProfile -ExecutionPolicy Bypass -File paper/manuscript/build.ps1
+```
+
+`build.ps1` runs, in order:
+
+1. `pdflatex -interaction=nonstopmode architecture.tex` in `paper/figures/`,
+   but **only** when `architecture.pdf` is missing or older than
+   `architecture.tex`. On a clean checkout it is always missing, so this
+   step always runs the first time.
+2. `pdflatex` → `bibtex` → `pdflatex` → `pdflatex` on `main.tex` in
+   `paper/manuscript/`.
+
+Every one of those four invocations has its `$LASTEXITCODE` checked and
+throws on a non-zero exit, so the script exits non-zero on a real failure;
+the one tolerated case is `bibtex` reporting *"I found no \\citation
+commands"*, which is a warning, not an error. The script ends by asserting
+that `main.pdf` exists.
+
+**Executed from a clean checkout.** `git archive HEAD` was extracted into a
+scratch directory (tracked files only — so no `architecture.pdf`, no
+`f1`–`f8` PDFs, no `.aux`/`.log` build products), then Step 7 and Step 8
+were run there in that order. `architecture.pdf` was built by Step 8's
+first stage and `main.pdf` was produced, with both commands exiting `0`.
+Building the manuscript in a checkout that has never seen an
+`architecture.pdf` therefore needs no manual pre-step beyond Step 7.
+
+## 9. Verify any artifact against `docs/data-manifest.md`
 
 `docs/data-manifest.md` (Task 6) binds every one of the **73 committed
 CSVs** under `docs/evidence/` to a SHA-256, a byte count, and a row count,
