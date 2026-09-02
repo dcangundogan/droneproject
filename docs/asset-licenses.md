@@ -109,6 +109,17 @@ carried in the release archive.
 | `third_party/glad/include/KHR/khrplatform.h` | The Khronos Group Inc. (2008–2018) | MIT-style Khronos license, text embedded in the header |
 | `third_party/imgui_target/CMakeLists.txt` | Project-authored build glue for the CPM-fetched Dear ImGui sources | Apache-2.0 (this project) |
 
+### Vendored under `paper/proceedings/Definitions/`
+
+| Path | Origin | License |
+|---|---|---|
+| `paper/proceedings/Definitions/mdpi.cls`, `mdpi*.bst`, `mdpi_apacite.sty`, `journalnames.tex`, `unicode.tex` | MDPI LaTeX article template, supplied by the publisher for author submissions (https://www.mdpi.com/authors/latex) | Publisher-supplied typesetting template, redistributed for use with MDPI submissions. Not project-authored and not covered by this repository's Apache-2.0 grant. |
+| `paper/proceedings/Definitions/logo-mdpi.eps`, `logo-updates.eps`, `logo-orcid.pdf` (and their `-eps-converted-to.pdf` renderings) | Same template archive | Publisher and ORCID marks. Present only so the class file typesets; they are not project assets. |
+
+These are a document class and its supporting files, not rendered scene
+content, so claim C17 is unaffected by them. They are listed here because the
+repository records provenance for every third-party file it ships.
+
 ### Reproducibility note on the Dear ImGui pin
 
 `imgui` is pinned to the branch `docking`, not to a commit or tag. A branch is

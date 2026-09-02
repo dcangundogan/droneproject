@@ -1,0 +1,322 @@
+%  Drones 2026 conference paper. Six-page limit.
+%
+%  Build:  pdflatex main -> bibtex main -> pdflatex main -> pdflatex main
+%  Figures come from the repository's committed CSVs:
+%      python paper/tools/p5_figures.py --output paper/figures
+%  and are copied into ./figures/ by build.ps1.
+%
+%  Every number here traces to a committed, hashed CSV listed in
+%  docs/data-manifest.md. Claim wording is bound by docs/paper-claims.md.
+
+% The installed marginnote.sty calls \UseTaggingSocket, a LaTeX 2024-11
+% kernel feature this TeX distribution's kernel predates. A no-op keeps the
+% class loadable. Remove once the kernel is newer than its marginnote.
+\providecommand\UseTaggingSocket[1]{}
+
+\documentclass[drones,article,submit,pdftex,moreauthors]{Definitions/mdpi}
+
+\firstpage{1}
+\makeatletter
+\setcounter{page}{\@firstpage}
+\makeatother
+\pubvolume{1}
+\issuenum{1}
+\articlenumber{0}
+\pubyear{2026}
+\copyrightyear{2026}
+\datereceived{}
+\daterevised{}
+\dateaccepted{}
+\datepublished{}
+
+%------------------------------------------------------------------
+\Title{Ablating an Artificial-Potential-Field Swarm Controller:
+Obstacle-Term Effects Grow With Swarm Size}
+
+\Author{Duygu Can G\"undo\u{g}an $^{1,}$*}
+
+\AuthorNames{Duygu Can Gundogan}
+
+\address{%
+$^{1}$ \quad Independent researcher; gundogandcan@gmail.com}
+
+\corres{Correspondence: gundogandcan@gmail.com}
+
+\abstract{Trusting a scaled-up swarm-simulation result requires trusting the
+backend that produced it. We verify a CPU/CUDA-parity infrastructure for a
+reactive artificial-potential-field (APF) controller family and use it to run
+a pre-registered ablation and density campaign: four non-default ablations
+against the full controller, across two scenarios and two spacing regimes, at
+swarm sizes up to 2,000 agents, with a separate scalability check of the full
+controller alone to 10,000 agents. The campaign comprises 2,100 runs across 90
+cells and completed with zero exclusions. A confirmatory family of 36
+comparisons, fixed before measurement and evaluated under Holm--Bonferroni
+correction, yields 15 significant results; every one falls on conservative
+contact count or mean path length, and none moves the worst-case separation
+floor. Effects are direction-dependent rather than uniformly degrading:
+removing the obstacle lookahead term reduces contacts while lengthening paths,
+and one ablation reverses sign between scenarios. Two of three registered
+predictions fail. Obstacle-term effects were predicted to dilute as swarm size
+grows; they grow instead. Ablation effects were predicted to vanish under
+sparse spacing; they persist at magnitudes close to the dense case. An
+end-to-end throughput sweep on one machine shows CUDA overtaking CPU as swarm
+size grows. This work makes no mission-success or multi-algorithm claim; it
+isolates what identifiable APF controller terms measurably do, and do not do,
+at swarm scale.}
+
+\keyword{artificial potential field; swarm control; obstacle avoidance;
+multi-agent simulation; CPU/GPU parity; ablation study; real-time factor;
+unmanned aerial vehicles}
+
+\begin{document}
+
+\section{Introduction}
+
+Reactive controllers built on artificial potential fields remain a common
+choice for uncrewed-aerial-vehicle swarms, because they are cheap per agent
+and degrade gracefully when neighbours appear without warning. The
+formulation traces to Khatib~\cite{khatib1986realtime}; its failure modes,
+chiefly local minima and oscillation near obstacles, were catalogued soon
+after~\cite{koren1991potential}. Swarm behaviour built from local rules
+follows Reynolds~\cite{reynolds1987flocks} and Vicsek et
+al.~\cite{vicsek1995novel}, and has been flown at scale on real
+hardware~\cite{vasarhelyi2018optimized}.
+
+Practical APF controllers are not single equations. They carry tuning
+terms---tangential steering around obstacles, lookahead sampling of the
+distance field, closing-rate boosts on repulsion---each added to fix a
+specific behaviour. What each term contributes at swarm scale is rarely
+measured. Answering that question needs many runs, which needs a fast backend,
+which raises a prior question: does the fast backend compute the same thing as
+the reference one?
+
+Simulators that serve this area typically answer that by construction.
+AirSim~\cite{shah2017airsim} and Isaac Gym~\cite{makoviychuk2021isaac} expose
+one execution path; Crazyswarm~\cite{preiss2017crazyswarm} bridges to physical
+flight at tens of agents. We take the other route: two execution paths, CPU
+and CUDA, with agreement established as a gate before any campaign runs on the
+faster one.
+
+This paper reports three things. First, a CPU/CUDA parity gate for a full
+APF simulation, checked against explicit per-checkpoint tolerances. Second, a
+pre-registered ablation campaign over that infrastructure, with the
+comparison family and its multiplicity correction fixed before measurement.
+Third, the campaign's outcome, including two pre-registered predictions that
+the data contradict. The work ablates terms inside one APF family and
+introduces no separate baseline algorithm; ORCA~\cite{vandenberg2011orca} and
+control barrier functions~\cite{ames2019control} are named here for context,
+not as comparators.
+
+\section{Materials and Methods}
+
+\subsection{Simulation and parity}
+
+The simulator advances a fixed 20~ms control tick followed by five 4~ms
+physics substeps. Vehicles use a reduced-order translational model with motor
+lag, quadratic drag and a thrust-tilt approximation. The CPU path is verified
+against a pinned Python reference with explicit component and trajectory
+tolerances. A CUDA path performs neighbour search, control and integration on
+the device.
+
+Backend agreement is established by a dedicated gate at $N \in \{25, 100,
+2{,}000, 10{,}000\}$, each cell carrying its own precommitted bounds. The two
+paths use identical formula ordering, \texttt{/fp:strict} and
+\texttt{-{}-fmad=false}, so divergence reflects execution order rather than
+compiler licence. Crash-detection parity rests on semantic fixtures rather
+than the scale cells; collision statistics at scale are not validated by the
+gate.
+
+\subsection{Ablations}
+
+Four ablations zero named gains in the full controller.
+Each is proved inert on both backends by a pair
+of tests: the ablated term measurably changes behaviour when active, and the
+remaining terms are untouched when it is not.
+
+\begin{itemize}[leftmargin=*,itemsep=1pt,topsep=3pt]
+\item \texttt{apf-no-tangent} zeroes the obstacle tangential-steering gain
+(default 8.0).
+\item \texttt{apf-no-lookahead} zeroes the obstacle lookahead time used to
+sample the signed-distance field ahead of the drone (default 0.4~s).
+\item \texttt{apf-no-closing-rate} zeroes the closing-rate approach boost on
+both the drone--drone and the obstacle repulsion terms (defaults 1.5 and 3.5).
+\item \texttt{apf-naive} zeroes all four gains at once.
+\end{itemize}
+
+\subsection{Campaign and statistics}
+
+The campaign spans two scenarios (\texttt{patrol}, \texttt{survey}), two
+spacing regimes (a pinned 10.8~m formation spacing, and the shipped automatic
+spacing), $N \in \{100, 500, 1{,}000, 2{,}000\}$ and seeds 1001--1030. A
+separate scalability configuration runs \texttt{apf-full} alone on both
+backends and retains $N = 10{,}000$; it sits outside the confirmatory family.
+Total: 2,100 runs across 90 cells.
+
+Three outcomes are primary: mean path length, conservative contact count, and
+the worst-case separation floor. Two further criteria, mission completion and
+a deadlock flag, are reported as diagnostics only---the scenario completion
+gate is all-or-nothing and never closed in any run, so both are constant by
+construction and support no mission-success claim.
+
+The confirmatory family was fixed before measurement at exactly 36
+comparisons: four ablations $\times$ three configurations $\times$ three
+primary outcomes, controlled by Holm--Bonferroni at $\alpha = 0.05$.
+Continuous contrasts use Welch's unequal-variance $t$-test with a
+tie-corrected Mann--Whitney cross-check; intervals are Student-$t$ at 95\%.
+Everything outside that family is exploratory and carries no significance
+claim.
+
+Three predictions were registered before any measurement. \textbf{P-1}: the
+obstacle-term ablations show their largest effect at small $N$ and dilute
+monotonically as $N$ grows, because the fraction of agents entering the
+obstacle field falls. \textbf{P-2}: the inter-drone half of the closing-rate
+ablation does not dilute, since per-drone neighbour count is held constant
+under pinned spacing. \textbf{P-3}: under sparse spacing, ablation effects are
+indistinguishable from zero at $N \geq 1{,}000$.
+
+All measurements come from one machine (AMD Ryzen 7 7840HS, NVIDIA RTX 4070
+Laptop, CUDA 12.9). Nothing here is shown to generalise to other hardware.
+Every number in this paper traces to a committed, hashed CSV.
+
+\section{Results}
+
+All 2,100 runs exited successfully; no run failed, timed out or was excluded.
+CPU and CUDA cell intervals overlap in every cell of every outcome, which is
+agreement of outcome distributions rather than numerical identity.
+
+\subsection{The confirmatory family}
+
+Fifteen of the 36 comparisons cleared their Holm threshold
+(Figure~\ref{fig:forest}). Every significant result falls on conservative
+contacts or mean path length. \textbf{Not one separation-floor comparison
+cleared}, and the two that came closest missed narrowly: the lookahead
+ablation on \texttt{survey} at $p = 0.0028$ against a threshold of 0.00238,
+and on the dense stress configuration at $p = 0.0032$ against 0.0025. The
+ablated terms demonstrably change how far the swarm flies and how often it
+comes close; this campaign does not show they change the worst case.
+
+\begin{figure}[H]
+\includegraphics[width=\textwidth]{figures/f4-confirmatory-forest.pdf}
+\caption{The 36 pre-registered comparisons, Welch mean differences against
+\texttt{apf-full} with 95\% intervals. Filled markers cleared their
+Holm--Bonferroni threshold; hollow markers did not. Source:
+\texttt{p4-aggregate/campaign/contrasts.csv}.\label{fig:forest}}
+\end{figure}
+
+Direction matters more than magnitude here. Removing the lookahead term
+\emph{reduces} contacts in every configuration while increasing path length:
+the swarm flies further and touches less. The naive ablation reverses sign
+between scenarios, raising contacts on \texttt{patrol} and lowering them on
+\texttt{survey}. Reporting these as a single degradation would misstate them.
+
+\subsection{Effects grow with swarm size}
+
+P-1 predicted that obstacle-term effects dilute as $N$ rises. They grow
+(Figure~\ref{fig:dilution}). On conservative contacts under
+\texttt{patrol}, the tangential ablation moves from $+17.3$ at $N = 100$ to
+$+116$ at $N = 2{,}000$, and the lookahead ablation from $-6.2$ to $-75.6$
+over the same range. Both series are monotone in the direction opposite to the
+prediction. P-2 fares better: the closing-rate ablation does not dilute, as
+predicted---but it strengthens rather than staying flat, which the stated
+mechanism does not account for.
+
+\begin{figure}[H]
+\includegraphics[width=\textwidth]{figures/f5-dilution-with-n.pdf}
+\caption{Exploratory per-$N$ contrasts against \texttt{apf-full}, dense
+spacing, \texttt{patrol}. Points are Welch mean differences with 95\%
+intervals. Source: \texttt{p4-aggregate/block-b/contrasts.csv}.\label{fig:dilution}}
+\end{figure}
+
+The mechanism P-1 proposed---that a shrinking fraction of agents enters the
+obstacle field---may still hold. It cannot be checked here: the recorded
+schema carries swarm-wide aggregates only, with no per-agent column, so an
+analysis restricted to the agents that actually reach the obstacles is not
+possible without a schema change this work did not make.
+
+\subsection{Sparse spacing does not decouple the swarm}
+
+P-3 predicted that ablation effects vanish under sparse spacing at $N \geq
+1{,}000$. All sixteen intervals at those sizes exclude zero, and the
+magnitudes sit close to the dense case: the tangential ablation moves
+contacts by $+101$ sparse against $+109$ dense at $N = 1{,}000$, and $+122$
+against $+116$ at $N = 2{,}000$. The near-equality is the substantive result.
+The shipped automatic spacing, at these agent counts and this obstacle field,
+does not disperse the swarm enough to stop APF interaction.
+
+\subsection{Throughput}
+
+An end-to-end sweep times the real simulation step on both backends. At $N =
+10{,}000$ with the spatial-grid search, CUDA sustains a real-time factor of
+23.2 against the CPU path's 1.45; a crossover appears between $N = 100$ and
+$N = 500$. This is a new quantity measured on one machine, with its own $N$
+grid. It does not validate any prior dispatch threshold and is not reported as
+a parity result.
+
+\section{Discussion}
+
+Two of the three registered predictions failed, and both failures point the
+same way: the obstacle field, not the swarm's internal geometry, dominates
+what these terms do. Dilution was predicted from a geometric argument about
+coverage, and spacing was expected to decouple agents. Neither held. A
+plausible reading is that as $N$ grows the swarm spends longer traversing the
+same fixed obstacle field, so cumulative exposure rises even if instantaneous
+coverage falls---but the recorded schema cannot separate those, and we do not
+claim it.
+
+That no separation-floor comparison cleared is worth stating as a result
+rather than a null. The floor sits between 0.306 and 0.352~m across every
+cell, just above the contact threshold, and it moves very little regardless of
+which term is removed. Whatever these gains buy, it is not worst-case
+clearance.
+
+\subsection{Limitations}
+
+Everything reported comes from one machine, and the ablation and density
+blocks stop at $N = 2{,}000$; only the full controller was swept to
+$10{,}000$. These are ablations of one APF family, not a comparison against
+separate baseline algorithms. The vehicle model is reduced-order translational
+with motor lag, quadratic drag and a thrust-tilt approximation, not a
+high-fidelity flight model. There is no sensor or estimation layer: the
+controller consumes exact state, so results are optimistic relative to a
+system with measurement noise or delay. Per-drone heading and health are
+display placeholders, not modelled quantities. Collision counts use the
+conservative contact threshold, which is distinct from the legacy
+centre-to-centre crash trigger; crash parity between backends rests on
+semantic fixtures rather than the scale cells. The pre-large divergence
+forecast in the parity gate returned \texttt{not\_estimable}, so the large
+cells were gated only by their own measured bounds. Mission completion and the
+deadlock flag are constant across all 2,100 runs because the completion gate
+is all-or-nothing, so this work supports no mission-success claim. Figures
+here plot committed CSV data only; no rendered scene is published, because
+asset provenance for the renderer is not cleared.
+
+\section{Conclusions}
+
+Ablating named terms of an APF swarm controller, under a pre-registered
+family of 36 comparisons on a CPU/CUDA-parity-verified backend, changes
+contact counts and path lengths but not the worst-case separation floor. The
+effects of the obstacle terms grow with swarm size rather than diluting, and
+they survive a change of formation spacing that was expected to remove them.
+Both outcomes contradict predictions registered before the data existed, which
+is the reason to report them. The direction of each effect matters: removing
+the lookahead term lowers contacts while lengthening paths, so no single
+ordering of these controllers holds across outcomes.
+
+\vspace{6pt}
+
+\funding{This research received no external funding.}
+
+\dataavailability{The simulator, the analysis tooling and every derived
+aggregate are available at \url{https://github.com/dcangundogan/droneproject}.
+Per-run metrics CSVs are identified by SHA-256 in each block's raw manifest
+and are deposited with the software release. A data manifest binding every
+published number to its source file accompanies the repository.}
+
+\conflictsofinterest{The author declares no conflict of interest.}
+
+\begin{adjustwidth}{-\extralength}{0cm}
+\reftitle{References}
+\bibliography{references}
+\end{adjustwidth}
+
+\end{document}

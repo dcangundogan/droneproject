@@ -30,3 +30,14 @@ __pycache__/
 /paper/manuscript/*.fls
 /paper/manuscript/*.fdb_latexmk
 /paper/manuscript/*.synctex.gz
+
+# Conference paper build artefacts. Sources are tracked; outputs are not.
+/paper/proceedings/*.aux
+/paper/proceedings/*.log
+/paper/proceedings/*.out
+/paper/proceedings/*.bbl
+/paper/proceedings/*.blg
+/paper/proceedings/*.pdf
+/paper/proceedings/*.png
+/paper/proceedings/*.spl
+/paper/proceedings/figures/
