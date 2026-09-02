@@ -214,8 +214,8 @@ RTF from that same aggregate mean.
 figure, not the recommended one.** Their large stddev relative to median
 (stddev exceeding a third of the mean, median well below the mean) is the
 visible symptom of the effect described in "First-repeat effect on the GPU
-arm" below. See "Steady-state figures" for the table Task 4 must plot
-instead.
+arm and one CPU cell" below. See "Steady-state figures" for the table
+Task 4 must plot instead.
 
 ## Results — all-pairs search (source: `end-to-end-all-pairs.csv`)
 
@@ -236,7 +236,7 @@ convention.
 The gpu rows at N=1,000 and N=2,000, and the cpu row at N=1,000, carry the
 same caveat as above — see the next two sections and "Steady-state figures".
 
-## First-repeat effect on the GPU arm — disclosed, cause not determined
+## First-repeat effect on the GPU arm and one CPU cell — disclosed, cause not determined
 
 Single machine (see "Hardware manifest" above) for every time below. Four
 GPU cells show a large, repeat-1-concentrated deviation from the other nine
@@ -579,7 +579,7 @@ as measured; neither is adjusted or excluded.
   large, repeat-1-concentrated timing effect whose cause was not
   determined.** Use the steady-state (repeats 2–10) figures for these
   cells, not the published aggregate. See "First-repeat effect on the GPU
-  arm" above.
+  arm and one CPU cell" above.
 - **The CPU all-pairs N=1,000 cell shows a separate, smaller, differently
   shaped effect (repeats 1–2 vs. repeats 3–10) whose cause was also not
   determined.** See "A separate, smaller effect on the CPU arm at all-pairs
