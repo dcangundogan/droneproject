@@ -7,8 +7,10 @@ checked against a pinned Python reference, then a dedicated parity gate
 establishing CPU/CUDA agreement -- and use it to run a pre-registered
 ablation and density campaign, four non-default ablations against a full
 controller, across two scenarios and two spacing regimes, at swarm sizes up
-to 10,000 agents. The campaign comprises 2,100 runs across 90 cells, every
-run completing with zero exclusions. A confirmatory family of 36 comparisons,
+to 2,000 agents. A separate scalability check runs the full controller
+alone, on both backends, up to 10,000 agents. The combined campaign
+comprises 2,100 runs across 90 cells, every run finishing with zero
+exclusions. A confirmatory family of 36 comparisons,
 fixed before measurement and evaluated under Holm-Bonferroni correction,
 yields 15 significant results, and every one of them falls on
 conservative-contact count or mean path length; not one moves the
