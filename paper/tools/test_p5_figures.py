@@ -114,25 +114,36 @@ def _telemetry_row(**overrides):
 
 
 class Reductions(unittest.TestCase):
-    def test_steady_state_basis_flags_the_four_gpu_cells_and_the_cpu_cell(self):
-        flagged_repeats2_10 = [
+    def test_steady_state_basis_is_uniform_except_one_cell(self):
+        # Uniform basis: repeats 2-10 for every cell -- the four GPU cells
+        # that require it and every cell where the source record would also
+        # have permitted the ten-repeat aggregate. Mixing the two permitted
+        # columns is what made the manuscript's tables and these figures
+        # disagree on thirteen cells.
+        uniform = [
             ('grid', 'gpu', 2000), ('grid', 'gpu', 10000),
             ('all-pairs', 'gpu', 1000), ('all-pairs', 'gpu', 2000),
+            ('grid', 'cpu', 1000), ('grid', 'gpu', 100),
+            ('all-pairs', 'gpu', 100), ('grid', 'cpu', 10000),
+            ('all-pairs', 'cpu', 2000),
         ]
-        for search, backend, drones in flagged_repeats2_10:
+        for search, backend, drones in uniform:
             label, repeats = figures.steady_state_basis(search, backend, drones)
             self.assertEqual(list(repeats), list(range(2, 11)), (search, backend, drones))
-            self.assertNotIn('aggregate', label)
+            self.assertEqual(label, 'repeats 2-10 (steady state)')
 
+        # The one documented exception, per the source record's own footnote.
         label, repeats = figures.steady_state_basis('all-pairs', 'cpu', 1000)
         self.assertEqual(list(repeats), list(range(3, 11)))
+        self.assertEqual(label, 'repeats 3-10 (steady state)')
 
-        # Everything else -- including the unaffected GPU cells and the CPU
-        # grid cells -- uses all ten repeats.
-        for search, backend, drones in [('grid', 'cpu', 1000), ('grid', 'gpu', 100),
-                                        ('all-pairs', 'gpu', 100), ('grid', 'cpu', 10000)]:
-            label, repeats = figures.steady_state_basis(search, backend, drones)
-            self.assertEqual(list(repeats), list(range(1, 11)), (search, backend, drones))
+        # No cell anywhere is drawn from the ten-repeat aggregate.
+        for search, counts in (('grid', (100, 500, 1000, 2000, 10000)),
+                               ('all-pairs', (100, 500, 1000, 2000))):
+            for backend in ('cpu', 'gpu'):
+                for drones in counts:
+                    _, repeats = figures.steady_state_basis(search, backend, drones)
+                    self.assertNotIn(1, list(repeats), (search, backend, drones))
 
     def test_throughput_series_excludes_repeat_one_on_a_flagged_gpu_cell(self):
         rows = [_throughput_row(backend='gpu', search='grid', drones='2000',
@@ -145,9 +156,13 @@ class Reductions(unittest.TestCase):
         self.assertAlmostEqual(points[0].mean_ms, 1.0)
         self.assertAlmostEqual(points[0].rtf, 20.0)
 
-    def test_throughput_series_uses_all_repeats_on_an_unflagged_cell(self):
+    def test_throughput_series_excludes_repeat_one_on_an_unflagged_cell_too(self):
+        # An "unflagged" cell is no longer an exception: the uniform basis
+        # drops repeat 1 here as well, so repeat 1's value cannot reach the
+        # plotted mean on any cell.
         rows = [_throughput_row(backend='cpu', search='grid', drones='100',
-                                repeat=str(r), mean_ms='2.0') for r in range(1, 11)]
+                                repeat=str(r), mean_ms=str(1000.0 if r == 1 else 2.0))
+                for r in range(1, 11)]
         series = figures.throughput_series(rows, [])
         points = series[('cpu', 'grid')]
         self.assertEqual(points[0].mean_ms, 2.0)

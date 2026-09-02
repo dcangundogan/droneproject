@@ -178,35 +178,35 @@ def _count(value):
 def steady_state_basis(search, backend, drones):
     """Which repeats back one (search, backend, N) throughput/RTF cell.
 
-    docs/evidence/p5-throughput.md ("First-repeat effect on the GPU arm")
-    documents four GPU cells whose repeat 1 is a large, undiagnosed timing
-    outlier relative to repeats 2-10: grid N=2,000/10,000 and all-pairs
-    N=1,000/2,000. Plotting those from the published aggregate (which
-    includes repeat 1) folds that outlier into the mean and reads as a false
-    RTF-vs-N trend -- see the same document's "Steady-state figures"
-    section, which is why this figure exists at all. Those four cells must
-    read repeats 2-10 instead.
+    The basis is uniform: **every** cell is drawn from repeats 2-10, the
+    steady-state convention of docs/evidence/p5-throughput.md ("Steady-state
+    figures"), with a single documented exception -- CPU all-pairs N=1,000,
+    which uses repeats 3-10.
 
-    The CPU all-pairs N=1,000 cell carries a separate, smaller anomaly
-    ("A separate, smaller effect on the CPU arm at all-pairs N=1,000"):
-    repeats 1-2 cluster low, repeats 3-10 cluster high. Its repeats-2-10
-    column still blends repeat 2's low value in with the eight high repeats
-    (the document's footnote below the all-pairs table), so this one cell
-    needs repeats 3-10, not repeats 2-10.
+    Why uniform rather than per-cell. The source record documents four GPU
+    cells whose repeat 1 is a large, undiagnosed timing outlier (grid
+    N=2,000/10,000 and all-pairs N=1,000/2,000; see "First-repeat effect on
+    the GPU arm and one CPU cell") and directs that those be plotted from
+    repeats 2-10. At the remaining cells its steady-state and aggregate
+    columns agree to within 1.03%, so either column *may* be used there --
+    but mixing the two bases across one table or one curve means adjacent
+    points are not computed the same way, and it made the manuscript's
+    tables disagree with these figures by up to 1.03% on the thirteen cells
+    where the two documents had each picked a different permitted column.
+    One basis everywhere removes that class of disagreement outright; every
+    value it produces is still exactly a column of that record's
+    "Steady-state figures" tables.
 
-    Every other cell -- including the five unaffected GPU cells at grid
-    N=100/500/1,000 and all-pairs N=100/500 -- uses all ten repeats, which is
-    arithmetically the published aggregate (equal-sized 200-sample repeats,
-    so the grand mean over 2,000 pooled samples equals the mean of the ten
-    per-repeat means).
+    The exception is the record's own. CPU all-pairs N=1,000 carries a
+    separate, smaller anomaly ("A separate, smaller effect on the CPU arm at
+    all-pairs N=1,000"): repeats 1-2 cluster low, repeats 3-10 cluster high.
+    Its repeats-2-10 column still blends repeat 2's low value in with the
+    eight high repeats (the document's footnote below the all-pairs table),
+    so that one cell needs repeats 3-10.
     """
-    if backend == 'gpu' and (
-            (search == 'grid' and drones in (2000, 10000)) or
-            (search == 'all-pairs' and drones in (1000, 2000))):
-        return 'repeats 2-10 (steady state)', range(2, 11)
     if backend == 'cpu' and search == 'all-pairs' and drones == 1000:
         return 'repeats 3-10 (steady state)', range(3, 11)
-    return 'all repeats 1-10 (aggregate)', range(1, 11)
+    return 'repeats 2-10 (steady state)', range(2, 11)
 
 
 @dataclass(frozen=True)
@@ -313,23 +313,27 @@ THROUGHPUT_CAPTION = (
     'for all-pairs -- all-pairs has no N=10,000 cell, a recorded absence, '
     'not missing data. Points are the mean of each cell\'s per-repeat '
     'mean ms/step values; bars are the across-repeat Student-t 95% interval '
-    'on that mean, not the within-run stddev. Four GPU cells (grid '
-    'N=2,000/10,000; all-pairs N=1,000/2,000) are drawn from repeats 2-10 '
-    'only, and the CPU all-pairs N=1,000 cell from repeats 3-10 only -- both '
-    'documented, undiagnosed first-repeat timing effects that would '
-    'otherwise read as a trend (see "Steady-state figures" and its footnote '
-    'in the source record). Every other cell uses all ten repeats. Marker '
-    'fill encodes this per point: hollow markers are the repeats-2-10 or '
-    'repeats-3-10 cells, filled markers use all ten repeats. Single '
+    'on that mean, not the within-run stddev. Every cell is drawn from '
+    'repeats 2-10 (the source record\'s steady-state basis), with one '
+    'documented exception: the CPU all-pairs N=1,000 cell uses repeats 3-10, '
+    'because its own separate anomaly puts repeats 1-2 low and repeats 3-10 '
+    'high, so a repeats-2-10 mean would still blend repeat 2 in (see '
+    '"Steady-state figures" and its footnote in the source record). Repeat 1 '
+    'is excluded everywhere rather than only at the four GPU cells that '
+    'need it (grid N=2,000/10,000; all-pairs N=1,000/2,000), so that no two '
+    'points on one curve are computed on different bases. The single hollow '
+    'marker is that repeats-3-10 exception; every filled marker is '
+    'repeats 2-10. Single '
     'machine throughout (docs/evidence/p0-baseline.md); no number here '
     'generalizes to other hardware.')
 
 RTF_CAPTION = (
     'Real-time factor (RTF = 20 / mean ms-per-step) against swarm size N, '
     'log-log, from the same P5 Task 2 sweeps and the same repeat basis and '
-    'hollow/filled marker convention as f6-throughput.pdf -- see that '
-    'caption for the per-cell steady-state rule and what each marker fill '
-    'means. RTF spans roughly 1.4-462 across the swept N, over two decades, '
+    'hollow/filled marker convention as f6-throughput.pdf -- repeats 2-10 '
+    'everywhere except the single hollow-marked CPU all-pairs N=1,000 cell, '
+    'which uses repeats 3-10; see that caption for why. '
+    'RTF spans roughly 1.4-462 across the swept N, over two decades, '
     'so the y-axis is logarithmic like the x-axis; a linear y-axis collapses '
     'the RTF=1 line and every curve\'s approach to it into an unreadable '
     'band a few pixels tall. The dotted horizontal line marks RTF = 1 (real '
@@ -396,10 +400,12 @@ _TELEMETRY_LOG_Y_BACKENDS = {'cpu'}
 
 def _draw_throughput_series(axis, series, value_of, low_of=None, high_of=None):
     """One line per (backend, search); each point's marker fill encodes its
-    `ThroughputPoint.basis` -- filled for a cell using all ten repeats (the
-    published aggregate), hollow for a cell drawn from repeats 2-10 or
-    repeats 3-10 instead (the steady-state correction documented in
-    docs/evidence/p5-throughput.md and encoded in `steady_state_basis`).
+    `ThroughputPoint.basis` -- filled for the repeats-2-10 steady-state
+    basis every cell uses, hollow for the single cell that departs from it
+    (CPU all-pairs N=1,000, repeats 3-10; see `steady_state_basis`). Since
+    the basis is otherwise uniform, exactly one marker in each figure is
+    hollow, and that is the point of the convention: it marks the one cell
+    whose basis a reader cannot assume from the caption's general rule.
     Points are drawn one at a time, separately from the connecting line, so
     each can carry its own fill; the line/error-bar call itself carries no
     markers to avoid drawing every point twice.
@@ -422,7 +428,7 @@ def _draw_throughput_series(axis, series, value_of, low_of=None, high_of=None):
             axis.plot(counts, values, color=color, linestyle=linestyle,
                       marker='None', label=label)
         for point in points:
-            filled = point.basis.startswith('all repeats')
+            filled = point.basis.startswith('repeats 2-10')
             axis.plot([point.drone_count], [value_of(point)], marker=marker,
                       markersize=5, linestyle='None',
                       markerfacecolor=color if filled else 'none',
