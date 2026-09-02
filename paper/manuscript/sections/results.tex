@@ -4,10 +4,15 @@
 This section reports the confirmatory ablation and density campaign
 (Section~\ref{sec:methodology}), the scalability block, the two-backend
 end-to-end throughput sweep, the telemetry-cost measurement, and the
-renderer acceptance chain, in that order. Every number below traces to a
-committed, hashed CSV under \texttt{docs/evidence/}; no number in this
+renderer acceptance chain, in that order. Every measured number below traces
+to a committed, hashed CSV under \texttt{docs/evidence/}, and where the
+statistic a CSV supports is not the obvious one, the derivation is stated at
+the point of use. The single exception is claim C8's frame digest
+(Section~\ref{sec:results-renderer}), a checksum rather than a CSV-derived
+quantity, which is labelled as such where it appears. No number in this
 section is drawn from any file under the repository's ignored \texttt{out/}
-build-output tree.
+build-output tree, and no number is quoted from a measurement whose source
+file was not retained.
 
 \subsection{Scale and coverage}
 \label{sec:results-coverage}
@@ -95,10 +100,10 @@ cpu  & 500     & 446.71 [441.48, 451.93] & 147.80 [142.13, 153.47] & 0.314 [0.30
 cpu  & 1{,}000 & 463.36 [460.30, 466.41] & 212.10 [196.69, 227.51] & 0.308 [0.304, 0.312] \\
 cpu  & 2{,}000 & 483.07 [481.85, 484.30] & 189.90 [174.83, 204.97] & 0.306 [0.303, 0.310] \\
 cpu  & 10{,}000 & 496.41 [496.04, 496.77] & 205.80 [181.70, 229.90] & 0.307 [0.303, 0.310] \\
-cuda & 100     & 451.90 [445.28, 458.52] & 22.20 [19.49, 24.92]   & 0.341 [0.318, 0.365] \\
+cuda & 100     & 451.90 [445.28, 458.52] & 22.20 [19.49, 24.91]   & 0.341 [0.318, 0.365] \\
 cuda & 500     & 446.58 [441.32, 451.84] & 141.20 [131.07, 151.33] & 0.310 [0.306, 0.313] \\
 cuda & 1{,}000 & 463.81 [460.82, 466.81] & 221.00 [202.29, 239.71] & 0.306 [0.303, 0.309] \\
-cuda & 2{,}000 & 482.97 [481.81, 484.14] & 193.50 [170.10, 216.91] & 0.306 [0.303, 0.310] \\
+cuda & 2{,}000 & 482.97 [481.81, 484.14] & 193.50 [170.09, 216.91] & 0.306 [0.303, 0.310] \\
 cuda & 10{,}000 & 496.19 [495.90, 496.48] & 236.80 [216.90, 256.70] & 0.309 [0.305, 0.313] \\
 \hline
 \end{tabular}
@@ -363,19 +368,28 @@ reported here as supported in direction but not confirmed in mechanism.
 Throughput is measured by \texttt{swarm-benchmark --mode end-to-end}
 (Section~\ref{sec:throughput-methodology}), both backends, grid and
 all-pairs neighbor search, single machine (Section~\ref{sec:hardware}).
-Four GPU cells (grid $N=2{,}000$ and $N=10{,}000$; all-pairs $N=1{,}000$ and
-$N=2{,}000$) carry a large, repeat-1-concentrated timing deviation whose
-cause was not determined; Table~\ref{tab:throughput-grid} and
-Table~\ref{tab:throughput-allpairs} report those four cells from repeats
-2--10 only, marked with a dagger, rather than the raw ten-repeat aggregate,
-because the aggregate at those cells folds in that undiagnosed effect and
-would plot an artifact as if it were a trend. One CPU cell, all-pairs
-$N=1{,}000$, carries a smaller, differently shaped two-repeat effect of its
-own; it is reported from repeats 3--10 only, marked with a double dagger, for
-the same reason. Every other cell uses all ten repeats, and every reported
-figure states which basis it uses, per the source record's explicit
-direction (\texttt{docs/evidence/p5-throughput.md}, "Steady-state figures").
-No mechanism is asserted for either effect; both were investigated and the
+Every cell in Table~\ref{tab:throughput-grid},
+Table~\ref{tab:throughput-allpairs}, Figure~\ref{fig:f6-throughput} and
+Figure~\ref{fig:f7-rtf} is reported on one basis --- \textbf{repeats 2--10},
+the steady-state convention of the source record
+(\texttt{docs/evidence/p5-throughput.md}, "Steady-state figures") --- with
+exactly one documented exception, the CPU all-pairs $N=1{,}000$ cell, which
+uses \textbf{repeats 3--10} and is marked with a double dagger wherever it
+appears.
+
+Repeat 1 is excluded because four GPU cells (grid $N=2{,}000$ and
+$N=10{,}000$; all-pairs $N=1{,}000$ and $N=2{,}000$) carry a large,
+repeat-1-concentrated timing deviation whose cause was not determined: at
+those cells the raw ten-repeat aggregate folds in that undiagnosed effect
+and would plot an artifact as if it were a trend. At the remaining cells the
+two columns agree to within 1.03\%, so either would have been admissible ---
+but excluding repeat 1 only where it is strictly required would leave
+adjacent points on the same curve computed differently, so it is excluded
+everywhere instead. The one cell that cannot follow the common rule is CPU
+all-pairs $N=1{,}000$: it carries a smaller, differently shaped effect of its
+own in which repeats 1--2 both cluster low, so a repeats-2--10 mean would
+still blend repeat 2 in, and its repeats-3--10 figure is used instead. No
+mechanism is asserted for either effect; both were investigated and the
 obvious candidates (a one-time CUDA initialization cost, in particular) were
 ruled out by the source record without a replacement explanation being
 identified.
@@ -395,12 +409,14 @@ cpu & 10{,}000 & 13.7675 & 1.45 \\
 gpu & 100      & 0.2755 & 72.6 \\
 gpu & 500      & 0.2688 & 74.4 \\
 gpu & 1{,}000  & 0.3166 & 63.2 \\
-gpu & 2{,}000$^\dagger$  & 0.3147 & 63.6 \\
-gpu & 10{,}000$^\dagger$ & 0.8630 & 23.2 \\
+gpu & 2{,}000  & 0.3147 & 63.6 \\
+gpu & 10{,}000 & 0.8630 & 23.2 \\
 \hline
 \end{tabular}
-\caption{End-to-end throughput, grid search, both backends. $^\dagger$ repeats
-2--10 only (see text); every other row uses all ten repeats. Source:
+\caption{End-to-end throughput, grid search, both backends. \textbf{Every row
+is repeats 2--10} (the steady-state basis; see text); no row in this table
+uses the ten-repeat aggregate, and no row needs the repeats-3--10 exception.
+Source:
 \texttt{docs/evidence/p5-raw/throughput/end-to-end-grid.csv}, Figures~\ref{fig:f6-throughput}--\ref{fig:f7-rtf}.}
 \label{tab:throughput-grid}
 \end{table}
@@ -418,15 +434,16 @@ cpu & 1{,}000$^\ddagger$   & 3.0766 & 6.5 \\
 cpu & 2{,}000              & 11.5953 & 1.72 \\
 gpu & 100                  & 0.1371 & 145.8 \\
 gpu & 500                  & 0.1677 & 119.2 \\
-gpu & 1{,}000$^\dagger$    & 0.3394 & 58.9 \\
-gpu & 2{,}000$^\dagger$    & 0.5842 & 34.2 \\
+gpu & 1{,}000    & 0.3394 & 58.9 \\
+gpu & 2{,}000    & 0.5842 & 34.2 \\
 \hline
 \end{tabular}
 \caption{End-to-end throughput, all-pairs search, both backends ($N=10{,}000$
-not swept, a recorded scope decision). $^\dagger$ repeats 2--10 only;
-$^\ddagger$ repeats 3--10 only, the CPU-specific basis this one cell
-requires (see text). Every other row uses all ten repeats. Source:
-\texttt{docs/evidence/p5-raw/throughput/end-to-end-all-pairs.csv}.}
+not swept, a recorded scope decision). \textbf{Every row is repeats 2--10}
+(the steady-state basis) except $^\ddagger$, the CPU $N=1{,}000$ cell, which
+is repeats 3--10 --- the one cell whose own anomaly spans its first two
+repeats (see text). No row uses the ten-repeat aggregate. Source:
+\texttt{docs/evidence/p5-raw/throughput/end-to-end-all-pairs.csv}, Figures~\ref{fig:f6-throughput}--\ref{fig:f7-rtf}.}
 \label{tab:throughput-allpairs}
 \end{table}
 
@@ -434,8 +451,10 @@ requires (see text). Every other row uses all ten repeats. Source:
   \centering
   \includegraphics[width=\textwidth]{../figures/f6-throughput.pdf}
   \caption{End-to-end throughput against swarm size, both backends and
-    search modes. Hollow markers are the repeats-2--10 or repeats-3--10
-    cells; filled markers use all ten repeats. Source:
+    search modes. Same basis as Tables~\ref{tab:throughput-grid}
+    and~\ref{tab:throughput-allpairs}: filled markers are repeats 2--10, and
+    the single hollow marker is the CPU all-pairs $N=1{,}000$ cell, drawn
+    from repeats 3--10. Source:
     \texttt{docs/evidence/p5-raw/throughput/end-to-end-grid.csv},
     \texttt{docs/evidence/p5-raw/throughput/end-to-end-all-pairs.csv}.}
   \label{fig:f6-throughput}
@@ -543,23 +562,38 @@ reports the two comparisons that have committed CSVs behind them.
 \hline
 Claim & Measurement & R10 (baseline) & R11 High (measured) & Limit \\
 \hline
-C4 & Telemetry aggregation CPU p99 & 0.4243~ms$^\ast$ & 0.5084~ms & 1~ms \\
+C4 & Telemetry aggregation CPU, worst sample$^\ast$ & 0.4417~ms & 0.5084~ms & 1~ms \\
 C7 & Frame CPU p99 & 0.8966~ms & 1.0175~ms ($+13.48\%$) & $+15\%$ (1.0311~ms) \\
 \hline
 \end{tabular}
-\caption{$^\ast$ Best-of-ten-trials figure; the retained CSV's own
-telemetry-aggregation row reports 0.4417~ms for the specific frame that CSV
-captures (see text). Source: \texttt{docs/evidence/r10-telemetry-cuda-2000.csv},
+\caption{$^\ast$ Derivation, stated because the statistic is not a
+percentile over frames. Telemetry aggregation runs on a 0.25~s cadence, so a
+600-frame trial contains three aggregation events, not 600: the retained
+CSVs' per-frame \texttt{telemetry} rows are 0.4417, 0.4220 and 0.4143~ms
+(R10) and 0.5084, 0.4310 and 0.4536~ms (R11), zero on every other frame.
+Each CSV's own trailing summary block reduces that stage over its three
+samples (\texttt{cpu\_mean\_ms} 0.4260 and 0.4643), and the profiler's
+percentile is the order statistic at index $\lfloor 0.99n \rfloor$, which
+for $n=3$ is arithmetically the maximum. The C4 row therefore reports that
+maximum and names it as such, rather than presenting a three-sample figure
+as a frame percentile. C7's row is the same order statistic over all 600
+frames, where it is a genuine p99. Source:
+\texttt{docs/evidence/r10-telemetry-cuda-2000.csv},
 \texttt{docs/evidence/r11-high-cuda-2000.csv}.}
 \label{tab:renderer}
 \end{table}
 
 C4 (operational telemetry aggregation stays inside a 1~ms budget at
 2{,}000 CUDA agents) is supported at both measurement points in
-Table~\ref{tab:renderer}: R10's best-of-ten-trials telemetry p99 was
-0.4243~ms, and R11's retained High-preset profile measured 0.5084~ms, both
-comfortably under the 1~ms requirement. C7 (R11 stays within 15\% of the R10
-frame-p99 baseline) is likewise supported: the High preset's measured
+Table~\ref{tab:renderer}: the worst of the three telemetry-aggregation
+samples in the retained R10 trial is 0.4417~ms (mean 0.4260~ms), and the
+worst in the retained R11 High-preset profile is 0.5084~ms (mean
+0.4643~ms), both comfortably under the 1~ms requirement. Both figures are
+computed here directly from the committed CSVs named in the caption; the
+R10 acceptance record additionally reports a lower best-of-ten-trials
+figure, but the nine other trials behind it were not retained, so no number
+depending on them is quoted in this manuscript. C7 (R11 stays within 15\% of
+the R10 frame-p99 baseline) is likewise supported: the High preset's measured
 13.48\% increase is below its 15\% limit. Neither figure is presented as a
 general renderer cost beyond the specific preset and hardware named here.
 
