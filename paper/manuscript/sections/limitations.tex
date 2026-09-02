@@ -184,7 +184,55 @@ source.
   the GPU cells, and this manuscript does not imply otherwise.
 
   Tables~\ref{tab:throughput-grid} and \ref{tab:throughput-allpairs} report
-  all five affected cells from their steady-state repeats rather than the
-  contaminated aggregate, and no mechanism is asserted here for either the
-  GPU or the CPU instance.
+  every cell from its steady-state repeats rather than the ten-repeat
+  aggregate, and no mechanism is asserted here for either the GPU or the CPU
+  instance.
+\item \textbf{The CPU throughput arm drifts from P4 Block D by up to
+  $+30.8\%$, on the same machine and the same command, with no cause
+  identified.} P5's CPU arm re-ran Block D's identical command line, $N$
+  grid, sample, warm-up and repeat counts and seed value, and did not
+  reproduce Block D's numbers. Computed as $(\mathrm{P5}-\mathrm{P4}) /
+  \mathrm{P4}$ from each CSV's full-precision \texttt{mean\_ms} field, the
+  drift ranges from $-17.7\%$ to $+30.8\%$ over the swept cells; the largest
+  is all-pairs $N=2{,}000$, where 8.852~ms/step became 11.5756~ms/step. That
+  cell is not one of the five in item~17 and carries no repeat anomaly of its
+  own --- its repeat-1-versus-rest ratio is $1.017\times$, ordinary noise ---
+  so the first-repeat effects above do not account for it, and the source
+  record identifies no replacement mechanism
+  (\texttt{docs/evidence/p5-throughput.md}, "CPU arm vs.\ P4 Block D"). Both
+  sets of figures are reported as measured; neither is adjusted or excluded.
+  A reader comparing this manuscript's throughput tables against Block D's
+  should expect disagreement of this size between two runs of the same
+  command on the same machine, and should not read either as the more
+  authoritative.
+\item \textbf{Per-drone heading and health are display placeholders, not
+  modelled quantities.} The \texttt{yaw} and \texttt{health} fields of the
+  per-drone state structure are never assigned by the simulation, CPU, CUDA
+  or control code; they exist so that the interactive viewer and the ground
+  control station have a per-drone value to render. No result anywhere in
+  this manuscript is derived from either field, and neither may be read as a
+  measurement of vehicle attitude or of vehicle condition. Claim C13 is
+  \texttt{Unavailable} for exactly this reason, and this item is the explicit
+  statement its ledger row requires, parallel to item~7 above for the
+  absent sensor and estimation layer (claim C14).
+\item \textbf{The pre-large divergence forecast returned
+  \texttt{not\_estimable}, so the large parity cells were gated only by their
+  own measured bounds.} Before the $N=2{,}000$ and $N=10{,}000$ CPU/CUDA
+  parity cells were run, a forecast was computed from the immutable $N=25$
+  and $N=100$ raw parity CSVs to predict how position divergence would grow
+  with agent count and horizon. It returned \texttt{not\_estimable} for all
+  four target metrics: no checkpoint carried a measured divergence in both
+  source cells, so any fitted growth exponent would have described the
+  $10^{-9}$~m epsilon guard rather than the physics, and the governing
+  amendment forbids substituting a value in that case
+  (\texttt{docs/evidence/p3-divergence-forecast.md},
+  \texttt{docs/evidence/p3-divergence-forecast.csv}). The consequence is
+  stated plainly: the large cells carry no independent prediction of what
+  their divergence should have been. Each passed against the bound fixed for
+  it before measurement and against nothing else, and the early-stop
+  protection the parity schedule had assumed did not apply to them. The
+  horizons reported in Section~\ref{sec:arch-parity} --- 60~s at $N\le100$,
+  10~s at $N=2{,}000$, 2~s at $N=10{,}000$ --- are therefore the entire
+  tested extent of claim C5, and nothing in this work extrapolates the
+  agreement beyond them.
 \end{enumerate}
