@@ -1,0 +1,17 @@
+Cold build measurement, 2026-09-05
+Source: C:/Users/gundo/CLionProjects/droneproject
+Binary dir: tmp/audit/cb (empty at start)
+Generator: Visual Studio 17 2022, x64, Release
+Options: DRONE_BUILD_TESTS=ON DRONE_ENABLE_CUDA=ON
+         CMAKE_CUDA_COMPILER=<CUDA 12.9 nvcc> DRONE_CUDA_ARCHITECTURES=86;89
+         (equivalent to the checked-in windows-cuda preset)
+
+configure : 100.29 s
+configure + build (total) : 630.33 s  (10 min 30 s)
+build alone : ~530 s
+
+Produced: drone-sim.exe drone-view.exe p3-parity-acceptance.exe
+          p3-parity-tests.exe swarm-benchmark.exe swarm_tests.exe
+Warnings in build log: 0
+
+Matches docs/reproduce.md section 2 ("allow up to 10 minutes for windows-cuda").

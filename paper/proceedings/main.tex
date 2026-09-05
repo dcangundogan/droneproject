@@ -1,4 +1,4 @@
-%  Drones 2026 conference paper. Six-page limit.
+%  Drones 2026 Engineering Proceedings paper. Recommended length: 4--8 pages.
 %
 %  Build:  pdflatex main -> bibtex main -> pdflatex main -> pdflatex main
 %  Figures come from the repository's committed CSVs:
@@ -13,7 +13,7 @@
 % class loadable. Remove once the kernel is newer than its marginnote.
 \providecommand\UseTaggingSocket[1]{}
 
-\documentclass[drones,article,submit,pdftex,moreauthors]{Definitions/mdpi}
+\documentclass[engproc,proceedingpaper,submit,pdftex,moreauthors]{Definitions/mdpi}
 
 \firstpage{1}
 \makeatletter
@@ -22,6 +22,7 @@
 \pubvolume{1}
 \issuenum{1}
 \articlenumber{0}
+\doinum{10.3390/xxxxx}
 \pubyear{2026}
 \copyrightyear{2026}
 \datereceived{}
@@ -31,16 +32,20 @@
 
 %------------------------------------------------------------------
 \Title{Ablating an Artificial-Potential-Field Swarm Controller:
-Obstacle-Term Effects Grow With Swarm Size}
+Obstacle-Term Effects Grow With Swarm Size
+\texorpdfstring{$^{\dagger}$}{}}
 
 \Author{Duygu Can G\"undo\u{g}an $^{1,}$*}
 
-\AuthorNames{Duygu Can Gundogan}
+\AuthorNames{Duygu Can G\"undo\u{g}an}
 
 \address{%
 $^{1}$ \quad Independent researcher; gundogandcan@gmail.com}
 
 \corres{Correspondence: gundogandcan@gmail.com}
+
+\firstnote{Presented at Drones 2026: Mapping the Knowledge, Barcelona, Spain,
+11--13 November 2026.}
 
 \abstract{Trusting a scaled-up swarm-simulation result requires trusting the
 backend that produced it. We verify a CPU/CUDA-parity infrastructure for a

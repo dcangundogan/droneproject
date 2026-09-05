@@ -1,4 +1,4 @@
-# Builds the six-page Drones 2026 conference paper.
+# Builds the 4--8-page Drones 2026 Engineering Proceedings paper.
 #
 # Figures come from the repository's committed CSVs. Generate them first:
 #   python paper/tools/p5_figures.py --output paper/figures
@@ -42,7 +42,7 @@ try {
 
     $pages = (& pdfinfo main.pdf | Select-String '^Pages:').ToString().Split()[-1]
     Write-Host "main.pdf built: $pages pages"
-    if ([int]$pages -gt 6) {
-        Write-Warning "Drones 2026 allows six pages; this build is $pages."
+    if ([int]$pages -lt 4 -or [int]$pages -gt 8) {
+        Write-Warning "Drones 2026 recommends 4--8 proceedings pages; this build is $pages."
     }
 } finally { Pop-Location }

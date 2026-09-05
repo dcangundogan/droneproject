@@ -1,0 +1,512 @@
+﻿Test project C:/Users/gundo/CLionProjects/droneproject/out/build/dev
+        Start   1: the real heightmap decodes
+  1/246 Test   #1: the real heightmap decodes ..................................................................   Passed    1.70 sec
+        Start   2: CPU spatial grid agrees with all-pairs and preserves discrete state
+  2/246 Test   #2: CPU spatial grid agrees with all-pairs and preserves discrete state .........................   Passed    0.33 sec
+        Start   3: live and replay sources are mutually exclusive
+  3/246 Test   #3: live and replay sources are mutually exclusive ..............................................   Passed    0.25 sec
+        Start   4: R9 mission submission is atomic and snapshots targets
+  4/246 Test   #4: R9 mission submission is atomic and snapshots targets .......................................   Passed    0.25 sec
+        Start   5: view options default sensibly
+  5/246 Test   #5: view options default sensibly ...............................................................   Passed    0.24 sec
+        Start   6: P2 default metadata path is adjacent to raw metrics
+  6/246 Test   #6: P2 default metadata path is adjacent to raw metrics .........................................   Passed    0.27 sec
+        Start   7: P3 parity gate fails a discrete mismatch inside a guard band
+  7/246 Test   #7: P3 parity gate fails a discrete mismatch inside a guard band ................................   Passed    0.35 sec
+        Start   8: advance walks frames at the configured speed
+  8/246 Test   #8: advance walks frames at the configured speed ................................................   Passed    0.34 sec
+        Start   9: P2 metadata sidecar records reproducibility and outcome fields
+  9/246 Test   #9: P2 metadata sidecar records reproducibility and outcome fields ..............................   Passed    0.56 sec
+        Start  10: ScopedCpuTimer records a positive span
+ 10/246 Test  #10: ScopedCpuTimer records a positive span ......................................................   Passed    0.36 sec
+        Start  11: C++ loader reads a Python golden trace
+ 11/246 Test  #11: C++ loader reads a Python golden trace ......................................................   Passed    0.35 sec
+        Start  12: command center dispatches every command through ISwarmControl
+ 12/246 Test  #12: command center dispatches every command through ISwarmControl ...............................   Passed    0.34 sec
+        Start  13: P3 parity gate marks equal bytes inside a band ambiguous
+ 13/246 Test  #13: P3 parity gate marks equal bytes inside a band ambiguous ....................................   Passed    0.35 sec
+        Start  14: an empty stage reports zero, not NaN
+ 14/246 Test  #14: an empty stage reports zero, not NaN ........................................................   Passed    0.33 sec
+        Start  15: seed 42 preserves the legacy spawn layout exactly
+ 15/246 Test  #15: seed 42 preserves the legacy spawn layout exactly ...........................................   Passed    0.34 sec
+        Start  16: elevation and radius are clamped
+ 16/246 Test  #16: elevation and radius are clamped ............................................................   Passed    0.34 sec
+        Start  17: the real tree and house variants land where the viewer put them
+ 17/246 Test  #17: the real tree and house variants land where the viewer put them .............................   Passed    0.34 sec
+        Start  18: sizing modes parse and unknown ones are rejected
+ 18/246 Test  #18: sizing modes parse and unknown ones are rejected ............................................   Passed    0.33 sec
+        Start  19: the house blocklist drops the fire-escape stairs
+ 19/246 Test  #19: the house blocklist drops the fire-escape stairs ............................................   Passed    0.35 sec
+        Start  20: a flat heightmap encodes to the neutral normal
+ 20/246 Test  #20: a flat heightmap encodes to the neutral normal ..............................................   Passed    0.35 sec
+        Start  21: P3 parity gate long-horizon constraint is the per-drone maximum
+ 21/246 Test  #21: P3 parity gate long-horizon constraint is the per-drone maximum .............................   Passed    0.32 sec
+        Start  22: P2 CSV is ordered and reports unavailable values literally
+ 22/246 Test  #22: P2 CSV is ordered and reports unavailable values literally ..................................   Passed    0.33 sec
+        Start  23: R9 tactical map pan uses map coordinates only
+ 23/246 Test  #23: R9 tactical map pan uses map coordinates only ...............................................   Passed    0.33 sec
+        Start  24: default pack preserves the calibrated world
+ 24/246 Test  #24: default pack preserves the calibrated world .................................................   Passed    0.34 sec
+        Start  25: the fixed mode reproduces the browser viewer camera
+ 25/246 Test  #25: the fixed mode reproduces the browser viewer camera .........................................   Passed    0.32 sec
+        Start  26: R8 live pause and speed control simulation time
+ 26/246 Test  #26: R8 live pause and speed control simulation time .............................................   Passed    0.33 sec
+        Start  27: paused, seek, and loop behave
+ 27/246 Test  #27: paused, seek, and loop behave ...............................................................   Passed    0.36 sec
+        Start  28: a deeply nested unknown value is rejected without stack overflow
+ 28/246 Test  #28: a deeply nested unknown value is rejected without stack overflow ............................   Passed    0.34 sec
+        Start  29: R7 scripted drone selection parses
+ 29/246 Test  #29: R7 scripted drone selection parses ..........................................................   Passed    0.33 sec
+        Start  30: pack parser rejects duplicate ids and traversal
+ 30/246 Test  #30: pack parser rejects duplicate ids and traversal .............................................   Passed    0.34 sec
+        Start  31: interactive input cannot perturb scripted cameras
+ 31/246 Test  #31: interactive input cannot perturb scripted cameras ...........................................   Passed    0.34 sec
+        Start  32: mouse picking retains framebuffer scaling
+ 32/246 Test  #32: mouse picking retains framebuffer scaling ...................................................   Passed    0.34 sec
+        Start  33: runner rejects an unknown controller
+ 33/246 Test  #33: runner rejects an unknown controller ........................................................   Passed    0.35 sec
+        Start  34: an unreadable model throws
+ 34/246 Test  #34: an unreadable model throws ..................................................................   Passed    0.35 sec
+        Start  35: R8 selecting a group synchronizes the shared selection
+ 35/246 Test  #35: R8 selecting a group synchronizes the shared selection ......................................   Passed    0.33 sec
+        Start  36: malformed lines are rejected without throwing
+ 36/246 Test  #36: malformed lines are rejected without throwing ...............................................   Passed    0.34 sec
+        Start  37: shape SDFs are signed and point outward
+ 37/246 Test  #37: shape SDFs are signed and point outward .....................................................   Passed    0.35 sec
+        Start  38: frame recorder drops instead of blocking when saturated
+ 38/246 Test  #38: frame recorder drops instead of blocking when saturated .....................................   Passed    0.34 sec
+        Start  39: P4 apf-no-tangent removes exactly the tangential obstacle term
+ 39/246 Test  #39: P4 apf-no-tangent removes exactly the tangential obstacle term ..............................   Passed    0.34 sec
+        Start  40: intrinsic and fit sizing both use the manifest scale
+ 40/246 Test  #40: intrinsic and fit sizing both use the manifest scale ........................................   Passed    0.33 sec
+        Start  41: a stage never sampled reports zero across all six accessors
+ 41/246 Test  #41: a stage never sampled reports zero across all six accessors .................................   Passed    0.35 sec
+        Start  42: P3 both backends run the end-to-end model on one tick size
+ 42/246 Test  #42: P3 both backends run the end-to-end model on one tick size ..................................   Passed    0.35 sec
+        Start  43: the scripted path is deterministic and periodic
+ 43/246 Test  #43: the scripted path is deterministic and periodic .............................................   Passed    0.33 sec
+        Start  44: R7 MSAA levels parse and scripted defaults stay comparable
+ 44/246 Test  #44: R7 MSAA levels parse and scripted defaults stay comparable ..................................   Passed    0.35 sec
+        Start  45: focus and reset obey keyboard capture
+ 45/246 Test  #45: focus and reset obey keyboard capture .......................................................   Passed    0.34 sec
+        Start  46: P4 apf-no-lookahead removes exactly the predictive SDF sample
+ 46/246 Test  #46: P4 apf-no-lookahead removes exactly the predictive SDF sample ...............................   Passed    0.34 sec
+        Start  47: R9 oversized mission leaves the queue unchanged
+ 47/246 Test  #47: R9 oversized mission leaves the queue unchanged .............................................   Passed    0.33 sec
+        Start  48: environment loading completes off-thread
+ 48/246 Test  #48: environment loading completes off-thread ....................................................   Passed    0.36 sec
+        Start  49: runner accepts the P4 controller axis
+ 49/246 Test  #49: runner accepts the P4 controller axis .......................................................   Passed    0.32 sec
+        Start  50: P1 benchmark p95 and p99 use the documented R-7 definition
+ 50/246 Test  #50: P1 benchmark p95 and p99 use the documented R-7 definition ..................................   Passed    0.33 sec
+        Start  51: R5 placed obstacle immediately deflects the running simulation
+ 51/246 Test  #51: R5 placed obstacle immediately deflects the running simulation ..............................   Passed    0.43 sec
+        Start  52: wire sizing derives scale from the collision primitive
+ 52/246 Test  #52: wire sizing derives scale from the collision primitive ......................................   Passed    0.32 sec
+        Start  53: HUD percentile queries reuse preallocated scratch
+ 53/246 Test  #53: HUD percentile queries reuse preallocated scratch ...........................................   Passed    0.32 sec
+        Start  54: the Three remap is its own inverse
+ 54/246 Test  #54: the Three remap is its own inverse ..........................................................   Passed    0.32 sec
+        Start  55: production crash grid preserves cascade masking exactly
+ 55/246 Test  #55: production crash grid preserves cascade masking exactly .....................................   Passed    0.33 sec
+        Start  56: R11 low quality is the exact R7 rendering contract
+ 56/246 Test  #56: R11 low quality is the exact R7 rendering contract ..........................................   Passed    0.32 sec
+        Start  57: view options reject bad values
+ 57/246 Test  #57: view options reject bad values ..............................................................   Passed    0.34 sec
+        Start  58: CPU grid step reuses reset-time storage
+ 58/246 Test  #58: CPU grid step reuses reset-time storage .....................................................   Passed    0.34 sec
+        Start  59: stage names are stable and complete
+ 59/246 Test  #59: stage names are stable and complete .........................................................   Passed    0.32 sec
+        Start  60: the real obstacle manifest parses with all overrides
+ 60/246 Test  #60: the real obstacle manifest parses with all overrides ........................................   Passed    0.33 sec
+        Start  61: P1 benchmark standard deviation uses the sample denominator
+ 61/246 Test  #61: P1 benchmark standard deviation uses the sample denominator .................................   Passed    0.34 sec
+        Start  62: R7 selection revision tracks marker membership changes
+ 62/246 Test  #62: R7 selection revision tracks marker membership changes ......................................   Passed    0.34 sec
+        Start  63: runner accepts the P4 density axis
+ 63/246 Test  #63: runner accepts the P4 density axis ..........................................................   Passed    0.34 sec
+        Start  64: runner rejects a non-positive formation spacing
+ 64/246 Test  #64: runner rejects a non-positive formation spacing .............................................   Passed    0.33 sec
+        Start  65: P2 finite experiment completion requires every requested tick
+ 65/246 Test  #65: P2 finite experiment completion requires every requested tick ...............................   Passed    0.35 sec
+        Start  66: non-compatibility seeds are repeatable and observable
+ 66/246 Test  #66: non-compatibility seeds are repeatable and observable .......................................   Passed    0.34 sec
+        Start  67: R9 tactical map section is scriptable
+ 67/246 Test  #67: R9 tactical map section is scriptable .......................................................   Passed    0.35 sec
+        Start  68: non-finite input is encoded as zero and decodes as zero
+ 68/246 Test  #68: non-finite input is encoded as zero and decodes as zero .....................................   Passed    0.33 sec
+        Start  69: R10 malformed command sidecars cannot affect protocol-v1
+ 69/246 Test  #69: R10 malformed command sidecars cannot affect protocol-v1 ....................................   Passed    0.35 sec
+        Start  70: R10 command sidecar playback reuses the ordinary command queue
+ 70/246 Test  #70: R10 command sidecar playback reuses the ordinary command queue ..............................   Passed    0.35 sec
+        Start  71: R10 SpatialGrid telemetry counts separation pairs once
+ 71/246 Test  #71: R10 SpatialGrid telemetry counts separation pairs once ......................................   Passed    0.35 sec
+        Start  72: malformed manifests throw rather than silently defaulting
+ 72/246 Test  #72: malformed manifests throw rather than silently defaulting ...................................   Passed    0.33 sec
+        Start  73: R10 telemetry refresh reuses preallocated storage
+ 73/246 Test  #73: R10 telemetry refresh reuses preallocated storage ...........................................   Passed    0.36 sec
+        Start  74: the drone GLB separates its four rotors
+ 74/246 Test  #74: the drone GLB separates its four rotors .....................................................   Passed    0.50 sec
+        Start  75: last_cpu holds the most recent real sample across skipped frames
+ 75/246 Test  #75: last_cpu holds the most recent real sample across skipped frames ............................   Passed    0.36 sec
+        Start  76: R9 tactical position packing allocates nothing
+ 76/246 Test  #76: R9 tactical position packing allocates nothing ..............................................   Passed    0.32 sec
+        Start  77: P2 initial proximity establishes a contact baseline
+ 77/246 Test  #77: P2 initial proximity establishes a contact baseline .........................................   Passed    0.35 sec
+        Start  78: R5 editor retains fifty atomic undo operations
+ 78/246 Test  #78: R5 editor retains fifty atomic undo operations ..............................................   Passed    0.36 sec
+        Start  79: R2 merges the real drone into one body geometry per LOD
+ 79/246 Test  #79: R2 merges the real drone into one body geometry per LOD .....................................   Passed    0.54 sec
+        Start  80: P2 metrics queue drops deterministically when full
+ 80/246 Test  #80: P2 metrics queue drops deterministically when full ..........................................   Passed    0.33 sec
+        Start  81: fresh collision stops both drones instantly
+ 81/246 Test  #81: fresh collision stops both drones instantly .................................................   Passed    0.33 sec
+        Start  82: csv contains per-frame rows and a summary
+ 82/246 Test  #82: csv contains per-frame rows and a summary ...................................................   Passed    0.33 sec
+        Start  83: P3 parity gate bounds match the precommitted formulas
+ 83/246 Test  #83: P3 parity gate bounds match the precommitted formulas .......................................   Passed    0.33 sec
+        Start  84: P1 benchmark mean and odd median are hand-calculated
+ 84/246 Test  #84: P1 benchmark mean and odd median are hand-calculated ........................................   Passed    0.33 sec
+        Start  85: obstacle variant NaN is rejected instead of cast to int
+ 85/246 Test  #85: obstacle variant NaN is rejected instead of cast to int .....................................   Passed    0.34 sec
+        Start  86: selection navigation clamps and trims
+ 86/246 Test  #86: selection navigation clamps and trims .......................................................   Passed    0.38 sec
+        Start  87: scenario issues its first takeoff step
+ 87/246 Test  #87: scenario issues its first takeoff step ......................................................   Passed    0.33 sec
+        Start  88: P2 writer open failures are retained without throwing
+ 88/246 Test  #88: P2 writer open failures are retained without throwing .......................................   Passed    0.33 sec
+        Start  89: R3 live source options select backend and drone count
+ 89/246 Test  #89: R3 live source options select backend and drone count .......................................   Passed    0.33 sec
+        Start  90: P4 apf-naive is exactly the composition of the three ablations
+ 90/246 Test  #90: P4 apf-naive is exactly the composition of the three ablations ..............................   Passed    0.33 sec
+        Start  91: P3 parity gate geometry ignores wrecks and measures obstacles
+ 91/246 Test  #91: P3 parity gate geometry ignores wrecks and measures obstacles ...............................   Passed    0.34 sec
+        Start  92: reserved single-selection updates allocate nothing
+ 92/246 Test  #92: reserved single-selection updates allocate nothing ..........................................   Passed    0.35 sec
+        Start  93: height sampling spans zero to max_height
+ 93/246 Test  #93: height sampling spans zero to max_height ....................................................   Passed    0.34 sec
+        Start  94: override offsets convert from THREE y-up to world z-up
+ 94/246 Test  #94: override offsets convert from THREE y-up to world z-up ......................................   Passed    0.34 sec
+        Start  95: R10 mass violations and crashes produce bounded aggregate events
+ 95/246 Test  #95: R10 mass violations and crashes produce bounded aggregate events ............................   Passed    0.42 sec
+        Start  96: P3 parity gate guard band classifies outside, inside, and the edge
+ 96/246 Test  #96: P3 parity gate guard band classifies outside, inside, and the edge ..........................   Passed    0.34 sec
+        Start  97: R9 captured map gestures cannot move the 3D camera
+ 97/246 Test  #97: R9 captured map gestures cannot move the 3D camera ..........................................   Passed    0.33 sec
+        Start  98: P3 parity gate ranks a fail above a later ambiguity
+ 98/246 Test  #98: P3 parity gate ranks a fail above a later ambiguity .........................................   Passed    0.35 sec
+        Start  99: meta n at exactly 2^64 is rejected instead of cast to size_t
+ 99/246 Test  #99: meta n at exactly 2^64 is rejected instead of cast to size_t ................................   Passed    0.34 sec
+        Start 100: R7 marker packing allocates nothing per frame
+100/246 Test #100: R7 marker packing allocates nothing per frame ...............................................   Passed    0.33 sec
+        Start 101: R9 waypoint movement waits on the existing completion gate
+101/246 Test #101: R9 waypoint movement waits on the existing completion gate ..................................   Passed    0.33 sec
+        Start 102: the conservative contact threshold is configuration-derived and unused by crash detection
+102/246 Test #102: the conservative contact threshold is configuration-derived and unused by crash detection ...   Passed    0.36 sec
+        Start 103: P1 RTF is simulated seconds divided by wall seconds
+103/246 Test #103: P1 RTF is simulated seconds divided by wall seconds .........................................   Passed    0.33 sec
+        Start 104: R8 groups are bounded index sets with stable identity
+104/246 Test #104: R8 groups are bounded index sets with stable identity .......................................   Passed    0.33 sec
+        Start 105: R7 selection markers are an independent compact stream
+105/246 Test #105: R7 selection markers are an independent compact stream ......................................   Passed    0.36 sec
+        Start 106: R9 tactical map transforms round-trip and zoom at the cursor
+106/246 Test #106: R9 tactical map transforms round-trip and zoom at the cursor ................................   Passed    0.34 sec
+        Start 107: R8 targets are immutable snapshots at issue time
+107/246 Test #107: R8 targets are immutable snapshots at issue time ............................................   Passed    0.34 sec
+        Start 108: server taps start with meta and state is capped at 30 Hz
+108/246 Test #108: server taps start with meta and state is capped at 30 Hz ....................................   Passed    0.33 sec
+        Start 109: selection has one shared multi-select representation
+109/246 Test #109: selection has one shared multi-select representation ........................................   Passed    0.32 sec
+        Start 110: conditionally-sampled stages track only real samples
+110/246 Test #110: conditionally-sampled stages track only real samples ........................................   Passed    0.31 sec
+        Start 111: P2 duration rejects a tick count outside uint64
+111/246 Test #111: P2 duration rejects a tick count outside uint64 .............................................   Passed    0.31 sec
+        Start 112: P2 contact tracking supports a one-drone run
+112/246 Test #112: P2 contact tracking supports a one-drone run ................................................   Passed    0.31 sec
+        Start 113: R8 scripted command validation is explicit
+113/246 Test #113: R8 scripted command validation is explicit ..................................................   Passed    0.31 sec
+        Start 114: P4 Simulation carries the ablation into its config
+114/246 Test #114: P4 Simulation carries the ablation into its config ..........................................   Passed    0.31 sec
+        Start 115: P2 experiment failure reason includes backend readback health
+115/246 Test #115: P2 experiment failure reason includes backend readback health ...............................   Passed    0.31 sec
+        Start 116: R2 packer culls and compacts all three drone LODs
+116/246 Test #116: R2 packer culls and compacts all three drone LODs ...........................................   Passed    0.37 sec
+        Start 117: R8 indexed control never mutates untargeted drone state
+117/246 Test #117: R8 indexed control never mutates untargeted drone state .....................................   Passed    0.32 sec
+        Start 118: runner keeps duration as a compatible P2 alias
+118/246 Test #118: runner keeps duration as a compatible P2 alias ..............................................   Passed    0.33 sec
+        Start 119: fixed-step loop performs no heap allocations
+119/246 Test #119: fixed-step loop performs no heap allocations ................................................   Passed    0.31 sec
+        Start 120: interactive zoom is proportional and remains clamped
+120/246 Test #120: interactive zoom is proportional and remains clamped ........................................   Passed    0.34 sec
+        Start 121: view options accept both VSync modes
+121/246 Test #121: view options accept both VSync modes ........................................................   Passed    0.34 sec
+        Start 122: state envelope matches the viewer schema
+122/246 Test #122: state envelope matches the viewer schema ....................................................   Passed    0.34 sec
+        Start 123: obstacle penetration crashes and disarms
+123/246 Test #123: obstacle penetration crashes and disarms ....................................................   Passed    0.38 sec
+        Start 124: backend selection uses native crossover and preserves overrides
+124/246 Test #124: backend selection uses native crossover and preserves overrides .............................   Passed    0.33 sec
+        Start 125: HUD defaults stay inside and do not overlap
+125/246 Test #125: HUD defaults stay inside and do not overlap .................................................   Passed    0.35 sec
+        Start 126: R4 environment packs are selectable and scriptable
+126/246 Test #126: R4 environment packs are selectable and scriptable ..........................................   Passed    0.35 sec
+        Start 127: projection honours aspect ratio
+127/246 Test #127: projection honours aspect ratio .............................................................   Passed    0.34 sec
+        Start 128: a west-to-east ramp tilts the normal in X
+128/246 Test #128: a west-to-east ramp tilts the normal in X ...................................................   Passed    0.33 sec
+        Start 129: runner rejects invalid values
+129/246 Test #129: runner rejects invalid values ...............................................................   Passed    0.34 sec
+        Start 130: R10 command sidecars require a live source
+130/246 Test #130: R10 command sidecars require a live source ..................................................   Passed    0.36 sec
+        Start 131: variant resolution honours the sim then falls back round-robin
+131/246 Test #131: variant resolution honours the sim then falls back round-robin ..............................   Passed    0.35 sec
+        Start 132: 20 second CPU all-pairs trajectories match Python
+132/246 Test #132: 20 second CPU all-pairs trajectories match Python ...........................................   Passed    0.80 sec
+        Start 133: P4 ablations zero exactly their own knobs
+133/246 Test #133: P4 ablations zero exactly their own knobs ...................................................   Passed    0.33 sec
+        Start 134: a truncated final line is skipped, not fatal
+134/246 Test #134: a truncated final line is skipped, not fatal ................................................   Passed    0.34 sec
+        Start 135: R8 LiveSource owns the CPU command boundary
+135/246 Test #135: R8 LiveSource owns the CPU command boundary .................................................   Passed    0.36 sec
+        Start 136: native benchmark workload matches NumPy PCG64 seed 42
+136/246 Test #136: native benchmark workload matches NumPy PCG64 seed 42 .......................................   Passed    0.34 sec
+        Start 137: csv frame numbers are chronological and exact
+137/246 Test #137: csv frame numbers are chronological and exact ...............................................   Passed    0.34 sec
+        Start 138: P4 ablation names round-trip
+138/246 Test #138: P4 ablation names round-trip ................................................................   Passed    0.32 sec
+        Start 139: obstacle-top guard blocks a vertical descent
+139/246 Test #139: obstacle-top guard blocks a vertical descent ................................................   Passed    0.34 sec
+        Start 140: R10 transition and command terminal states become real events
+140/246 Test #140: R10 transition and command terminal states become real events ...............................   Passed    0.33 sec
+        Start 141: P3 parity gate enforces continuous bounds field by field
+141/246 Test #141: P3 parity gate enforces continuous bounds field by field ....................................   Passed    0.33 sec
+        Start 142: the real terrain manifest parses
+142/246 Test #142: the real terrain manifest parses ............................................................   Passed    0.34 sec
+        Start 143: the sidecar cache reproduces a direct parse
+143/246 Test #143: the sidecar cache reproduces a direct parse .................................................   Passed    0.40 sec
+        Start 144: an unreadable path throws
+144/246 Test #144: an unreadable path throws ...................................................................   Passed    0.35 sec
+        Start 145: status colors match the browser viewer
+145/246 Test #145: status colors match the browser viewer ......................................................   Passed    0.35 sec
+        Start 146: P2 duration converts to an exact fixed tick count
+146/246 Test #146: P2 duration converts to an exact fixed tick count ...........................................   Passed    0.34 sec
+        Start 147: box obstacles are anchored to the ground, not their centre
+147/246 Test #147: box obstacles are anchored to the ground, not their centre ..................................   Passed    0.33 sec
+        Start 148: P4 a satisfied gate is never a deadlock however long it holds
+148/246 Test #148: P4 a satisfied gate is never a deadlock however long it holds ...............................   Passed    0.32 sec
+        Start 149: scenario names match the Python runner
+149/246 Test #149: scenario names match the Python runner ......................................................   Passed    0.36 sec
+        Start 150: P4 the recorder reports how many steps reached their gate
+150/246 Test #150: P4 the recorder reports how many steps reached their gate ...................................   Passed    0.34 sec
+        Start 151: realistic R2 packing disables status tint
+151/246 Test #151: realistic R2 packing disables status tint ...................................................   Passed    0.35 sec
+        Start 152: instance layout stays 20 bytes
+152/246 Test #152: instance layout stays 20 bytes ..............................................................   Passed    0.36 sec
+        Start 153: a real obstacle GLB merges into per-material groups
+153/246 Test #153: a real obstacle GLB merges into per-material groups .........................................   Passed    0.36 sec
+        Start 154: runner defaults the controller axis to the full APF controller
+154/246 Test #154: runner defaults the controller axis to the full APF controller ..............................   Passed    0.35 sec
+        Start 155: P2 metrics derive path crash contact and completion transitions
+155/246 Test #155: P2 metrics derive path crash contact and completion transitions .............................   Passed    0.35 sec
+        Start 156: all shipped R4 environment packs load
+156/246 Test #156: all shipped R4 environment packs load .......................................................   Passed    0.37 sec
+        Start 157: R11 quality presets scale art without changing their stable order
+157/246 Test #157: R11 quality presets scale art without changing their stable order ...........................   Passed    0.34 sec
+        Start 158: P4 apf-no-closing-rate removes both closing-rate boosts
+158/246 Test #158: P4 apf-no-closing-rate removes both closing-rate boosts .....................................   Passed    0.36 sec
+        Start 159: live drone does not cascade through an existing wreck
+159/246 Test #159: live drone does not cascade through an existing wreck .......................................   Passed    0.35 sec
+        Start 160: an oversized n on a state line is rejected without UB
+160/246 Test #160: an oversized n on a state line is rejected without UB .......................................   Passed    0.34 sec
+        Start 161: R11 quality presets are scriptable and preserve explicit AA
+161/246 Test #161: R11 quality presets are scriptable and preserve explicit AA .................................   Passed    0.34 sec
+        Start 162: p99_cpu is correct for a stage sampled every other frame
+162/246 Test #162: p99_cpu is correct for a stage sampled every other frame ....................................   Passed    0.35 sec
+        Start 163: P3 parity gate latches crash ambiguity through later checkpoints
+163/246 Test #163: P3 parity gate latches crash ambiguity through later checkpoints ............................   Passed    0.35 sec
+        Start 164: obstacles round-trip every shape and optional field
+164/246 Test #164: obstacles round-trip every shape and optional field .........................................   Passed    0.34 sec
+        Start 165: waypoint cancels an active formation transition
+165/246 Test #165: waypoint cancels an active formation transition .............................................   Passed    0.33 sec
+        Start 166: missing variantOverrides are padded to identity
+166/246 Test #166: missing variantOverrides are padded to identity .............................................   Passed    0.34 sec
+        Start 167: a missing image throws
+167/246 Test #167: a missing image throws ......................................................................   Passed    0.34 sec
+        Start 168: replay decodes frames and reports duration
+168/246 Test #168: replay decodes frames and reports duration ..................................................   Passed    0.33 sec
+        Start 169: meta round-trips a swarm-scale n that exceeds the line's byte count
+169/246 Test #169: meta round-trips a swarm-scale n that exceeds the line's byte count .........................   Passed    0.33 sec
+        Start 170: R7 billboard footprint remains readable and bounded
+170/246 Test #170: R7 billboard footprint remains readable and bounded .........................................   Passed    0.33 sec
+        Start 171: one physics substep matches the Python float32 oracle
+171/246 Test #171: one physics substep matches the Python float32 oracle .......................................   Passed    0.34 sec
+        Start 172: state round-trips the encoder bitwise
+172/246 Test #172: state round-trips the encoder bitwise .......................................................   Passed    0.36 sec
+        Start 173: the window drops the oldest samples
+173/246 Test #173: the window drops the oldest samples .........................................................   Passed    0.34 sec
+        Start 174: mean_cpu on a sparse stage reflects only samples live after the ring wraps
+174/246 Test #174: mean_cpu on a sparse stage reflects only samples live after the ring wraps ..................   Passed    0.36 sec
+        Start 175: R8 command queue preserves lifecycle and serial ordering
+175/246 Test #175: R8 command queue preserves lifecycle and serial ordering ....................................   Passed    0.32 sec
+        Start 176: R2 replay pack reuses reset-time storage
+176/246 Test #176: R2 replay pack reuses reset-time storage ....................................................   Passed    0.35 sec
+        Start 177: R2 shadow mode is configurable
+177/246 Test #177: R2 shadow mode is configurable ..............................................................   Passed    0.34 sec
+        Start 178: R10 command sidecar preserves timestamps and resolved targets
+178/246 Test #178: R10 command sidecar preserves timestamps and resolved targets ...............................   Passed    0.35 sec
+        Start 179: legacy crash trigger is 0.3 m centre-to-centre
+179/246 Test #179: legacy crash trigger is 0.3 m centre-to-centre ..............................................   Passed    0.36 sec
+        Start 180: P2 deadlock requires five continuous simulated seconds
+180/246 Test #180: P2 deadlock requires five continuous simulated seconds ......................................   Passed    0.33 sec
+        Start 181: CPU and GPU samples are tracked separately
+181/246 Test #181: CPU and GPU samples are tracked separately ..................................................   Passed    0.34 sec
+        Start 182: P2 monitor and metrics producer allocate nothing after warmup
+182/246 Test #182: P2 monitor and metrics producer allocate nothing after warmup ...............................   Passed    0.33 sec
+        Start 183: view options parse the R0 command line
+183/246 Test #183: view options parse the R0 command line ......................................................   Passed    0.36 sec
+        Start 184: obstacles envelopes are retained
+184/246 Test #184: obstacles envelopes are retained ............................................................   Passed    0.35 sec
+        Start 185: runner enforces bounded experiment output
+185/246 Test #185: runner enforces bounded experiment output ...................................................   Passed    0.34 sec
+        Start 186: camera input follows ImGui and gizmo priority
+186/246 Test #186: camera input follows ImGui and gizmo priority ...............................................   Passed    0.34 sec
+        Start 187: R8 failed gates retain bounded command history
+187/246 Test #187: R8 failed gates retain bounded command history ..............................................   Passed    0.36 sec
+        Start 188: P2 backend initialization honors deterministic non-42 seeds
+188/246 Test #188: P2 backend initialization honors deterministic non-42 seeds .................................   Passed    0.34 sec
+        Start 189: the glTF basis lifts model Y to world Z
+189/246 Test #189: the glTF basis lifts model Y to world Z .....................................................   Passed    0.33 sec
+        Start 190: R9 mission waypoints are bounded, editable, and ordered
+190/246 Test #190: R9 mission waypoints are bounded, editable, and ordered .....................................   Passed    0.34 sec
+        Start 191: P1 benchmark even median uses linear interpolation
+191/246 Test #191: P1 benchmark even median uses linear interpolation ..........................................   Passed    0.34 sec
+        Start 192: R5 save-as reloads visual and hitbox edits identically
+192/246 Test #192: R5 save-as reloads visual and hitbox edits identically ......................................   Passed    0.35 sec
+        Start 193: P2 scenario lifecycle is observable without exposing steps
+193/246 Test #193: P2 scenario lifecycle is observable without exposing steps ..................................   Passed    0.33 sec
+        Start 194: the real drone manifest and rotor indices parse
+194/246 Test #194: the real drone manifest and rotor indices parse .............................................   Passed    0.34 sec
+        Start 195: R8 GCS and editor share the left rail without overlap
+195/246 Test #195: R8 GCS and editor share the left rail without overlap .......................................   Passed    0.34 sec
+        Start 196: R7 texture mip chains cover every downsample level
+196/246 Test #196: R7 texture mip chains cover every downsample level ..........................................   Passed    0.32 sec
+        Start 197: crash cascade discrete trace matches Python
+197/246 Test #197: crash cascade discrete trace matches Python .................................................   Passed    0.56 sec
+        Start 198: R10 live operations refresh at a fixed lower rate
+198/246 Test #198: R10 live operations refresh at a fixed lower rate ...........................................   Passed    0.32 sec
+        Start 199: P2 duration rejects a partial fixed tick
+199/246 Test #199: P2 duration rejects a partial fixed tick ....................................................   Passed    0.32 sec
+        Start 200: SoA state buffers are 32-byte aligned
+200/246 Test #200: SoA state buffers are 32-byte aligned .......................................................   Passed    0.34 sec
+        Start 201: production CPU grid matches all-pairs APF and crash state
+201/246 Test #201: production CPU grid matches all-pairs APF and crash state ...................................   Passed    0.35 sec
+        Start 202: Simulation preserves CPU shorthand and gates CUDA by build capability
+202/246 Test #202: Simulation preserves CPU shorthand and gates CUDA by build capability .......................   Passed    0.33 sec
+        Start 203: R8 hold and return-home operate through targets
+203/246 Test #203: R8 hold and return-home operate through targets .............................................   Passed    0.35 sec
+        Start 204: meta envelope is protocol version one
+204/246 Test #204: meta envelope is protocol version one .......................................................   Passed    0.32 sec
+        Start 205: R9 group mission advances waypoint gates without teleporting
+205/246 Test #205: R9 group mission advances waypoint gates without teleporting ................................   Passed    0.32 sec
+        Start 206: R2 rotor merge bakes offsets and alternating spin
+206/246 Test #206: R2 rotor merge bakes offsets and alternating spin ...........................................   Passed    0.48 sec
+        Start 207: P3 parity gate geometry guards exactness on the closest pair only
+207/246 Test #207: P3 parity gate geometry guards exactness on the closest pair only ...........................   Passed    0.33 sec
+        Start 208: P2 completion time uses the exact lifecycle transition tick
+208/246 Test #208: P2 completion time uses the exact lifecycle transition tick .................................   Passed    0.34 sec
+        Start 209: non-box obstacles keep their z
+209/246 Test #209: non-box obstacles keep their z ..............................................................   Passed    0.34 sec
+        Start 210: R10 telemetry aggregates only real active state
+210/246 Test #210: R10 telemetry aggregates only real active state .............................................   Passed    0.35 sec
+        Start 211: P3 parity gate geometry guards per-pair thresholds on any pair
+211/246 Test #211: P3 parity gate geometry guards per-pair thresholds on any pair ..............................   Passed    0.33 sec
+        Start 212: obstacles retain stable viewer metadata
+212/246 Test #212: obstacles retain stable viewer metadata .....................................................   Passed    0.32 sec
+        Start 213: P4 apf-naive is inert and live on both fixture classes
+213/246 Test #213: P4 apf-naive is inert and live on both fixture classes ......................................   Passed    0.35 sec
+        Start 214: formation trajectories match the Python oracle
+214/246 Test #214: formation trajectories match the Python oracle ..............................................   Passed    4.68 sec
+        Start 215: CPU live source advances fixed-step engine without a replay
+215/246 Test #215: CPU live source advances fixed-step engine without a replay .................................   Passed    0.34 sec
+        Start 216: mean and p99 over a known distribution
+216/246 Test #216: mean and p99 over a known distribution ......................................................   Passed    0.31 sec
+        Start 217: border sampling clamps rather than wrapping
+217/246 Test #217: border sampling clamps rather than wrapping .................................................   Passed    0.36 sec
+        Start 218: fixed camera mode is selectable by name
+218/246 Test #218: fixed camera mode is selectable by name .....................................................   Passed    0.34 sec
+        Start 219: runner accepts the Phase 6 command line
+219/246 Test #219: runner accepts the Phase 6 command line .....................................................   Passed    0.33 sec
+        Start 220: seeded spawn perturbations retain safe separation
+220/246 Test #220: seeded spawn perturbations retain safe separation ...........................................   Passed    0.34 sec
+        Start 221: P3 parity gate margins follow the two-endpoint and Lipschitz derivations
+221/246 Test #221: P3 parity gate margins follow the two-endpoint and Lipschitz derivations ....................   Passed    0.33 sec
+        Start 222: meta round-trips including a null scenario
+222/246 Test #222: meta round-trips including a null scenario ..................................................   Passed    0.32 sec
+        Start 223: yawDeg becomes radians about world Z
+223/246 Test #223: yawDeg becomes radians about world Z ........................................................   Passed    0.32 sec
+        Start 224: frame recorder preserves order and drains on stop
+224/246 Test #224: frame recorder preserves order and drains on stop ...........................................   Passed    0.34 sec
+        Start 225: P4 formation spacing override pins swarm extent across N
+225/246 Test #225: P4 formation spacing override pins swarm extent across N ....................................   Passed    5.93 sec
+        Start 226: dropped frames count against the 60 FPS budget
+226/246 Test #226: dropped frames count against the 60 FPS budget ..............................................   Passed    0.33 sec
+        Start 227: obstacle network publication changes only with generation
+227/246 Test #227: obstacle network publication changes only with generation ...................................   Passed    0.32 sec
+        Start 228: R8 GCS visibility is scriptable
+228/246 Test #228: R8 GCS visibility is scriptable .............................................................   Passed    0.32 sec
+        Start 229: the mixed-extension tree variant loads as .gltf
+229/246 Test #229: the mixed-extension tree variant loads as .gltf .............................................   Passed    0.35 sec
+        Start 230: R10 telemetry is an independent sparse profiler stage
+230/246 Test #230: R10 telemetry is an independent sparse profiler stage .......................................   Passed    0.33 sec
+        Start 231: runner accepts the P2 experiment command line
+231/246 Test #231: runner accepts the P2 experiment command line ...............................................   Passed    0.32 sec
+        Start 232: p3_fp_flags
+232/246 Test #232: p3_fp_flags .................................................................................   Passed    0.10 sec
+        Start 233: phase7_retirement_layout
+233/246 Test #233: phase7_retirement_layout ....................................................................   Passed    0.10 sec
+        Start 234: phase7_native_runner
+234/246 Test #234: phase7_native_runner ........................................................................   Passed    0.11 sec
+        Start 235: p2_deterministic_runner
+235/246 Test #235: p2_deterministic_runner .....................................................................   Passed    1.03 sec
+        Start 236: p4_runner_guards
+236/246 Test #236: p4_runner_guards ............................................................................   Passed    6.19 sec
+        Start 237: p4_campaign_orchestration
+237/246 Test #237: p4_campaign_orchestration ...................................................................   Passed    1.03 sec
+        Start 238: p3_divergence_forecast_tool
+238/246 Test #238: p3_divergence_forecast_tool .................................................................   Passed    2.08 sec
+        Start 239: p2_aggregate_metrics
+239/246 Test #239: p2_aggregate_metrics ........................................................................   Passed    0.94 sec
+        Start 240: p4_statistics_tool
+240/246 Test #240: p4_statistics_tool ..........................................................................   Passed    3.36 sec
+        Start 241: p4_figures_tool
+241/246 Test #241: p4_figures_tool .............................................................................   Passed    0.24 sec
+        Start 242: p5_figures_tool
+242/246 Test #242: p5_figures_tool .............................................................................   Passed    0.75 sec
+        Start 243: p3_acceptance_orchestration
+243/246 Test #243: p3_acceptance_orchestration .................................................................   Passed    5.52 sec
+        Start 244: p2_batch_runner
+244/246 Test #244: p2_batch_runner .............................................................................   Passed    3.81 sec
+        Start 245: p1_benchmark_cpu_backend_smoke
+245/246 Test #245: p1_benchmark_cpu_backend_smoke ..............................................................   Passed    0.05 sec
+        Start 246: p1_benchmark_cpu_end_to_end_smoke
+246/246 Test #246: p1_benchmark_cpu_end_to_end_smoke ...........................................................   Passed    0.04 sec
+
+100% tests passed, 0 tests failed out of 246
+
+Label Time Summary:
+acceptance     =   0.21 sec*proc (2 tests)
+benchmark      =   0.08 sec*proc (2 tests)
+cpu-only       =   0.08 sec*proc (2 tests)
+experiment     =  17.34 sec*proc (8 tests)
+integration    =  17.58 sec*proc (5 tests)
+p1             =   0.08 sec*proc (2 tests)
+p2             =   5.78 sec*proc (3 tests)
+p3             =   7.71 sec*proc (3 tests)
+p4             =  10.81 sec*proc (4 tests)
+p5             =   0.75 sec*proc (1 test)
+parity         =   7.71 sec*proc (3 tests)
+phase7         =   0.21 sec*proc (2 tests)
+tools          =  16.70 sec*proc (7 tests)
+
+Total Test time (real) = 116.48 sec

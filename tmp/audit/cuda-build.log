@@ -1,0 +1,34 @@
+﻿.NET Framework için MSBuild sürüm 17.14.23+b0019275e
+
+  1>Checking Build System
+  Catch2.vcxproj -> C:\Users\gundo\CLionProjects\droneproject\out\build\windows-cuda\_deps\catch2-build\src\Release\Catch2.lib
+  Catch2WithMain.vcxproj -> C:\Users\gundo\CLionProjects\droneproject\out\build\windows-cuda\_deps\catch2-build\src\Release\Catch2Main.lib
+  glm.vcxproj -> C:\Users\gundo\CLionProjects\droneproject\out\build\windows-cuda\_deps\glm-build\glm\Release\glm.lib
+  ixwebsocket.vcxproj -> C:\Users\gundo\CLionProjects\droneproject\out\build\windows-cuda\_deps\ixwebsocket-build\Release\ixwebsocket.lib
+  Building Custom Rule C:/Users/gundo/CLionProjects/droneproject/CMakeLists.txt
+  swarm_core.vcxproj -> C:\Users\gundo\CLionProjects\droneproject\out\build\windows-cuda\Release\swarm_core.lib
+  Building Custom Rule C:/Users/gundo/CLionProjects/droneproject/CMakeLists.txt
+  render_core.vcxproj -> C:\Users\gundo\CLionProjects\droneproject\out\build\windows-cuda\Release\render_core.lib
+  Building Custom Rule C:/Users/gundo/CLionProjects/droneproject/CMakeLists.txt
+  drone-sim.vcxproj -> C:\Users\gundo\CLionProjects\droneproject\out\build\windows-cuda\Release\drone-sim.exe
+  glad.vcxproj -> C:\Users\gundo\CLionProjects\droneproject\out\build\windows-cuda\third_party\glad\Release\glad.lib
+  glfw.vcxproj -> C:\Users\gundo\CLionProjects\droneproject\out\build\windows-cuda\_deps\glfw-build\src\Release\glfw3.lib
+  imgui.vcxproj -> C:\Users\gundo\CLionProjects\droneproject\out\build\windows-cuda\third_party\imgui_target\Release\imgui.lib
+  Building Custom Rule C:/Users/gundo/CLionProjects/droneproject/CMakeLists.txt
+  imguizmo.vcxproj -> C:\Users\gundo\CLionProjects\droneproject\out\build\windows-cuda\Release\imguizmo.lib
+  Building Custom Rule C:/Users/gundo/CLionProjects/droneproject/CMakeLists.txt
+  render_gl.vcxproj -> C:\Users\gundo\CLionProjects\droneproject\out\build\windows-cuda\Release\render_gl.lib
+  Building Custom Rule C:/Users/gundo/CLionProjects/droneproject/CMakeLists.txt
+  drone-view.vcxproj -> C:\Users\gundo\CLionProjects\droneproject\out\build\windows-cuda\Release\drone-view.exe
+  Building Custom Rule C:/Users/gundo/CLionProjects/droneproject/CMakeLists.txt
+  p3_parity_core.vcxproj -> C:\Users\gundo\CLionProjects\droneproject\out\build\windows-cuda\Release\p3_parity_core.lib
+  Building Custom Rule C:/Users/gundo/CLionProjects/droneproject/CMakeLists.txt
+  p3-parity-acceptance.vcxproj -> C:\Users\gundo\CLionProjects\droneproject\out\build\windows-cuda\Release\p3-parity-acceptance.exe
+  Building Custom Rule C:/Users/gundo/CLionProjects/droneproject/CMakeLists.txt
+  p3-parity-tests.vcxproj -> C:\Users\gundo\CLionProjects\droneproject\out\build\windows-cuda\Release\p3-parity-tests.exe
+  Building Custom Rule C:/Users/gundo/CLionProjects/droneproject/CMakeLists.txt
+  backend_benchmark.cpp
+  swarm-benchmark.vcxproj -> C:\Users\gundo\CLionProjects\droneproject\out\build\windows-cuda\Release\swarm-benchmark.exe
+  Building Custom Rule C:/Users/gundo/CLionProjects/droneproject/CMakeLists.txt
+  swarm_tests.vcxproj -> C:\Users\gundo\CLionProjects\droneproject\out\build\windows-cuda\Release\swarm_tests.exe
+  Building Custom Rule C:/Users/gundo/CLionProjects/droneproject/CMakeLists.txt

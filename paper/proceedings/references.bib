@@ -1,6 +1,5 @@
-% Bibliography for the manuscript. Populated alongside section prose
-% starting at Task 10; citations are added only where a methods statement
-% genuinely needs one (Related Work is Task 13 and is kept minimal here).
+% Bibliography for the manuscript. All entries were checked against the
+% publisher record, DOI metadata, or the original report on 2 September 2026.
 
 @techreport{cheeseman1955ground,
   author      = {Cheeseman, I. C. and Bennett, W. E.},
@@ -9,21 +8,10 @@
   type        = {{ARC} Reports and Memoranda},
   number      = {3021},
   year        = {1955},
-  address     = {London, UK}
+  month       = {September},
+  address     = {London, UK},
+  url         = {https://reports.aerade.cranfield.ac.uk/handle/1826.2/3590}
 }
-
-% ----------------------------------------------------------------------------
-% Related Work (Task 13). NOTE: this bibliography has NOT had a dedicated
-% verification pass -- author/title/venue/year were written from confident
-% recollection, not re-checked against the publisher record or a DOI
-% resolver. Entries below are believed correct but every one should be
-% cross-checked against the publisher or a DOI resolver before submission;
-% the task-13 report accompanying this commit lists, per entry, which
-% details are considered solid and which need a second look (in particular
-% exact page ranges and, for koren1991potential and vandenberg2011orca, the
-% DOI). A DOI is included only where it was recalled with confidence; several
-% entries below deliberately omit it rather than risk a wrong one.
-% ----------------------------------------------------------------------------
 
 @article{khatib1986realtime,
   author  = {Khatib, Oussama},
@@ -40,8 +28,12 @@
   author    = {Koren, Yoram and Borenstein, Johann},
   title     = {Potential Field Methods and Their Inherent Limitations for Mobile Robot Navigation},
   booktitle = {Proceedings of the 1991 IEEE International Conference on Robotics and Automation},
+  volume    = {2},
+  pages     = {1398--1404},
   year      = {1991},
-  address   = {Sacramento, CA, USA}
+  address   = {Sacramento, CA, USA},
+  publisher = {IEEE},
+  doi       = {10.1109/ROBOT.1991.131810}
 }
 
 @article{reynolds1987flocks,
@@ -80,18 +72,23 @@
 @inproceedings{vandenberg2011orca,
   author    = {van den Berg, Jur and Guy, Stephen J. and Lin, Ming and Manocha, Dinesh},
   title     = {Reciprocal $n$-Body Collision Avoidance},
-  booktitle = {Robotics Research},
+  booktitle = {Robotics Research: The 14th International Symposium ISRR},
   series    = {Springer Tracts in Advanced Robotics},
   volume    = {70},
+  pages     = {3--19},
   publisher = {Springer},
-  year      = {2011}
+  year      = {2011},
+  doi       = {10.1007/978-3-642-19457-3_1}
 }
 
 @inproceedings{ames2019control,
   author    = {Ames, Aaron D. and Coogan, Samuel and Egerstedt, Magnus and Notomista, Gennaro and Sreenath, Koushil and Tabuada, Paulo},
   title     = {Control Barrier Functions: Theory and Applications},
   booktitle = {2019 18th European Control Conference (ECC)},
-  year      = {2019}
+  pages     = {3420--3431},
+  year      = {2019},
+  publisher = {IEEE},
+  doi       = {10.23919/ECC.2019.8796030}
 }
 
 @inproceedings{shah2017airsim,
@@ -99,7 +96,11 @@
   title     = {AirSim: High-Fidelity Visual and Physical Simulation for Autonomous Vehicles},
   booktitle = {Field and Service Robotics},
   series    = {Springer Proceedings in Advanced Robotics},
-  year      = {2017}
+  volume    = {5},
+  pages     = {621--635},
+  publisher = {Springer},
+  year      = {2018},
+  doi       = {10.1007/978-3-319-67361-5_40}
 }
 
 @inproceedings{preiss2017crazyswarm,
@@ -107,7 +108,9 @@
   title     = {Crazyswarm: A Large Nano-Quadcopter Swarm},
   booktitle = {2017 IEEE International Conference on Robotics and Automation (ICRA)},
   pages     = {3299--3304},
-  year      = {2017}
+  year      = {2017},
+  publisher = {IEEE},
+  doi       = {10.1109/ICRA.2017.7989376}
 }
 
 @misc{makoviychuk2021isaac,
@@ -115,5 +118,6 @@
   title  = {Isaac Gym: High Performance {GPU}-Based Physics Simulation For Robot Learning},
   year   = {2021},
   eprint = {2108.10470},
-  archivePrefix = {arXiv}
+  archivePrefix = {arXiv},
+  url = {https://arxiv.org/abs/2108.10470}
 }

@@ -1,0 +1,25 @@
+﻿Usage: drone-view [options]
+  --replay PATH             Load a protocol-v1 JSONL recording
+  --live                    Run the native engine in this process
+  --backend auto|cpu|gpu    Live engine backend (default auto)
+  --drones N                Live drone count (default 10000)
+  --loop                    Loop replay playback
+  --camera MODE             orbit, path:orbit, or fixed:viewer-default
+  --frames N                Exit after N rendered frames; 0 runs until closed
+  --profile PATH            Write frame timing CSV
+  --screenshot PATH         Save the final frame as PNG
+  --command-record PATH     Record issued commands to a JSONL sidecar
+  --command-replay PATH     Reissue a command JSONL sidecar by sim time
+  --width N --height N      Window dimensions (default 1600x900)
+  --vsync on|off            Enable or disable VSync (default on)
+  --realistic | --debug     Select initial visual mode
+  --shadows on|off          Enable R2 near-cascade shadows (default on)
+  --msaa off|0|2|4|8        Multisample AA (default 2 interactive, off scripted)
+  --quality LEVEL           R11 low, medium, high, or ultra preset
+  --select-drone N          Select drone N for scripted visual checks
+  --gcs on|off              Show the Ground Control Station (default off)
+  --gcs-section NAME        Initial GCS section, including mission map
+  --gcs-command hold        Issue a scripted command for acceptance
+  --environment ID          Initial environment pack (default default)
+  --switch-environment ID   Script a hot swap for acceptance runs
+  --switch-frame N          Frame that requests the scripted swap (default 120)

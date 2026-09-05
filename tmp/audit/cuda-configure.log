@@ -1,0 +1,52 @@
+﻿Preset CMake variables:
+
+  CMAKE_CUDA_COMPILER="C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v12.9/bin/nvcc.exe"
+  CMAKE_EXPORT_COMPILE_COMMANDS="ON"
+  DRONE_BUILD_PRESET="windows-cuda"
+  DRONE_BUILD_TESTS="ON"
+  DRONE_CUDA_ARCHITECTURES="86;89"
+  DRONE_ENABLE_CUDA="ON"
+
+-- Selecting Windows SDK version 10.0.22621.0 to target Windows 6.2.9200.
+-- The C compiler identification is MSVC 19.44.35219.0
+-- The CXX compiler identification is MSVC 19.44.35219.0
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Tools/MSVC/14.44.35207/bin/Hostx64/x64/cl.exe - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Tools/MSVC/14.44.35207/bin/Hostx64/x64/cl.exe - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Found Git: C:/Program Files/Git/cmd/git.exe (found version "2.54.0.windows.1")
+-- CPM: Adding package IXWebSocket@12.0.1 (v12.0.1)
+-- CPM: Adding package glm@1.0.1 (1.0.1)
+-- GLM: Version 1.0.1
+-- GLM: Build with C++ features auto detection
+-- CPM: Adding package glfw@3.4 (3.4)
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Failed
+-- Looking for pthread_create in pthreads
+-- Looking for pthread_create in pthreads - not found
+-- Looking for pthread_create in pthread
+-- Looking for pthread_create in pthread - not found
+-- Found Threads: TRUE
+-- Including Win32 support
+-- CPM: Adding package imgui@ (docking)
+-- CPM: Adding package imguizmo@0 (18cef5e031d8c6973d80284c67f60549fafd78c1)
+-- CPM: Adding package stb@0 (f0569113c93ad095470c54bf34a17b36646bbbb5)
+-- CPM: Adding package picojson@1.3.0 (v1.3.0)
+-- CPM: Adding package cgltf@1.15 (v1.15)
+-- The CUDA compiler identification is NVIDIA 12.9.86
+-- Detecting CUDA compiler ABI info
+-- Detecting CUDA compiler ABI info - done
+-- Check for working CUDA compiler: C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v12.9/bin/nvcc.exe - skipped
+-- Detecting CUDA compile features
+-- Detecting CUDA compile features - done
+-- Found CUDAToolkit: C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v12.9/include (found version "12.9.86")
+-- CPM: Adding package Catch2@3.15.0 (v3.15.0)
+-- Configuring done (29.1s)
+-- Generating done (0.5s)
+-- Build files have been written to: C:/Users/gundo/CLionProjects/droneproject/out/build/windows-cuda

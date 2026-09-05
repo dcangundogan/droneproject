@@ -1,0 +1,1 @@
+paralleldrone native | backend=cpu_par controller=apf-full drones=200 search=grid ws=8767
