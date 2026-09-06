@@ -22,12 +22,12 @@ Station all run in C++. Neither `drone-sim` nor `drone-view` loads Python.
 | | Current state |
 |---|---|
 | Simulation | Float32 Structure-of-Arrays, 50 Hz control, five 4 ms physics substeps |
-| Backends | Two separate execution paths: the authoritative CPU `Simulation` and the CUDA `ISwarmBackend`. `--backend auto` retains a legacy simplified-backend dispatch threshold at N=1,250; crossing it changes execution semantics and is not end-to-end parity |
+| Backends | One authoritative `Simulation` on both backends; the backend selects host or CUDA `ISwarmBackend` integration. `--backend auto` retains a legacy simplified-backend dispatch threshold at N=1,250; crossing it changes execution semantics and is not end-to-end parity |
 | Renderer | OpenGL 4.5, CUDA–GL zero-copy packing, three LODs, shadows, MSAA, atmosphere |
 | Operations | Groups, commands, missions, tactical map, telemetry, events, command replay |
 | Environments | Hot-swappable packs plus live terrain, visual, and collision editing |
 | Project status | Simulation phases 0–7, renderer phases R0–R11, and paper phase P2 complete |
-| Latest validation | 208/208 developer and MSVC tests; 213/213 CUDA tests passed |
+| Latest validation | See [docs/reproduce.md](docs/reproduce.md) §3 |
 | Licensing | Apache-2.0 for project code ([LICENSE](LICENSE), [NOTICE](NOTICE)); `assets/` provenance is unresolved ([inventory](docs/asset-licenses.md)) |
 
 ## Highlights
@@ -50,52 +50,54 @@ Station all run in C++. Neither `drone-sim` nor `drone-view` loads Python.
 
 ## Architecture
 
-The CPU and CUDA paths are **not** two backends behind one simulation. They are
-two separate execution paths chosen at construction, in both `drone-sim` and
-`drone-view --live`: selecting CPU builds a `Simulation`, selecting CUDA drives
-an `ISwarmBackend` directly and never constructs a `Simulation`.
+`LiveSource` constructs one authoritative `Simulation` for both backends. The
+backend selects how state is integrated — the CPU path or the CUDA
+`ISwarmBackend` — while obstacle avoidance, formations, waypoint missions,
+crash detection and the gated GCS command lifecycle run through the same
+`Simulation` in both cases. Rendering picks between `current()` and
+`device_state()`; execution does not fork.
 
 ```mermaid
 flowchart TB
-    CLI["drone-sim / drone-view --live"] --> SEL{"--backend"}
-    SEL -->|cpu| SIM["Simulation (authoritative CPU path)"]
-    SEL -->|gpu| BK["ISwarmBackend (CUDA path)"]
-
+    CLI["drone-sim / drone-view --live"] --> SIM["Simulation (authoritative, both backends)"]
     GCS["Ground Control Station"] --> CQ["Bounded command queue"]
     CQ --> SIM
-    GCS -.->|"inspection, telemetry, selection, groups, timing, mission-map viewing, history — state-changing commands inactive"| BK
 
     SIM --> CTRL["APF controller, obstacle SDF, formations, missions, crash detection"]
-    CTRL --> PHY["5 x 4 ms physics substeps per 20 ms control tick"]
+    CTRL --> SEL{"--backend"}
+
+    SEL -->|cpu| PHY["5 x 4 ms physics substeps per 20 ms control tick"]
     PHY --> HOST["Host FrameView"]
     HOST --> R["OpenGL renderer"]
 
+    SEL -->|gpu| BK["ISwarmBackend"]
     BK --> KRN["CUDA kernels: neighbors, control, integrate at a 4 ms cadence"]
     KRN --> DEV["Device-resident state"]
     DEV --> ZC["CUDA-OpenGL zero-copy LOD packing and indirect draws"]
     ZC --> R
 
     SIM --> P["Protocol-v1 WebSocket / JSONL"]
-    BK --> P
     P --> V["Browser viewer or replay"]
 ```
 
-What the split means today:
+What the backend selection means today:
 
-- **CPU path.** `Simulation` owns authoritative state. Obstacle avoidance,
-  formations and transitions, waypoint missions, crash detection, and the
-  gated GCS command lifecycle all live here. UI commands enter through the same
-  bounded queue used by scripted missions and command-sidecar replay; the
-  renderer never writes drone position or velocity directly.
-- **CUDA path.** `ISwarmBackend` runs neighbor search, control, and integration
-  on the device and feeds the zero-copy render path. It does not construct a
-  `Simulation`, so obstacle SDF avoidance, formations, missions, crash
-  detection, and state-changing commands are not part of it.
+- **Shared model.** `Simulation` owns authoritative state on both backends.
+  Obstacle avoidance, formations and transitions, waypoint missions, crash
+  detection, and the gated GCS command lifecycle all live here. UI commands
+  enter through the same bounded queue used by scripted missions and
+  command-sidecar replay; the renderer never writes drone position or velocity
+  directly.
+- **Integration and rendering.** The CPU path integrates on the host and
+  renders from a host `FrameView`. The CUDA path runs neighbor search, control,
+  and integration through `ISwarmBackend` on the device and feeds the zero-copy
+  render path directly.
 
-Unifying the two paths is the Day 4–5 CUDA-parity work in
-[the roadmap](docs/superpowers/plans/2026-08-21-mdpi-drones-2026-roadmap.md).
-Until that gate passes, CPU closed-loop control and CUDA-scale rendering are
-**separate experiments** and must not be reported as one run.
+Numerical parity between the two integration paths is not yet gated. CPU and
+CUDA runs remain **separate experiments** for reporting purposes until the
+CUDA-parity work in
+[the roadmap](docs/superpowers/plans/2026-08-21-mdpi-drones-2026-roadmap.md)
+lands.
 
 ## Requirements
 
@@ -151,10 +153,9 @@ Run 2,000 drones on CUDA with the R11 High quality preset:
   --quality high --camera orbit
 ```
 
-Press `G` to open the Ground Control Station. State-changing GCS commands are
-available in CPU-live mode. CUDA-live mode keeps inspection, telemetry,
-selection, groups, timing, mission-map viewing, and history available while
-making unsupported command buttons explicitly inactive.
+Press `G` to open the Ground Control Station. Inspection, telemetry, selection,
+groups, timing, mission planning, history, and state-changing flight commands
+are available on both backends.
 
 ### Headless simulation and WebSocket
 
@@ -236,7 +237,7 @@ jitter. Run either executable with `--help` for its complete CLI.
 
 ### GCS command recording
 
-Accepted CPU-live commands can be recorded and replayed through the normal
+Accepted live commands can be recorded and replayed through the normal
 gated command queue without changing protocol-v1 recordings:
 
 ```powershell
@@ -380,14 +381,14 @@ than it is.
 
 | Area | Status |
 |---|---|
-| CPU/CUDA feature parity | Not unified. The CUDA path has no obstacle SDF avoidance, formations, missions, crash detection, or state-changing commands. A 10,000-agent figure and an operator-in-the-loop figure never come from the same run. |
+| CPU/CUDA numerical parity | Ungated. Both backends run the same `Simulation` and the same command lifecycle, but the two integration paths are not yet held to a numerical-agreement gate, so CPU and CUDA runs are not interchangeable as evidence. |
 | Heading (`yaw`) | Declared in `SwarmState` but never assigned by any simulation, backend, or control path. Reported as unavailable in the HUD; not a measurement. |
 | `health` | Same — never assigned. Reported as unavailable. |
 | Sensors and estimation | Not modelled. The controller consumes exact state, so results carry no measurement noise, quantization, or estimation delay, and are optimistic. |
 | Flight model | A reduced-order translational model with motor lag, quadratic drag, and a thrust-tilt approximation. All four motors receive the same command; there is no torque, inertia tensor, or rigid-body attitude dynamics. Not a high-fidelity 6-DoF quadrotor model. |
 | Battery | Constant linear drain, independent of thrust, speed, and mass. No energy, endurance, or range conclusion can be drawn from it. |
 | Collision statistics | Governed by a 0.3 m centre-to-centre legacy trigger that undercounts geometry-derived contacts. See [the collision model](docs/collision-model.md). |
-| `gpu_crossover_n = 1250` | A legacy dispatch threshold derived from the simplified backend microbenchmark. It is not an end-to-end crossover; automatic selection changes execution semantics while CPU/CUDA feature parity remains open. It is unchanged pending new comparable backend-mode evidence. |
+| `gpu_crossover_n = 1250` | A legacy dispatch threshold derived from the simplified backend microbenchmark. It is not an end-to-end crossover; automatic selection changes execution semantics while CPU/CUDA numerical parity remains ungated. It is unchanged pending new comparable backend-mode evidence. |
 | Real-time factor | P1 computes RTF separately for backend and end-to-end modes as simulated seconds divided by measured wall seconds. No broad "real-time up to N agents" claim follows from the smoke runs. |
 | Asset provenance | Unresolved for every file in `assets/`. See [the asset inventory](docs/asset-licenses.md). |
 | Communication model | None. Single process, central controller, shared memory; no latency, loss, bandwidth, range, or topology. |

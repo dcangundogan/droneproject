@@ -123,9 +123,8 @@ void GcsPanel::draw_target_picker(
 void GcsPanel::issue(
     LiveSource* live, const SelectionState& selection, CommandTarget target,
     CommandType type, CommandParameters parameters) {
-    if (live == nullptr || !live->commands_available()) {
-        std::snprintf(message_.data(), message_.size(),
-                      "CPU live backend required for commands");
+    if (live == nullptr) {
+        std::snprintf(message_.data(), message_.size(), "No live simulation");
         return;
     }
     const CommandRequest request{type, target, parameters};
@@ -166,11 +165,7 @@ void GcsPanel::draw_global_controls(LiveSource* live, ReplaySource* replay) {
 void GcsPanel::draw_swarm_commands(
     LiveSource* live, SelectionState& selection, CommandTarget target) {
     draw_target_banner(live, selection, target);
-    const bool enabled = live != nullptr && live->commands_available();
-    if (!enabled) {
-        ImGui::TextColored(ImVec4(1.0F, 0.72F, 0.25F, 1.0F),
-                           "Commands unavailable: run --backend cpu");
-    }
+    const bool enabled = live != nullptr;
     ImGui::BeginDisabled(!enabled);
     ImGui::SetNextItemWidth(95.0F);
     ImGui::InputFloat("Takeoff altitude", &takeoff_altitude_, 0.5F, 2.0F, "%.1f m");
@@ -493,8 +488,7 @@ void GcsPanel::draw_mission(
     if (ImGui::Button("Clear mission")) mission_.clear();
 
     draw_target_banner(live, selection, active_target());
-    const bool can_execute = live != nullptr && live->commands_available() &&
-                             !mission_.waypoints().empty();
+    const bool can_execute = live != nullptr && !mission_.waypoints().empty();
     ImGui::BeginDisabled(!can_execute);
     if (ImGui::Button("EXECUTE MISSION")) {
         auto ids = live->issue_mission(mission_, active_target(), selection.indices());
@@ -509,9 +503,6 @@ void GcsPanel::draw_mission(
         }
     }
     ImGui::EndDisabled();
-    if (!can_execute && live != nullptr && !live->commands_available()) {
-        ImGui::TextDisabled("CPU live backend required for mission execution");
-    }
     if (!mission_command_ids_.empty() && live != nullptr) {
         std::size_t completed = 0;
         for (const CommandRecord& record : live->command_center().history()) {
@@ -761,7 +752,7 @@ void GcsPanel::draw_drone_controls(
     ImGui::SeparatorText("Drone commands");
     const CommandTarget target{CommandTargetKind::single, 0, drone_index};
     draw_target_banner(live, selection, target);
-    const bool enabled = live != nullptr && live->commands_available();
+    const bool enabled = live != nullptr;
     ImGui::BeginDisabled(!enabled);
     if (ImGui::Button("Take off##drone")) {
         issue(live, selection, target, CommandType::takeoff,
@@ -789,7 +780,6 @@ void GcsPanel::draw_drone_controls(
               {.value = speed_limit_});
     }
     ImGui::EndDisabled();
-    if (!enabled) ImGui::TextDisabled("CPU live backend required");
 }
 
 }  // namespace drone::render
