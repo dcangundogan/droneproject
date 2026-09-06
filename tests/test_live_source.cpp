@@ -152,6 +152,9 @@ TEST_CASE("P3 CUDA live source accepts obstacles and commands",
     REQUIRE(source.obstacles().size() == 1);
     REQUIRE(source.obstacle_generation() != 0);
 
+    // The startup sequence targets every drone, so it is cleared first: this
+    // case is about the command boundary, not about queue ordering.
+    source.abort_all();
     const drone::CommandRequest request{
         drone::CommandType::set_speed,
         {drone::CommandTargetKind::single, 0, 2},
