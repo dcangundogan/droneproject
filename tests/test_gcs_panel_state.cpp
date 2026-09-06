@@ -3,6 +3,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <filesystem>
+
 // LiveSource constructs one Simulation for both backends, so commands are
 // available on every live backend. This test exists so the README claim and
 // the GCS enablement cannot drift apart again.
@@ -68,4 +70,17 @@ TEST_CASE("A4 a full registry says so rather than reporting a name clash",
     }
     REQUIRE_FALSE(groups.create("One more").has_value());
     REQUIRE(groups.last_error() == drone::GroupError::registry_full);
+}
+
+// There is no headless ImGui context in the test target, so the glyph range is
+// verified at the source: the atlas load in hud.cpp asks for Latin Extended-A,
+// and this checks the file that load depends on is actually shipped.
+TEST_CASE("A2 a Latin Extended-A font ships with the assets", "[a2][fonts]") {
+    const std::filesystem::path font =
+        std::filesystem::path(DRONE_ASSET_DIR) / "fonts" / "DejaVuSans.ttf";
+    REQUIRE(std::filesystem::exists(font));
+    REQUIRE(std::filesystem::file_size(font) > 100000U);
+    // The licence travels with the font or the asset inventory is a fiction.
+    REQUIRE(std::filesystem::exists(
+        std::filesystem::path(DRONE_ASSET_DIR) / "fonts" / "LICENSE_DEJAVU"));
 }

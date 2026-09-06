@@ -232,6 +232,9 @@ add_library(render_gl
 )
 target_link_libraries(render_gl PUBLIC render_core glad glfw imgui imguizmo)
 target_include_directories(render_gl PRIVATE "${stb_SOURCE_DIR}")
+target_compile_definitions(
+    render_gl PRIVATE DRONE_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets"
+)
 drone_enable_warnings(render_gl)
 
 add_executable(drone-view src/app/view_main.cpp)

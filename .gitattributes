@@ -5,6 +5,10 @@
 *.png  filter=lfs diff=lfs merge=lfs -text
 *.jpg  filter=lfs diff=lfs merge=lfs -text
 
+# The UI font is small enough to live in the packfile, but it is still a binary
+# and must never have its line endings converted.
+*.ttf  binary
+
 # Recorded evidence and golden fixtures are verified byte-for-byte by SHA-256
 # (scripts/p3_acceptance.ps1, docs/evidence/*.sources.sha256). With
 # core.autocrlf=true a checkout would expand their LF endings to CRLF and
