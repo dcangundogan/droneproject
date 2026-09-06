@@ -96,6 +96,8 @@ private:
     // and on CUDA the most recent completed asynchronous readback. Null until
     // the first CUDA copy lands, so no render frame ever waits for one.
     [[nodiscard]] const SwarmState* inspection_state() const noexcept;
+    // Queues the takeoff-and-waypoint pair that brings the swarm up.
+    void issue_startup_sequence();
 
     std::unique_ptr<Simulation> simulation_;
     std::vector<Obstacle> obstacles_;
