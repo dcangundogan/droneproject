@@ -40,6 +40,19 @@ constexpr const char* formation_labels[] = {
 // the only clock available when there is no live source at all.
 [[nodiscard]] double feedback_now() noexcept { return ImGui::GetTime(); }
 
+[[nodiscard]] std::string_view group_error_text(GroupError error) noexcept {
+    switch (error) {
+    case GroupError::name_empty: return "the name is empty";
+    case GroupError::name_taken: return "that name is already used";
+    case GroupError::registry_full: return "the group registry is full";
+    case GroupError::not_found: return "the group no longer exists";
+    case GroupError::selection_empty: return "nothing is selected";
+    case GroupError::none: return "unknown reason";
+    }
+    return "unknown reason";
+}
+
+
 ImVec4 status_color(CommandStatus status) {
     if (status == CommandStatus::completed) return {0.25F, 0.82F, 0.55F, 1.0F};
     if (status == CommandStatus::failed) return {0.95F, 0.30F, 0.35F, 1.0F};
@@ -268,6 +281,20 @@ void GcsPanel::draw_swarm_commands(
     draw_feedback(GcsSection::swarm);
 }
 
+// A group button that does nothing is indistinguishable from a broken one, so
+// every result is reported and every failure carries the registry's reason.
+void GcsPanel::report_group(double now, bool succeeded, std::string text,
+                            const GroupRegistry& groups) {
+    if (succeeded) {
+        feedback_.push({now, FeedbackSeverity::success, GcsSection::drones,
+                        std::move(text)});
+        return;
+    }
+    feedback_.push({now, FeedbackSeverity::error, GcsSection::drones,
+                    std::move(text) + ": " +
+                        std::string(group_error_text(groups.last_error()))});
+}
+
 void GcsPanel::draw_groups(LiveSource* live, SelectionState& selection) {
     if (live == nullptr) {
         ImGui::TextDisabled("Groups require a live source");
@@ -292,26 +319,46 @@ void GcsPanel::draw_groups(LiveSource* live, SelectionState& selection) {
     }
     ImGui::InputTextWithHint("##group-name", "Group name", group_name_.data(),
                              group_name_.size());
+    const double now = feedback_now();
+    ImGui::BeginDisabled(group_name_[0] == '\0');
     if (ImGui::Button("Create group")) {
         const auto id = groups.create(
             group_name_.data(), group_colors[color_index_++ % group_colors.size()]);
         if (id.has_value()) {
             selected_group_ = *id;
             target_group_ = *id;
+            report_group(now, true, std::string("Group created: ") +
+                                        group_name_.data(), groups);
+        } else {
+            report_group(now, false, "Cannot create group", groups);
         }
     }
+    ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::BeginDisabled(selected == nullptr);
     if (ImGui::Button("Rename")) {
-        static_cast<void>(groups.rename(selected_group_, group_name_.data()));
+        const bool renamed = groups.rename(selected_group_, group_name_.data());
+        report_group(now, renamed,
+                     renamed ? std::string("Group renamed: ") + group_name_.data()
+                             : std::string("Cannot rename group"),
+                     groups);
     }
     if (ImGui::Button("Assign selection")) {
-        static_cast<void>(groups.assign(
-            selected_group_, selection.indices(), live->count()));
+        const bool assigned = groups.assign(
+            selected_group_, selection.indices(), live->count());
+        report_group(now, assigned,
+                     assigned ? "Selection assigned to the group"
+                              : "Cannot assign the selection",
+                     groups);
     }
     ImGui::SameLine();
     if (ImGui::Button("Unassign")) {
-        static_cast<void>(groups.unassign(selected_group_, selection.indices()));
+        const bool unassigned =
+            groups.unassign(selected_group_, selection.indices());
+        report_group(now, unassigned,
+                     unassigned ? "Selection removed from the group"
+                                : "Cannot unassign the selection",
+                     groups);
     }
     if (ImGui::Button("Select group")) {
         const DroneGroup* group = groups.find(selected_group_);
@@ -319,9 +366,13 @@ void GcsPanel::draw_groups(LiveSource* live, SelectionState& selection) {
     }
     ImGui::SameLine();
     if (ImGui::Button("Delete group")) {
-        static_cast<void>(groups.erase(selected_group_));
-        if (target_group_ == selected_group_) target_group_ = 0;
-        selected_group_ = 0;
+        const bool erased = groups.erase(selected_group_);
+        report_group(now, erased,
+                     erased ? "Group deleted" : "Cannot delete group", groups);
+        if (erased) {
+            if (target_group_ == selected_group_) target_group_ = 0;
+            selected_group_ = 0;
+        }
     }
     ImGui::EndDisabled();
 

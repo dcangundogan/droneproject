@@ -9,6 +9,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace drone::render {
@@ -42,6 +43,8 @@ private:
     void draw_swarm_commands(LiveSource* live, SelectionState& selection,
                              CommandTarget target);
     void draw_groups(LiveSource* live, SelectionState& selection);
+    void report_group(double now, bool succeeded, std::string text,
+                      const GroupRegistry& groups);
     void draw_history(const LiveSource* live) const;
     void draw_mission(LiveSource* live, ReplaySource* replay,
                       SelectionState& selection,
