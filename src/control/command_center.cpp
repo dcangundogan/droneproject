@@ -58,8 +58,26 @@ std::string_view CommandCenter::status_name(CommandStatus status) noexcept {
     case CommandStatus::executing: return "EXECUTING";
     case CommandStatus::completed: return "COMPLETED";
     case CommandStatus::failed: return "FAILED";
+    case CommandStatus::aborted: return "ABORTED";
     }
     return "UNKNOWN";
+}
+
+bool CommandCenter::disjoint(
+    const std::vector<std::size_t>& lhs,
+    const std::vector<std::size_t>& rhs) noexcept {
+    auto left = lhs.begin();
+    auto right = rhs.begin();
+    while (left != lhs.end() && right != rhs.end()) {
+        if (*left < *right) {
+            ++left;
+        } else if (*right < *left) {
+            ++right;
+        } else {
+            return false;
+        }
+    }
+    return true;
 }
 
 std::vector<std::size_t> CommandCenter::resolve(
@@ -239,7 +257,42 @@ void CommandCenter::finish(
         record->finished_at = simulation_time;
         record->failure = std::move(failure);
     }
-    active_.reset();
+}
+
+void CommandCenter::abort_all(
+    ISwarmControl& simulation, double simulation_time) {
+    if (active_.has_value()) {
+        simulation.hold_position(active_->indices);
+        finish(*active_, CommandStatus::aborted, simulation_time,
+               "aborted by operator");
+        active_.reset();
+    }
+    for (PendingCommand& queued : pending_) {
+        finish(queued, CommandStatus::aborted, simulation_time,
+               "aborted by operator");
+    }
+    pending_.clear();
+}
+
+bool CommandCenter::abort(
+    std::uint64_t id, ISwarmControl& simulation, double simulation_time) {
+    if (active_.has_value() && active_->id == id) {
+        // The command already executed, so the drones are moving. Neutralise
+        // rather than merely dequeue.
+        simulation.hold_position(active_->indices);
+        finish(*active_, CommandStatus::aborted, simulation_time,
+               "aborted by operator");
+        active_.reset();
+        return true;
+    }
+    for (auto it = pending_.begin(); it != pending_.end(); ++it) {
+        if (it->id != id) continue;
+        finish(*it, CommandStatus::aborted, simulation_time,
+               "aborted by operator");
+        pending_.erase(it);
+        return true;
+    }
+    return false;
 }
 
 void CommandCenter::tick(ISwarmControl& simulation, double simulation_time) {
@@ -257,6 +310,7 @@ void CommandCenter::tick(ISwarmControl& simulation, double simulation_time) {
         if (active_->indices.empty()) {
             finish(*active_, CommandStatus::failed, simulation_time,
                    "target resolved to no drones");
+            active_.reset();
             return;
         }
         execute(simulation, *active_, *record);
@@ -276,11 +330,14 @@ void CommandCenter::tick(ISwarmControl& simulation, double simulation_time) {
     if (!completion.saw_active) {
         finish(pending, CommandStatus::failed, simulation_time,
                "target contains no active drones");
+        active_.reset();
     } else if (completion.reached) {
         finish(pending, CommandStatus::completed, simulation_time);
+        active_.reset();
     } else if (simulation_time - record->started_at >= pending.timeout) {
         finish(pending, CommandStatus::failed, simulation_time,
                "completion gate timed out");
+        active_.reset();
     }
 }
 

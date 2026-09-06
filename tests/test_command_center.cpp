@@ -160,3 +160,58 @@ TEST_CASE("R8 hold and return-home operate through targets", "[r8][simulation]")
     REQUIRE(state.target_y[0] == home_y);
     REQUIRE(state.target_z[0] == Catch::Approx(6.0F));
 }
+
+TEST_CASE("A1 aborting an active command holds the drones it moved", "[a1][commands]") {
+    drone::Simulation sim(8, drone::BackendKind::cpu_parallel,
+                          drone::NeighborSearch::spatial_grid);
+    drone::CommandCenter center;
+    const drone::CommandRequest move{
+        drone::CommandType::move_to, {drone::CommandTargetKind::all}, {40, 40, 8, 0}};
+    const auto id = center.issue(move, {}, 8, 0.0);
+    REQUIRE(id.has_value());
+    center.tick(sim, 0.0);              // promotes and executes
+
+    REQUIRE(center.abort(*id, sim, 1.0));
+    REQUIRE(center.pending_count() == 0U);
+
+    const auto& record = center.history().back();
+    REQUIRE(record.id == *id);
+    REQUIRE(record.status == drone::CommandStatus::aborted);
+    REQUIRE(record.finished_at == Catch::Approx(1.0));
+}
+
+TEST_CASE("A1 abort_all clears the queue and the in-flight command", "[a1][commands]") {
+    drone::Simulation sim(8, drone::BackendKind::cpu_parallel,
+                          drone::NeighborSearch::spatial_grid);
+    drone::CommandCenter center;
+    const drone::CommandRequest move{
+        drone::CommandType::move_to, {drone::CommandTargetKind::all}, {40, 40, 8, 0}};
+    REQUIRE(center.issue(move, {}, 8, 0.0).has_value());
+    REQUIRE(center.issue(move, {}, 8, 0.0).has_value());
+    center.tick(sim, 0.0);
+    REQUIRE(center.pending_count() == 2U);
+
+    center.abort_all(sim, 2.0);
+    REQUIRE(center.pending_count() == 0U);
+    for (const auto& record : center.history()) {
+        REQUIRE(record.status == drone::CommandStatus::aborted);
+    }
+}
+
+TEST_CASE("A1 aborting an unknown command id reports failure", "[a1][commands]") {
+    drone::Simulation sim(4, drone::BackendKind::cpu_parallel,
+                          drone::NeighborSearch::spatial_grid);
+    drone::CommandCenter center;
+    REQUIRE_FALSE(center.abort(9999, sim, 0.0));
+}
+
+TEST_CASE("A1 disjoint compares sorted unique index sets", "[a1][commands]") {
+    using drone::CommandCenter;
+    REQUIRE(CommandCenter::disjoint({0, 1, 2}, {3, 4, 5}));
+    REQUIRE(CommandCenter::disjoint({0, 2, 4}, {1, 3, 5}));
+    REQUIRE_FALSE(CommandCenter::disjoint({0, 1, 2}, {2, 3, 4}));
+    REQUIRE_FALSE(CommandCenter::disjoint({5}, {1, 3, 5, 7}));
+    REQUIRE(CommandCenter::disjoint({}, {1, 2, 3}));
+    REQUIRE(CommandCenter::disjoint({1, 2, 3}, {}));
+    REQUIRE(CommandCenter::disjoint({}, {}));
+}

@@ -32,7 +32,7 @@ enum class CommandType {
     return_home,
 };
 
-enum class CommandStatus { queued, executing, completed, failed };
+enum class CommandStatus { queued, executing, completed, failed, aborted };
 enum class CommandTargetKind { all, group, selection, single };
 
 struct CommandTarget {
@@ -84,6 +84,15 @@ public:
         std::span<const std::size_t> selection,
         std::size_t drone_count, double simulation_time);
     void tick(ISwarmControl& simulation, double simulation_time);
+
+    void abort_all(ISwarmControl& simulation, double simulation_time);
+    [[nodiscard]] bool abort(std::uint64_t id, ISwarmControl& simulation,
+                             double simulation_time);
+
+    // Both index vectors come from resolve() and are sorted and unique.
+    [[nodiscard]] static bool disjoint(
+        const std::vector<std::size_t>& lhs,
+        const std::vector<std::size_t>& rhs) noexcept;
 
     [[nodiscard]] GroupRegistry& groups() noexcept { return groups_; }
     [[nodiscard]] const GroupRegistry& groups() const noexcept { return groups_; }
