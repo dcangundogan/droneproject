@@ -15,6 +15,7 @@
 #include <cstring>
 #include <limits>
 #include <optional>
+#include <string>
 
 namespace drone::render {
 namespace {
@@ -32,6 +33,12 @@ constexpr std::array<CommandType, 7> formation_types{
     CommandType::formation_rings};
 constexpr const char* formation_labels[] = {
     "Grid", "Circle", "V", "Column", "Arrow", "Helix", "Rings"};
+
+// Feedback ages on the operator's clock, not the simulation's. Sim time stops
+// while the run is paused, which would pin a message on screen for ever, and
+// runs at 4x, which would give eight seconds of reading time in two. It is also
+// the only clock available when there is no live source at all.
+[[nodiscard]] double feedback_now() noexcept { return ImGui::GetTime(); }
 
 ImVec4 status_color(CommandStatus status) {
     if (status == CommandStatus::completed) return {0.25F, 0.82F, 0.55F, 1.0F};
@@ -120,11 +127,30 @@ void GcsPanel::draw_target_picker(
     draw_target_banner(live, selection, active_target());
 }
 
+void GcsPanel::draw_feedback(GcsSection section) const {
+    const double now = feedback_now();
+    for (const FeedbackEntry* entry : feedback_.visible(section, now)) {
+        ImU32 colour = IM_COL32(200, 200, 200, 255);
+        if (entry->severity == FeedbackSeverity::success) {
+            colour = IM_COL32(120, 200, 120, 255);
+        } else if (entry->severity == FeedbackSeverity::warning) {
+            colour = IM_COL32(220, 180, 80, 255);
+        } else if (entry->severity == FeedbackSeverity::error) {
+            colour = IM_COL32(220, 90, 90, 255);
+        }
+        ImGui::PushStyleColor(ImGuiCol_Text, colour);
+        ImGui::TextUnformatted(entry->text.c_str());
+        ImGui::PopStyleColor();
+    }
+}
+
 void GcsPanel::issue(
     LiveSource* live, const SelectionState& selection, CommandTarget target,
-    CommandType type, CommandParameters parameters) {
+    GcsSection section, CommandType type, CommandParameters parameters) {
+    const double now = feedback_now();
     if (live == nullptr) {
-        std::snprintf(message_.data(), message_.size(), "No live simulation");
+        feedback_.push({now, FeedbackSeverity::error, section,
+                        "No live simulation"});
         return;
     }
     CommandRequest request{type, target, parameters};
@@ -135,10 +161,21 @@ void GcsPanel::issue(
     }
     const auto id = live->issue_command(request, selection.indices());
     if (id.has_value()) {
-        std::snprintf(message_.data(), message_.size(), "Queued command %llu",
-                      static_cast<unsigned long long>(*id));
+        // CommandCenter::issue appends the record before returning the id, so
+        // the back of the history is this order and its resolved drone count.
+        const std::size_t affected =
+            live->command_center().history().back().affected_count;
+        feedback_.push({now, FeedbackSeverity::success, section,
+                        std::string(CommandCenter::type_name(type)) +
+                            " ordered, " + std::to_string(affected) + " drones"});
+    } else if (!live->commands_available()) {
+        // issue_command refuses for two different reasons and the operator
+        // needs to know which: waiting will not help with the first.
+        feedback_.push({now, FeedbackSeverity::error, section,
+                        "This source cannot accept commands"});
     } else {
-        std::snprintf(message_.data(), message_.size(), "Command queue is full");
+        feedback_.push({now, FeedbackSeverity::error, section,
+                        "Command queue is full - abort or wait"});
     }
 }
 
@@ -185,33 +222,37 @@ void GcsPanel::draw_swarm_commands(
     ImGui::SetNextItemWidth(95.0F);
     ImGui::InputFloat("Takeoff altitude", &takeoff_altitude_, 0.5F, 2.0F, "%.1f m");
     if (ImGui::Button("Take off")) {
-        issue(live, selection, target, CommandType::takeoff,
+        issue(live, selection, target, GcsSection::swarm, CommandType::takeoff,
               {.value = takeoff_altitude_});
     }
     ImGui::SameLine();
-    if (ImGui::Button("Land")) issue(live, selection, target, CommandType::land);
+    if (ImGui::Button("Land")) {
+        issue(live, selection, target, GcsSection::swarm, CommandType::land);
+    }
     ImGui::SameLine();
-    if (ImGui::Button("Hold")) issue(live, selection, target, CommandType::hold);
+    if (ImGui::Button("Hold")) {
+        issue(live, selection, target, GcsSection::swarm, CommandType::hold);
+    }
     if (ImGui::Button("Return home")) {
-        issue(live, selection, target, CommandType::return_home);
+        issue(live, selection, target, GcsSection::swarm, CommandType::return_home);
     }
 
     draw_target_banner(live, selection, target);
     ImGui::InputFloat3("Move XYZ", move_target_.data(), "%.1f");
     if (ImGui::Button("Move to target")) {
-        issue(live, selection, target, CommandType::move_to,
+        issue(live, selection, target, GcsSection::swarm, CommandType::move_to,
               {.x = move_target_[0], .y = move_target_[1], .z = move_target_[2]});
     }
     ImGui::SetNextItemWidth(95.0F);
     ImGui::InputFloat("Altitude", &altitude_, 0.5F, 2.0F, "%.1f m");
     if (ImGui::Button("Set altitude")) {
-        issue(live, selection, target, CommandType::set_altitude,
+        issue(live, selection, target, GcsSection::swarm, CommandType::set_altitude,
               {.value = altitude_});
     }
     ImGui::SetNextItemWidth(95.0F);
     ImGui::InputFloat("Speed limit", &speed_limit_, 0.25F, 1.0F, "%.2f m/s");
     if (ImGui::Button("Set speed")) {
-        issue(live, selection, target, CommandType::set_speed,
+        issue(live, selection, target, GcsSection::swarm, CommandType::set_speed,
               {.value = speed_limit_});
     }
 
@@ -219,12 +260,12 @@ void GcsPanel::draw_swarm_commands(
     ImGui::Combo("Formation", &formation_index_, formation_labels, 7);
     ImGui::InputFloat("Spacing / radius", &formation_parameter_, 0.5F, 2.0F);
     if (ImGui::Button("Change formation")) {
-        issue(live, selection, target,
+        issue(live, selection, target, GcsSection::swarm,
               formation_types[static_cast<std::size_t>(formation_index_)],
               {.value = formation_parameter_});
     }
     ImGui::EndDisabled();
-    if (message_[0] != '\0') ImGui::TextDisabled("%s", message_.data());
+    draw_feedback(GcsSection::swarm);
 }
 
 void GcsPanel::draw_groups(LiveSource* live, SelectionState& selection) {
@@ -430,8 +471,9 @@ void GcsPanel::draw_mission(
                     local, {canvas.x, canvas.y});
                 if (!mission_.append({world.x, world.y,
                                       waypoint_altitude_, waypoint_speed_})) {
-                    std::snprintf(message_.data(), message_.size(),
-                                  "Waypoint is invalid or mission is full");
+                    feedback_.push({feedback_now(), FeedbackSeverity::warning,
+                                    GcsSection::mission,
+                                    "Waypoint is invalid or mission is full"});
                 }
             } else {
                 const float normalized_x = local.x / canvas.x;
@@ -509,12 +551,16 @@ void GcsPanel::draw_mission(
         auto ids = live->issue_mission(mission_, active_target(), selection.indices());
         if (ids.has_value()) {
             mission_command_ids_ = std::move(*ids);
-            std::snprintf(message_.data(), message_.size(),
-                          "Queued %zu waypoints as %zu gated commands",
-                          mission_.waypoints().size(), mission_command_ids_.size());
+            feedback_.push({feedback_now(), FeedbackSeverity::success,
+                            GcsSection::mission,
+                            std::to_string(mission_.waypoints().size()) +
+                                " waypoints ordered as " +
+                                std::to_string(mission_command_ids_.size()) +
+                                " gated commands"});
         } else {
-            std::snprintf(message_.data(), message_.size(),
-                          "Mission queue has insufficient capacity");
+            feedback_.push({feedback_now(), FeedbackSeverity::error,
+                            GcsSection::mission,
+                            "Mission queue has insufficient capacity"});
         }
     }
     ImGui::EndDisabled();
@@ -530,7 +576,7 @@ void GcsPanel::draw_mission(
         ImGui::Text("Mission progress %zu / %zu commands", completed,
                     mission_command_ids_.size());
     }
-    if (message_[0] != '\0') ImGui::TextDisabled("%s", message_.data());
+    draw_feedback(GcsSection::mission);
 }
 
 void GcsPanel::draw_telemetry(const LiveSource* live) {
@@ -602,8 +648,8 @@ void GcsPanel::draw_events(
     if (!live->command_recording()) {
         if (ImGui::Button("Start recording")) {
             if (!live->start_command_recording(command_sidecar_path_.data())) {
-                std::snprintf(message_.data(), message_.size(), "%s",
-                              live->command_io_error().c_str());
+                feedback_.push({feedback_now(), FeedbackSeverity::error,
+                                GcsSection::events, live->command_io_error()});
             }
         }
     } else {
@@ -615,15 +661,15 @@ void GcsPanel::draw_events(
     ImGui::SameLine();
     if (ImGui::Button("Replay sidecar")) {
         if (!live->load_command_playback(command_sidecar_path_.data())) {
-            std::snprintf(message_.data(), message_.size(), "%s",
-                          live->command_io_error().c_str());
+            feedback_.push({feedback_now(), FeedbackSeverity::error,
+                            GcsSection::events, live->command_io_error()});
         }
     }
     if (live->command_playback_remaining() != 0U) {
         ImGui::TextDisabled("Playback commands remaining: %zu",
                             live->command_playback_remaining());
     }
-    if (message_[0] != '\0') ImGui::TextDisabled("%s", message_.data());
+    draw_feedback(GcsSection::events);
 
     ImGui::SeparatorText("Operational events");
     const BoundedEventLog& events = live->events();
@@ -724,6 +770,7 @@ void GcsPanel::draw(
         case 2:
             ImGui::Text("Selection %zu", selection.indices().size());
             draw_groups(live, selection);
+            draw_feedback(GcsSection::drones);
             break;
         case 3:
             draw_mission(live, replay, selection, tactical_map, world_size);
@@ -770,31 +817,36 @@ void GcsPanel::draw_drone_controls(
     const bool enabled = live != nullptr;
     ImGui::BeginDisabled(!enabled);
     if (ImGui::Button("Take off##drone")) {
-        issue(live, selection, target, CommandType::takeoff,
+        issue(live, selection, target, GcsSection::drones, CommandType::takeoff,
               {.value = takeoff_altitude_});
     }
     ImGui::SameLine();
-    if (ImGui::Button("Land##drone")) issue(live, selection, target, CommandType::land);
+    if (ImGui::Button("Land##drone")) {
+        issue(live, selection, target, GcsSection::drones, CommandType::land);
+    }
     ImGui::SameLine();
-    if (ImGui::Button("Hold##drone")) issue(live, selection, target, CommandType::hold);
+    if (ImGui::Button("Hold##drone")) {
+        issue(live, selection, target, GcsSection::drones, CommandType::hold);
+    }
     if (ImGui::Button("Return home##drone")) {
-        issue(live, selection, target, CommandType::return_home);
+        issue(live, selection, target, GcsSection::drones, CommandType::return_home);
     }
     ImGui::SetNextItemWidth(100.0F);
     ImGui::InputFloat("Altitude##drone", &altitude_, 0.5F, 2.0F, "%.1f");
     ImGui::SameLine();
     if (ImGui::Button("Set##altitude")) {
-        issue(live, selection, target, CommandType::set_altitude,
+        issue(live, selection, target, GcsSection::drones, CommandType::set_altitude,
               {.value = altitude_});
     }
     ImGui::SetNextItemWidth(100.0F);
     ImGui::InputFloat("Speed##drone", &speed_limit_, 0.25F, 1.0F, "%.2f");
     ImGui::SameLine();
     if (ImGui::Button("Set##speed")) {
-        issue(live, selection, target, CommandType::set_speed,
+        issue(live, selection, target, GcsSection::drones, CommandType::set_speed,
               {.value = speed_limit_});
     }
     ImGui::EndDisabled();
+    draw_feedback(GcsSection::drones);
 }
 
 }  // namespace drone::render

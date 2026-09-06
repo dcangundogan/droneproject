@@ -2,6 +2,7 @@
 
 #include "control/command_center.hpp"
 #include "control/mission_plan.hpp"
+#include "render/gcs_feedback.hpp"
 #include "render/hud_layout.hpp"
 #include "render/tactical_map_model.hpp"
 
@@ -48,9 +49,13 @@ private:
     void draw_telemetry(const LiveSource* live);
     void draw_events(LiveSource* live, SelectionState& selection,
                      Camera& camera);
+    // The section is carried explicitly because the same helper serves the
+    // SWARM section and the drone inspector, and feedback that appears in a
+    // window the operator is not looking at is not feedback.
     void issue(LiveSource* live, const SelectionState& selection,
-               CommandTarget target, CommandType type,
+               CommandTarget target, GcsSection section, CommandType type,
                CommandParameters parameters = {});
+    void draw_feedback(GcsSection section) const;
 
     CommandTargetKind target_kind_ = CommandTargetKind::all;
     GroupId target_group_ = 0;
@@ -65,7 +70,6 @@ private:
     int formation_index_ = 0;
     int section_index_ = 0;
     std::size_t color_index_ = 0;
-    std::array<char, 96> message_{};
     std::array<char, 160> command_sidecar_path_{
         'c','o','m','m','a','n','d','-','s','e','s','s','i','o','n','.',
         'j','s','o','n','l','\0'};
@@ -79,6 +83,7 @@ private:
     float waypoint_altitude_ = 8.0F;
     float waypoint_speed_ = 5.0F;
     bool waypoint_add_mode_ = false;
+    FeedbackLog feedback_;
 };
 
 }  // namespace drone::render

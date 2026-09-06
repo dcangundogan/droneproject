@@ -374,6 +374,7 @@ if(DRONE_BUILD_TESTS)
         tests/test_instances.cpp
         tests/test_live_source.cpp
         tests/test_gcs_panel_state.cpp
+        tests/test_gcs_feedback.cpp
         tests/test_mission_plan.cpp
         tests/test_tactical_map.cpp
         tests/test_operations_monitor.cpp
