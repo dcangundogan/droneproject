@@ -133,6 +133,16 @@ std::optional<std::uint64_t> LiveSource::issue_command(
     return id;
 }
 
+void LiveSource::abort_all() {
+    if (simulation_ == nullptr) return;
+    command_center_.abort_all(*simulation_, sim_time_);
+}
+
+bool LiveSource::abort(std::uint64_t id) {
+    if (simulation_ == nullptr) return false;
+    return command_center_.abort(id, *simulation_, sim_time_);
+}
+
 std::optional<std::vector<std::uint64_t>> LiveSource::issue_mission(
     MissionPlan& mission, CommandTarget target,
     std::span<const std::size_t> selection) {

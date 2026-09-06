@@ -213,3 +213,14 @@ TEST_CASE("P3 CUDA per-drone inspection uses the completed snapshot",
 }
 
 #endif  // DRONE_HAS_CUDA_SIMULATION
+
+TEST_CASE("A1 LiveSource exposes cancellation without an ISwarmControl", "[a1][live]") {
+    drone::render::LiveSource live(16, drone::BackendKind::cpu_parallel);
+    const drone::CommandRequest move{
+        drone::CommandType::move_to, {drone::CommandTargetKind::all}, {30, 30, 8, 0}};
+    const auto id = live.issue_command(move, {});
+    REQUIRE(id.has_value());
+    live.advance(0.02);
+    live.abort_all();
+    REQUIRE(live.command_center().pending_count() == 0U);
+}

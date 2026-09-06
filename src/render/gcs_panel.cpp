@@ -127,7 +127,12 @@ void GcsPanel::issue(
         std::snprintf(message_.data(), message_.size(), "No live simulation");
         return;
     }
-    const CommandRequest request{type, target, parameters};
+    CommandRequest request{type, target, parameters};
+    // The two stopping verbs jump the queue and pre-empt an overlapping
+    // running order; everything else stays normal priority.
+    if (type == CommandType::hold || type == CommandType::land) {
+        request.priority = CommandPriority::immediate;
+    }
     const auto id = live->issue_command(request, selection.indices());
     if (id.has_value()) {
         std::snprintf(message_.data(), message_.size(), "Queued command %llu",
@@ -138,6 +143,16 @@ void GcsPanel::issue(
 }
 
 void GcsPanel::draw_global_controls(LiveSource* live, ReplaySource* replay) {
+    // Above the time controls, and in the section the panel opens on, so a
+    // running order can be stopped without first changing section.
+    if (live != nullptr) {
+        ImGui::SeparatorText("Emergency");
+        ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(160, 40, 40, 255));
+        if (ImGui::Button("ABORT ALL COMMANDS")) {
+            live->abort_all();
+        }
+        ImGui::PopStyleColor();
+    }
     ImGui::SeparatorText("Simulation controls");
     ImGui::TextDisabled("Global time control - not a swarm command");
     if (live != nullptr) {

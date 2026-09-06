@@ -44,6 +44,10 @@ public:
     [[nodiscard]] std::optional<std::uint64_t> issue_command(
         const CommandRequest& request,
         std::span<const std::size_t> selection);
+    // Cancellation runs through the Simulation LiveSource already owns, so a
+    // caller never needs an ISwarmControl& of its own.
+    void abort_all();
+    bool abort(std::uint64_t id);
     [[nodiscard]] std::optional<std::vector<std::uint64_t>> issue_mission(
         MissionPlan& mission, CommandTarget target,
         std::span<const std::size_t> selection);
