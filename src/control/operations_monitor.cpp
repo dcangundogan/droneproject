@@ -24,9 +24,20 @@ OperationsMonitor::OperationsMonitor(std::size_t drone_count)
       previous_crashed_(drone_count, 0U) {
 }
 
+bool OperationsMonitor::is_alert(OperationEventKind kind) noexcept {
+    return kind == OperationEventKind::crash ||
+           kind == OperationEventKind::crash_batch ||
+           kind == OperationEventKind::command_failed ||
+           kind == OperationEventKind::command_timeout;
+}
+
 void OperationsMonitor::emit(OperationEvent event) noexcept {
     event.sequence = next_event_sequence_++;
     events_.push(event);
+    // The alert lane is a copy, not a move: the main stream stays a complete
+    // chronological record and the operator keeps a lane that routine traffic
+    // cannot flood.
+    if (is_alert(event.kind)) alerts_.push(event);
 }
 
 void OperationsMonitor::collect_telemetry(const SwarmState& state) noexcept {
@@ -202,14 +213,17 @@ void OperationsMonitor::collect_commands(
 }
 
 void OperationsMonitor::collect_separation_event(double simulation_time) noexcept {
-    if (telemetry_.separation_warning_pairs == 0U ||
-        simulation_time + 1.0e-9 < next_separation_event_time_) {
-        return;
+    // Only the transition into a warning state is an event. Emitting every
+    // 2 s for as long as a pair stayed close turned a single sustained
+    // condition into an unbounded stream; the live pair count is telemetry,
+    // and the EVENTS section reads it straight from the snapshot.
+    const bool warning_now = telemetry_.separation_warning_pairs != 0U;
+    if (warning_now && !separation_warning_active_) {
+        emit({0, simulation_time, OperationEventKind::separation_warning,
+              EventSubjectKind::none, 0, telemetry_.separation_warning_pairs,
+              telemetry_.minimum_separation});
     }
-    emit({0, simulation_time, OperationEventKind::separation_warning,
-          EventSubjectKind::none, 0, telemetry_.separation_warning_pairs,
-          telemetry_.minimum_separation});
-    next_separation_event_time_ = simulation_time + 2.0;
+    separation_warning_active_ = warning_now;
 }
 
 void OperationsMonitor::update(

@@ -49,6 +49,9 @@ TEST_CASE("R8 live pause and speed control simulation time", "[r8][live]") {
 TEST_CASE("R8 LiveSource owns the CPU command boundary", "[r8][live]") {
     drone::render::LiveSource source(4, drone::BackendKind::cpu_parallel);
     REQUIRE(source.commands_available());
+    // The startup sequence targets every drone, so it is cleared first: this
+    // case is about the command boundary, not about queue ordering.
+    source.abort_all();
     const drone::CommandRequest request{
         drone::CommandType::set_speed,
         {drone::CommandTargetKind::single, 0, 2},
@@ -223,4 +226,47 @@ TEST_CASE("A1 LiveSource exposes cancellation without an ISwarmControl", "[a1][l
     live.advance(0.02);
     live.abort_all();
     REQUIRE(live.command_center().pending_count() == 0U);
+}
+
+TEST_CASE("A3 changing the default altitude leaves a command record", "[a3][live]") {
+    drone::render::LiveSource live(16, drone::BackendKind::cpu_parallel);
+    live.advance(0.02);
+    const std::size_t before = live.command_center().history().size();
+
+    live.set_default_altitude(14.0F);
+    live.advance(0.02);
+
+    REQUIRE(live.command_center().history().size() > before);
+    const auto& record = live.command_center().history().back();
+    REQUIRE(record.type == drone::CommandType::set_altitude);
+    REQUIRE(record.parameters.value == Catch::Approx(14.0F));
+}
+
+TEST_CASE("A3 a pack switch before the first tick re-arms the startup sequence",
+          "[a3][live]") {
+    // The startup altitude arrives before any drone has moved, so the queued
+    // startup sequence is replaced rather than corrected in flight.
+    drone::render::LiveSource live(16, drone::BackendKind::cpu_parallel);
+    live.set_default_altitude(12.0F);
+    REQUIRE(live.command_center().pending_count() == 2U);
+    const auto& history = live.command_center().history();
+    REQUIRE(history.size() == 4U);
+    REQUIRE(history[0].status == drone::CommandStatus::aborted);
+    REQUIRE(history[1].status == drone::CommandStatus::aborted);
+    REQUIRE(history[2].type == drone::CommandType::takeoff);
+    REQUIRE(history[2].parameters.value == Catch::Approx(12.0F));
+    REQUIRE(history[3].type == drone::CommandType::move_to);
+    REQUIRE(history[3].parameters.z == Catch::Approx(12.0F));
+}
+
+TEST_CASE("A3 startup is an issued command sequence, not a direct mutation",
+          "[a3][live]") {
+    drone::render::LiveSource live(16, drone::BackendKind::cpu_parallel);
+    REQUIRE(live.command_center().pending_count() == 2U);   // takeoff + waypoint
+    live.advance(0.02);
+    REQUIRE(live.command_center().history().size() >= 2U);
+    REQUIRE(live.command_center().history().front().type ==
+            drone::CommandType::takeoff);
+    REQUIRE(live.command_center().history().front().status ==
+            drone::CommandStatus::executing);
 }

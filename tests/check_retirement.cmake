@@ -2,8 +2,12 @@ if(NOT DEFINED SOURCE_DIR)
     message(FATAL_ERROR "SOURCE_DIR is required")
 endif()
 
+# Sorted, because the check below compares against a sorted glob.
+# dem_to_heightmap.py is a one-off asset converter: it produces a committed
+# heightmap and is never invoked by the build, the tests, or the runtime.
 set(expected_python_files
     "benchmark/plot_results.py"
+    "scripts/dem_to_heightmap.py"
     "scripts/diff_recordings.py"
     "scripts/export_golden_traces.py"
 )
@@ -22,8 +26,9 @@ list(SORT python_files)
 
 if(NOT python_files STREQUAL expected_python_files)
     message(FATAL_ERROR
-        "Phase 7 permits Python only for plotting, recording comparison, and "
-        "golden-trace export. Found: ${python_files}"
+        "Phase 7 permits Python only for plotting, recording comparison, "
+        "golden-trace export, and one-off asset conversion. Found: "
+        "${python_files}"
     )
 endif()
 

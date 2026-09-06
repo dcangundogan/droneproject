@@ -77,6 +77,9 @@ public:
     [[nodiscard]] const BoundedEventLog& events() const noexcept {
         return operations_.events();
     }
+    [[nodiscard]] const BoundedEventLog& alerts() const noexcept {
+        return operations_.alerts();
+    }
     [[nodiscard]] bool start_command_recording(
         const std::filesystem::path& path) noexcept;
     void stop_command_recording() noexcept;
@@ -96,6 +99,8 @@ private:
     // and on CUDA the most recent completed asynchronous readback. Null until
     // the first CUDA copy lands, so no render frame ever waits for one.
     [[nodiscard]] const SwarmState* inspection_state() const noexcept;
+    // Queues the takeoff-and-waypoint pair that brings the swarm up.
+    void issue_startup_sequence();
 
     std::unique_ptr<Simulation> simulation_;
     std::vector<Obstacle> obstacles_;

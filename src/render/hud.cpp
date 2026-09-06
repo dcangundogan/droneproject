@@ -583,7 +583,23 @@ Hud::Hud(Window& window, Profiler& profiler, SelectionState& selection,
     ImGui::GetStyle().ScaleAllSizes(content_scale_);
     ImFontConfig font_config;
     font_config.SizePixels = 13.0F * content_scale_;
-    io.Fonts->AddFontDefault(&font_config);
+    // The default ImGui atlas stops at Latin-1, so every Turkish label drew as
+    // a run of question marks. DejaVu Sans covers Latin Extended-A, which is
+    // where the dotless i and the cedilla-s live.
+    static const ImWchar ranges[] = {
+        0x0020, 0x00FF,   // Basic Latin + Latin-1 Supplement
+        0x0100, 0x017F,   // Latin Extended-A: the dotless i and s-cedilla
+        0,
+    };
+    const std::string font_path =
+        std::string(DRONE_ASSET_DIR) + "/fonts/DejaVuSans.ttf";
+    // A missing asset degrades to the previous behaviour rather than taking
+    // the renderer down with it.
+    if (io.Fonts->AddFontFromFileTTF(
+            font_path.c_str(), font_config.SizePixels, &font_config, ranges) ==
+        nullptr) {
+        io.Fonts->AddFontDefault(&font_config);
+    }
 
     if (!ImGui_ImplGlfw_InitForOpenGL(window.handle(), true)) {
         ImGui::DestroyContext();

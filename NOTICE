@@ -13,10 +13,18 @@ configuration, scripts, tests, and documentation authored in this repository.
 It does NOT cover:
 
   * Binary assets under `assets/` (meshes, HDRI, textures, heightmaps).
-    These were imported from a retired browser viewer and their upstream
-    origin, author, and license terms are not established. They are NOT
-    redistributed under Apache-2.0 and are NOT cleared for publication
-    figures. See `docs/asset-licenses.md`.
+    Except for the two cleared files listed in section 1.1 of
+    `docs/asset-licenses.md`, these were imported from a retired browser
+    viewer and their upstream origin, author, and license terms are not
+    established. They are NOT redistributed under Apache-2.0 and are NOT
+    cleared for publication figures.
+
+  * `assets/fonts/DejaVuSans.ttf`, the interface font. Bitstream Vera Fonts
+    Copyright (c) 2003 Bitstream, Inc.; DejaVu changes are in the public
+    domain; Arev-derived glyphs (c) Tavmjong Bah. Redistributed under the
+    Bitstream Vera permission notice, whose full text is
+    `assets/fonts/LICENSE_DEJAVU` and must travel with any distribution of
+    this font.
 
   * Third-party dependencies fetched at configure time through CPM and the
     vendored sources under `third_party/`. Each keeps its own upstream

@@ -5,6 +5,7 @@
 #include "sim/simulation.hpp"
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 
 namespace drone::render {
@@ -19,8 +20,23 @@ LiveSource::LiveSource(std::size_t count, BackendKind backend)
     // between current() and device_state(); execution no longer forks.
     simulation_ = std::make_unique<Simulation>(
         count, backend, NeighborSearch::spatial_grid);
-    simulation_->takeoff(default_altitude_);
-    simulation_->set_waypoint(80.0F, 80.0F, default_altitude_);
+    issue_startup_sequence();
+}
+
+void LiveSource::issue_startup_sequence() {
+    // Startup is a command sequence so it is recorded, gated and replayable
+    // like any operator action: the swarm still takes off and still converges
+    // on the same waypoint, but through the queue instead of a direct
+    // mutation, so every swarm state change originates from a CommandRecord.
+    CommandRequest takeoff{CommandType::takeoff, {CommandTargetKind::all}, {}};
+    takeoff.parameters.value = default_altitude_;
+    CommandRequest waypoint{CommandType::move_to, {CommandTargetKind::all}, {}};
+    waypoint.parameters.x = 80.0F;
+    waypoint.parameters.y = 80.0F;
+    waypoint.parameters.z = default_altitude_;
+    const std::array<CommandRequest, 2> startup{takeoff, waypoint};
+    static_cast<void>(
+        command_center_.issue_sequence(startup, {}, count_, sim_time_));
 }
 
 LiveSource::~LiveSource() = default;
@@ -107,9 +123,20 @@ void LiveSource::set_obstacles(std::vector<Obstacle> obstacles) {
 
 void LiveSource::set_default_altitude(float altitude) {
     default_altitude_ = std::max(altitude, 0.1F);
-    if (steps_ != 0) {
-        simulation_->takeoff(default_altitude_);
+    // Before the first tick nothing has executed yet, so the queued startup
+    // sequence is simply replaced with one carrying the new altitude rather
+    // than layering a correction on top of it.
+    if (steps_ == 0) {
+        command_center_.abort_all(*simulation_, sim_time_);
+        issue_startup_sequence();
+        return;
     }
+    // A pack switch is a swarm state change, so it goes through the queue like
+    // every other one: recorded, gated, and present in the command sidecar.
+    // set_altitude is the honest verb — the swarm is already airborne.
+    CommandRequest request{CommandType::set_altitude, {CommandTargetKind::all}, {}};
+    request.parameters.value = default_altitude_;
+    static_cast<void>(issue_command(request, {}));
 }
 
 void LiveSource::set_paused(bool paused) noexcept {
