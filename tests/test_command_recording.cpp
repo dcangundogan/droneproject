@@ -80,3 +80,42 @@ TEST_CASE("R10 malformed command sidecars cannot affect protocol-v1",
     REQUIRE_THROWS_AS(drone::load_command_sidecar(path), std::runtime_error);
     std::filesystem::remove(path);
 }
+
+TEST_CASE("A1 priority round-trips through the sidecar", "[a1][recording]") {
+    const std::filesystem::path path =
+        std::filesystem::temp_directory_path() / "a1-priority.jsonl";
+    std::filesystem::remove(path);
+
+    drone::GroupRegistry groups;
+    drone::CommandRequest request{
+        drone::CommandType::land, {drone::CommandTargetKind::all}, {},
+        drone::CommandPriority::immediate};
+    {
+        drone::CommandSidecarRecorder recorder(path);
+        recorder.record(request, {}, groups, 8, 1.0);
+        recorder.stop();
+    }
+
+    const std::vector<drone::RecordedCommand> loaded =
+        drone::load_command_sidecar(path);
+    REQUIRE(loaded.size() == 1U);
+    REQUIRE(loaded.front().request.priority == drone::CommandPriority::immediate);
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("A1 a sidecar without a priority field loads as normal", "[a1][recording]") {
+    const std::filesystem::path path =
+        std::filesystem::temp_directory_path() / "a1-legacy.jsonl";
+    {
+        std::ofstream out(path, std::ios::trunc);
+        // A line written before this change: no "priority" key. The envelope
+        // matches CommandSidecarRecorder::record as it stood at c1f5d01.
+        out << R"({"v":1,"kind":"command","t":1,"command":"land","target":"all")"
+               R"(,"drone":0,"x":0,"y":0,"z":0,"value":0,"indices":[]})" << '\n';
+    }
+    const std::vector<drone::RecordedCommand> loaded =
+        drone::load_command_sidecar(path);
+    REQUIRE(loaded.size() == 1U);
+    REQUIRE(loaded.front().request.priority == drone::CommandPriority::normal);
+    std::filesystem::remove(path);
+}

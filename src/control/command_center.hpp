@@ -34,6 +34,7 @@ enum class CommandType {
 
 enum class CommandStatus { queued, executing, completed, failed, aborted };
 enum class CommandTargetKind { all, group, selection, single };
+enum class CommandPriority { normal, immediate };
 
 struct CommandTarget {
     CommandTargetKind kind = CommandTargetKind::all;
@@ -52,6 +53,7 @@ struct CommandRequest {
     CommandType type = CommandType::hold;
     CommandTarget target;
     CommandParameters parameters;
+    CommandPriority priority = CommandPriority::normal;
 };
 
 struct CommandRecord {
@@ -113,6 +115,7 @@ private:
         CompletionGate gate;
         double timeout = 30.0;
         bool just_started = true;
+        CommandPriority priority = CommandPriority::normal;
     };
 
     [[nodiscard]] std::vector<std::size_t> resolve(

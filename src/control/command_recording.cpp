@@ -60,6 +60,15 @@ bool parse_type(std::string_view token, CommandType& type) noexcept {
     return false;
 }
 
+[[nodiscard]] std::string_view priority_token(CommandPriority priority) noexcept {
+    return priority == CommandPriority::immediate ? "immediate" : "normal";
+}
+
+[[nodiscard]] CommandPriority parse_priority(std::string_view token) noexcept {
+    return token == "immediate" ? CommandPriority::immediate
+                                : CommandPriority::normal;
+}
+
 std::vector<std::size_t> resolved_selection(
     const CommandRequest& request, std::span<const std::size_t> selection,
     const GroupRegistry& groups, std::size_t drone_count) {
@@ -120,6 +129,7 @@ RecordedCommand decode_line(std::string_view line, std::size_t line_number) {
     std::string kind;
     std::string type;
     std::string target;
+    std::string priority;
     if (!number_member(object, "v", version) || version != 1.0 ||
         !string_member(object, "kind", kind) || kind != "command" ||
         !number_member(object, "t", timestamp) || timestamp < 0.0 ||
@@ -145,6 +155,9 @@ RecordedCommand decode_line(std::string_view line, std::size_t line_number) {
     RecordedCommand result;
     result.timestamp = timestamp;
     result.request.type = parsed_type;
+    // Recordings written before priority existed carry no such key.
+    result.request.priority = string_member(object, "priority", priority)
+        ? parse_priority(priority) : CommandPriority::normal;
     result.request.parameters = {
         static_cast<float>(x), static_cast<float>(y),
         static_cast<float>(z), static_cast<float>(value)};
@@ -196,7 +209,9 @@ void CommandSidecarRecorder::record(
         std::ostringstream line;
         line << std::setprecision(std::numeric_limits<double>::max_digits10)
              << "{\"v\":1,\"kind\":\"command\",\"t\":" << simulation_time
-             << ",\"command\":\"" << type_token(request.type) << "\",\"target\":\""
+             << ",\"command\":\"" << type_token(request.type)
+             << "\",\"priority\":\"" << priority_token(request.priority)
+             << "\",\"target\":\""
              << (snapshot_target ? "selection" :
                  (request.target.kind == CommandTargetKind::single ? "single" : "all"))
              << "\",\"drone\":" << request.target.drone_index

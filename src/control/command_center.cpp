@@ -133,6 +133,7 @@ std::optional<std::uint64_t> CommandCenter::issue(
     PendingCommand pending;
     pending.id = next_id_++;
     pending.indices = resolve(request.target, selection, drone_count);
+    pending.priority = request.priority;
     configure_pending(pending, request.type, request.parameters);
 
     CommandRecord record;
@@ -195,6 +196,7 @@ std::optional<std::vector<std::uint64_t>> CommandCenter::issue_sequence(
         PendingCommand pending;
         pending.id = id;
         pending.indices = resolve(request.target, selection, drone_count);
+        pending.priority = request.priority;
         configure_pending(pending, request.type, request.parameters);
 
         CommandRecord record;
@@ -296,6 +298,22 @@ bool CommandCenter::abort(
 }
 
 void CommandCenter::tick(ISwarmControl& simulation, double simulation_time) {
+    // Taking only the first immediate command per tick keeps the loop's
+    // iterator valid and preserves issue order among several immediate ones.
+    for (auto it = pending_.begin(); it != pending_.end(); ++it) {
+        if (it->priority != CommandPriority::immediate) continue;
+        PendingCommand urgent = std::move(*it);
+        pending_.erase(it);
+        if (active_.has_value() && !disjoint(active_->indices, urgent.indices)) {
+            simulation.hold_position(active_->indices);
+            finish(*active_, CommandStatus::aborted, simulation_time,
+                   "pre-empted by an immediate command");
+            active_.reset();
+        }
+        pending_.push_front(std::move(urgent));
+        break;
+    }
+
     if (!active_.has_value()) {
         if (pending_.empty()) return;
         active_ = std::move(pending_.front());

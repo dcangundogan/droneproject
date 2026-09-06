@@ -215,3 +215,34 @@ TEST_CASE("A1 disjoint compares sorted unique index sets", "[a1][commands]") {
     REQUIRE(CommandCenter::disjoint({1, 2, 3}, {}));
     REQUIRE(CommandCenter::disjoint({}, {}));
 }
+
+TEST_CASE("A1 an immediate command pre-empts the running one", "[a1][commands]") {
+    drone::Simulation sim(8, drone::BackendKind::cpu_parallel,
+                          drone::NeighborSearch::spatial_grid);
+    drone::CommandCenter center;
+    const drone::CommandRequest move{
+        drone::CommandType::move_to, {drone::CommandTargetKind::all}, {40, 40, 8, 0},
+        drone::CommandPriority::normal};
+    const drone::CommandRequest stop{
+        drone::CommandType::hold, {drone::CommandTargetKind::all}, {},
+        drone::CommandPriority::immediate};
+
+    const auto moving = center.issue(move, {}, 8, 0.0);
+    REQUIRE(moving.has_value());
+    center.tick(sim, 0.0);
+
+    const auto holding = center.issue(stop, {}, 8, 1.0);
+    REQUIRE(holding.has_value());
+    center.tick(sim, 1.0);
+
+    const drone::CommandRecord* moved = nullptr;
+    const drone::CommandRecord* held = nullptr;
+    for (const auto& record : center.history()) {
+        if (record.id == *moving) moved = &record;
+        if (record.id == *holding) held = &record;
+    }
+    REQUIRE(moved != nullptr);
+    REQUIRE(held != nullptr);
+    REQUIRE(moved->status == drone::CommandStatus::aborted);
+    REQUIRE(held->status == drone::CommandStatus::executing);
+}
