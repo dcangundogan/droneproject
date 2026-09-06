@@ -9,7 +9,9 @@ namespace drone {
 namespace {
 
 bool terminal(CommandStatus status) noexcept {
-    return status == CommandStatus::completed || status == CommandStatus::failed;
+    return status == CommandStatus::completed ||
+           status == CommandStatus::failed ||
+           status == CommandStatus::aborted;
 }
 
 FormationKind formation_kind(CommandType type) {
@@ -304,7 +306,12 @@ void CommandCenter::tick(ISwarmControl& simulation, double simulation_time) {
         if (it->priority != CommandPriority::immediate) continue;
         PendingCommand urgent = std::move(*it);
         pending_.erase(it);
-        if (active_.has_value() && !disjoint(active_->indices, urgent.indices)) {
+        // An immediate command does not pre-empt another immediate one: two
+        // stop orders serialise in issue order rather than the second
+        // cancelling the first.
+        if (active_.has_value() &&
+            active_->priority != CommandPriority::immediate &&
+            !disjoint(active_->indices, urgent.indices)) {
             simulation.hold_position(active_->indices);
             finish(*active_, CommandStatus::aborted, simulation_time,
                    "pre-empted by an immediate command");

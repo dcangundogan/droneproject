@@ -246,3 +246,58 @@ TEST_CASE("A1 an immediate command pre-empts the running one", "[a1][commands]")
     REQUIRE(moved->status == drone::CommandStatus::aborted);
     REQUIRE(held->status == drone::CommandStatus::executing);
 }
+
+TEST_CASE("A1 an immediate command does not pre-empt another immediate one",
+          "[a1][commands]") {
+    drone::Simulation sim(8, drone::BackendKind::cpu_parallel,
+                          drone::NeighborSearch::spatial_grid);
+    drone::CommandCenter center;
+    const drone::CommandRequest stop{
+        drone::CommandType::hold, {drone::CommandTargetKind::all}, {},
+        drone::CommandPriority::immediate};
+
+    const auto find = [&center](std::uint64_t id) -> const drone::CommandRecord* {
+        for (const auto& record : center.history()) {
+            if (record.id == id) return &record;
+        }
+        return nullptr;
+    };
+
+    const auto first = center.issue(stop, {}, 8, 0.0);
+    REQUIRE(first.has_value());
+    center.tick(sim, 0.0);              // promotes and executes the first
+
+    const auto second = center.issue(stop, {}, 8, 1.0);
+    REQUIRE(second.has_value());
+    center.tick(sim, 1.0);
+
+    // Two stop orders serialise in issue order; the second must not cancel
+    // the first, which is already holding the drones it was given.
+    REQUIRE(find(*first) != nullptr);
+    REQUIRE(find(*second) != nullptr);
+    REQUIRE(find(*first)->status != drone::CommandStatus::aborted);
+    REQUIRE(find(*second)->status == drone::CommandStatus::queued);
+
+    center.tick(sim, 2.0);
+    REQUIRE(find(*second)->status == drone::CommandStatus::executing);
+}
+
+TEST_CASE("A1 aborted commands do not wedge the bounded history",
+          "[a1][commands]") {
+    drone::Simulation sim(2, drone::BackendKind::cpu_parallel,
+                          drone::NeighborSearch::spatial_grid);
+    drone::CommandCenter center;
+    const drone::CommandRequest hold{
+        drone::CommandType::hold, {drone::CommandTargetKind::all}, {}};
+
+    // An aborted record is terminal, so it must be evictable once the history
+    // bound is reached. Otherwise cancellation permanently jams issue().
+    for (std::size_t index = 0;
+         index < drone::CommandCenter::maximum_history + 10; ++index) {
+        const auto id = center.issue(hold, {}, 2, static_cast<double>(index));
+        REQUIRE(id.has_value());
+        REQUIRE(center.abort(*id, sim, static_cast<double>(index)));
+    }
+    REQUIRE(center.history().size() == drone::CommandCenter::maximum_history);
+    REQUIRE(center.history().back().status == drone::CommandStatus::aborted);
+}
