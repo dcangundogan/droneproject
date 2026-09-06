@@ -224,3 +224,26 @@ TEST_CASE("A1 LiveSource exposes cancellation without an ISwarmControl", "[a1][l
     live.abort_all();
     REQUIRE(live.command_center().pending_count() == 0U);
 }
+
+TEST_CASE("A3 changing the default altitude leaves a command record", "[a3][live]") {
+    drone::render::LiveSource live(16, drone::BackendKind::cpu_parallel);
+    live.advance(0.02);
+    const std::size_t before = live.command_center().history().size();
+
+    live.set_default_altitude(14.0F);
+    live.advance(0.02);
+
+    REQUIRE(live.command_center().history().size() > before);
+    const auto& record = live.command_center().history().back();
+    REQUIRE(record.type == drone::CommandType::set_altitude);
+    REQUIRE(record.parameters.value == Catch::Approx(14.0F));
+}
+
+TEST_CASE("A3 a pack switch before the first tick only arms the altitude",
+          "[a3][live]") {
+    // The startup altitude arrives before any drone has moved, so there is no
+    // state change to gate and nothing should reach the queue.
+    drone::render::LiveSource live(16, drone::BackendKind::cpu_parallel);
+    live.set_default_altitude(12.0F);
+    REQUIRE(live.command_center().history().empty());
+}

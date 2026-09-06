@@ -107,9 +107,15 @@ void LiveSource::set_obstacles(std::vector<Obstacle> obstacles) {
 
 void LiveSource::set_default_altitude(float altitude) {
     default_altitude_ = std::max(altitude, 0.1F);
-    if (steps_ != 0) {
-        simulation_->takeoff(default_altitude_);
-    }
+    // Before the first tick the swarm has not moved yet, so there is nothing to
+    // gate: the altitude is only armed for the startup sequence.
+    if (steps_ == 0) return;
+    // A pack switch is a swarm state change, so it goes through the queue like
+    // every other one: recorded, gated, and present in the command sidecar.
+    // set_altitude is the honest verb — the swarm is already airborne.
+    CommandRequest request{CommandType::set_altitude, {CommandTargetKind::all}, {}};
+    request.parameters.value = default_altitude_;
+    static_cast<void>(issue_command(request, {}));
 }
 
 void LiveSource::set_paused(bool paused) noexcept {
