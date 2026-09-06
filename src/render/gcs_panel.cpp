@@ -687,6 +687,55 @@ void GcsPanel::draw_telemetry(const LiveSource* live) {
     ImGui::TextDisabled("CSV profiler stage: telemetry.");
 }
 
+void GcsPanel::draw_event_row(
+    const OperationEvent& event, LiveSource* live,
+    SelectionState& selection, Camera& camera) {
+    ImGui::PushID(static_cast<int>(event.sequence));
+    const bool warning =
+        event.kind == OperationEventKind::command_failed ||
+        event.kind == OperationEventKind::command_timeout ||
+        event.kind == OperationEventKind::crash ||
+        event.kind == OperationEventKind::crash_batch ||
+        event.kind == OperationEventKind::separation_warning;
+    ImGui::TextColored(
+        warning ? ImVec4(1.0F, 0.48F, 0.30F, 1.0F)
+                : ImVec4(0.35F, 0.82F, 0.62F, 1.0F),
+        "%.2f  %s", event.timestamp, operation_event_name(event.kind));
+    if (event.kind == OperationEventKind::separation_warning) {
+        ImGui::TextDisabled("%zu violating pairs | minimum %.3f m",
+                            event.count, event.value);
+    } else if (event.kind == OperationEventKind::crash_batch) {
+        ImGui::TextDisabled("%zu drones (aggregated)", event.count);
+    } else if (event.kind == OperationEventKind::transition_phase) {
+        constexpr const char* phases[]{"none", "elevate", "move", "descend"};
+        const std::size_t phase = std::min<std::size_t>(event.subject_id, 3U);
+        ImGui::TextDisabled("Phase %s", phases[phase]);
+    } else if (event.subject_kind == EventSubjectKind::group) {
+        ImGui::TextDisabled("Group %llu | %zu drones",
+            static_cast<unsigned long long>(event.subject_id), event.count);
+    } else if (event.subject_kind == EventSubjectKind::command) {
+        ImGui::TextDisabled("Command %llu | %zu drones",
+            static_cast<unsigned long long>(event.subject_id), event.count);
+    }
+    if (event.subject_kind == EventSubjectKind::drone &&
+        event.subject_id < live->count()) {
+        const std::size_t drone = static_cast<std::size_t>(event.subject_id);
+        if (ImGui::Selectable("Select drone", selection.contains(drone))) {
+            selection.select_only(drone);
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Focus")) {
+            selection.select_only(drone);
+            const auto telemetry = live->drone(drone);
+            if (telemetry.has_value()) {
+                camera.focus({telemetry->x, telemetry->y, telemetry->z});
+            }
+        }
+    }
+    ImGui::Separator();
+    ImGui::PopID();
+}
+
 void GcsPanel::draw_events(
     LiveSource* live, SelectionState& selection, Camera& camera) {
     if (live == nullptr) {
@@ -722,6 +771,44 @@ void GcsPanel::draw_events(
     }
     draw_feedback(GcsSection::events);
 
+    // The pair count is telemetry, not an event: it is true right now whether
+    // or not anything was logged, so it belongs on screen rather than in a
+    // stream that would otherwise repeat it forever.
+    const TelemetrySnapshot& telemetry = live->telemetry();
+    if (telemetry.separation_warning_pairs != 0U) {
+        ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(220, 180, 80, 255));
+        ImGui::Text("Separation < %.1f m: %zu pairs (min %.2f m)",
+                    static_cast<double>(
+                        OperationsMonitor::separation_warning_distance),
+                    telemetry.separation_warning_pairs,
+                    static_cast<double>(telemetry.minimum_separation));
+        ImGui::PopStyleColor();
+    }
+
+    ImGui::SeparatorText("Alerts");
+    const BoundedEventLog& alerts = live->alerts();
+    if (alerts.size() == 0U) {
+        ImGui::TextDisabled("No crashes, failures or timeouts");
+    } else {
+        ImGui::Text("Alert lane %zu / %zu", alerts.size(),
+                    BoundedEventLog::maximum_events);
+        ImGui::BeginChild("event-alerts", ImVec2(0.0F, 120.0F),
+                          ImGuiChildFlags_Borders);
+        ImGuiListClipper alert_clipper;
+        alert_clipper.Begin(static_cast<int>(alerts.size()));
+        while (alert_clipper.Step()) {
+            for (int row = alert_clipper.DisplayStart;
+                 row < alert_clipper.DisplayEnd; ++row) {
+                const OperationEvent* alert = alerts.newest(
+                    static_cast<std::size_t>(row));
+                if (alert != nullptr) {
+                    draw_event_row(*alert, live, selection, camera);
+                }
+            }
+        }
+        ImGui::EndChild();
+    }
+
     ImGui::SeparatorText("Operational events");
     const BoundedEventLog& events = live->events();
     ImGui::Text("Bounded stream %zu / %zu", events.size(),
@@ -734,51 +821,7 @@ void GcsPanel::draw_events(
         for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
             const OperationEvent* event = events.newest(
                 static_cast<std::size_t>(row));
-            if (event == nullptr) continue;
-            ImGui::PushID(static_cast<int>(event->sequence));
-            const bool warning =
-                event->kind == OperationEventKind::command_failed ||
-                event->kind == OperationEventKind::command_timeout ||
-                event->kind == OperationEventKind::crash ||
-                event->kind == OperationEventKind::crash_batch ||
-                event->kind == OperationEventKind::separation_warning;
-            ImGui::TextColored(
-                warning ? ImVec4(1.0F, 0.48F, 0.30F, 1.0F)
-                        : ImVec4(0.35F, 0.82F, 0.62F, 1.0F),
-                "%.2f  %s", event->timestamp, operation_event_name(event->kind));
-            if (event->kind == OperationEventKind::separation_warning) {
-                ImGui::TextDisabled("%zu violating pairs | minimum %.3f m",
-                                    event->count, event->value);
-            } else if (event->kind == OperationEventKind::crash_batch) {
-                ImGui::TextDisabled("%zu drones (aggregated)", event->count);
-            } else if (event->kind == OperationEventKind::transition_phase) {
-                constexpr const char* phases[]{"none", "elevate", "move", "descend"};
-                const std::size_t phase = std::min<std::size_t>(event->subject_id, 3U);
-                ImGui::TextDisabled("Phase %s", phases[phase]);
-            } else if (event->subject_kind == EventSubjectKind::group) {
-                ImGui::TextDisabled("Group %llu | %zu drones",
-                    static_cast<unsigned long long>(event->subject_id), event->count);
-            } else if (event->subject_kind == EventSubjectKind::command) {
-                ImGui::TextDisabled("Command %llu | %zu drones",
-                    static_cast<unsigned long long>(event->subject_id), event->count);
-            }
-            if (event->subject_kind == EventSubjectKind::drone &&
-                event->subject_id < live->count()) {
-                const std::size_t drone = static_cast<std::size_t>(event->subject_id);
-                if (ImGui::Selectable("Select drone", selection.contains(drone))) {
-                    selection.select_only(drone);
-                }
-                ImGui::SameLine();
-                if (ImGui::SmallButton("Focus")) {
-                    selection.select_only(drone);
-                    const auto telemetry = live->drone(drone);
-                    if (telemetry.has_value()) {
-                        camera.focus({telemetry->x, telemetry->y, telemetry->z});
-                    }
-                }
-            }
-            ImGui::Separator();
-            ImGui::PopID();
+            if (event != nullptr) draw_event_row(*event, live, selection, camera);
         }
     }
     ImGui::EndChild();

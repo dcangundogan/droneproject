@@ -89,6 +89,16 @@ public:
         return events_;
     }
     [[nodiscard]] BoundedEventLog& events() noexcept { return events_; }
+    // A second, narrower lane. Both logs are 256 entries, so a swarm flying
+    // in sustained proximity used to push a crash out of the only log there
+    // was. Crashes, failures and timeouts land here as well as in events_,
+    // and nothing that can repeat per tick ever does.
+    [[nodiscard]] const BoundedEventLog& alerts() const noexcept {
+        return alerts_;
+    }
+    // Test-only seams: the production path fills both logs through emit().
+    [[nodiscard]] BoundedEventLog& events_for_test() noexcept { return events_; }
+    [[nodiscard]] BoundedEventLog& alerts_for_test() noexcept { return alerts_; }
 
 private:
     struct SeenCommand {
@@ -97,6 +107,7 @@ private:
     };
 
     void emit(OperationEvent event) noexcept;
+    [[nodiscard]] static bool is_alert(OperationEventKind kind) noexcept;
     void collect_telemetry(const SwarmState& state) noexcept;
     void collect_crashes(const SwarmState& state, double simulation_time) noexcept;
     void collect_transition(int transition_phase, double simulation_time) noexcept;
@@ -109,10 +120,11 @@ private:
     std::size_t seen_command_count_ = 0;
     TelemetrySnapshot telemetry_;
     BoundedEventLog events_;
+    BoundedEventLog alerts_;
     std::uint64_t next_event_sequence_ = 1;
     int previous_transition_phase_ = 0;
     bool transition_initialized_ = false;
-    double next_separation_event_time_ = 0.0;
+    bool separation_warning_active_ = false;
 };
 
 [[nodiscard]] const char* operation_event_name(OperationEventKind kind) noexcept;

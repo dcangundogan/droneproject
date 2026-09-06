@@ -154,3 +154,85 @@ TEST_CASE("R10 telemetry refresh reuses preallocated storage",
     const std::size_t allocations = drone::test::end_allocation_probe();
     REQUIRE(allocations == 0);
 }
+
+TEST_CASE("A4 sustained separation warnings cannot evict a crash", "[a4][events]") {
+    drone::OperationsMonitor monitor(64);
+    monitor.alerts_for_test().push(
+        {0, 1.0, drone::OperationEventKind::crash,
+         drone::EventSubjectKind::drone, 7, 1, 0.0F, {}});
+
+    for (std::size_t i = 0; i < drone::BoundedEventLog::maximum_events * 2U; ++i) {
+        monitor.events_for_test().push(
+            {0, 2.0, drone::OperationEventKind::separation_warning,
+             drone::EventSubjectKind::none, 0, 3, 1.2F, {}});
+    }
+
+    REQUIRE(monitor.alerts().size() == 1U);
+    REQUIRE(monitor.alerts().newest(0)->kind == drone::OperationEventKind::crash);
+}
+
+TEST_CASE("A4 a sustained proximity emits one event, not a stream",
+          "[a4][events]") {
+    auto state = telemetry_state(64);
+    for (std::size_t index = 0; index < state.size(); ++index) {
+        state.x[index] = static_cast<float>(index) * 20.0F;
+        state.y[index] = 0.0F;
+    }
+    state.x[1] = state.x[0] + 0.5F;
+
+    drone::OperationsMonitor monitor(state.size());
+    double now = 0.0;
+    for (int tick = 0; tick < 40; ++tick, now += 0.25) {
+        monitor.update(state, now, 0, {});
+    }
+    REQUIRE(monitor.telemetry().separation_warning_pairs == 1U);
+    REQUIRE(monitor.events().size() == 1U);
+    REQUIRE(monitor.events().newest(0)->kind ==
+            drone::OperationEventKind::separation_warning);
+
+    // Leaving and re-entering the warning state is a new event: the log
+    // records transitions, so a condition that clears and returns is visible.
+    state.x[1] = state.x[0] + 20.0F;
+    monitor.update(state, now, 0, {});
+    now += 0.25;
+    REQUIRE(monitor.telemetry().separation_warning_pairs == 0U);
+    REQUIRE(monitor.events().size() == 1U);
+
+    state.x[1] = state.x[0] + 0.5F;
+    monitor.update(state, now, 0, {});
+    REQUIRE(monitor.events().size() == 2U);
+}
+
+TEST_CASE("A4 crashes and command failures reach the alert lane", "[a4][events]") {
+    auto state = telemetry_state(8);
+    for (std::size_t index = 0; index < state.size(); ++index) {
+        state.x[index] = static_cast<float>(index) * 20.0F;
+    }
+    drone::OperationsMonitor monitor(state.size());
+    monitor.update(state, 0.0, 0, {});
+    REQUIRE(monitor.alerts().size() == 0U);
+
+    state.crashed[3] = 1U;
+    monitor.update(state, 0.25, 0, {});
+    REQUIRE(monitor.alerts().size() == 1U);
+    REQUIRE(monitor.alerts().newest(0)->kind == drone::OperationEventKind::crash);
+
+    // A gate that completed is not an alert, and neither is a phase change.
+    std::deque<drone::CommandRecord> history;
+    drone::CommandRecord completed;
+    completed.id = 1;
+    completed.status = drone::CommandStatus::completed;
+    history.push_back(completed);
+    monitor.update(state, 0.5, 0, history);
+    REQUIRE(monitor.alerts().size() == 1U);
+
+    drone::CommandRecord failed;
+    failed.id = 2;
+    failed.status = drone::CommandStatus::failed;
+    failed.failure = "target resolved to no drones";
+    history.push_back(failed);
+    monitor.update(state, 0.75, 0, history);
+    REQUIRE(monitor.alerts().size() == 2U);
+    REQUIRE(monitor.alerts().newest(0)->kind ==
+            drone::OperationEventKind::command_failed);
+}

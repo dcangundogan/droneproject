@@ -77,6 +77,9 @@ public:
     [[nodiscard]] const BoundedEventLog& events() const noexcept {
         return operations_.events();
     }
+    [[nodiscard]] const BoundedEventLog& alerts() const noexcept {
+        return operations_.alerts();
+    }
     [[nodiscard]] bool start_command_recording(
         const std::filesystem::path& path) noexcept;
     void stop_command_recording() noexcept;

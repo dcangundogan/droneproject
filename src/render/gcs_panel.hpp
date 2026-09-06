@@ -2,6 +2,7 @@
 
 #include "control/command_center.hpp"
 #include "control/mission_plan.hpp"
+#include "control/operations_monitor.hpp"
 #include "render/gcs_feedback.hpp"
 #include "render/hud_layout.hpp"
 #include "render/tactical_map_model.hpp"
@@ -43,6 +44,9 @@ private:
     void draw_swarm_commands(LiveSource* live, SelectionState& selection,
                              CommandTarget target);
     void draw_groups(LiveSource* live, SelectionState& selection);
+    // One row of the event stream, shared by the alert lane and the full log.
+    void draw_event_row(const OperationEvent& event, LiveSource* live,
+                        SelectionState& selection, Camera& camera);
     void report_group(double now, bool succeeded, std::string text,
                       const GroupRegistry& groups);
     void draw_history(const LiveSource* live) const;
