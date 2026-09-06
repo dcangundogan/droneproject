@@ -135,6 +135,7 @@ set(
     src/control/operations_monitor.cpp
     src/cpu/backend_cpu.cpp
     src/core/backend.cpp
+    src/core/geo.cpp
     src/core/ablation.cpp
     src/core/benchmark_statistics.cpp
     src/core/parity_gate.cpp
@@ -158,7 +159,9 @@ target_include_directories(
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src"
     PRIVATE "${picojson_SOURCE_DIR}"
 )
-target_link_libraries(swarm_core PUBLIC ixwebsocket::ixwebsocket)
+# glm is header-only; core/geo.cpp needs dvec3 and the scenario definition
+# in src/sim/scenario will too.
+target_link_libraries(swarm_core PUBLIC ixwebsocket::ixwebsocket glm::glm)
 target_compile_definitions(
     swarm_core PRIVATE
         DRONE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
@@ -385,6 +388,7 @@ if(DRONE_BUILD_TESTS)
         tests/test_seeded_initialization.cpp
         tests/test_metrics_recorder.cpp
         tests/test_run_metadata.cpp
+        tests/test_geo.cpp
     )
     if(DRONE_ENABLE_CUDA)
         target_sources(swarm_tests PRIVATE tests/test_cuda_kernels.cpp)
