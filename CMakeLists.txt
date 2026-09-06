@@ -424,7 +424,7 @@ if(DRONE_BUILD_TESTS)
             PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src"
             PRIVATE "${picojson_SOURCE_DIR}"
         )
-        target_link_libraries(p3_parity_core PUBLIC ixwebsocket::ixwebsocket)
+        target_link_libraries(p3_parity_core PUBLIC ixwebsocket::ixwebsocket glm::glm)
         target_sources(
             p3_parity_core PRIVATE ${P3_CUDA_SIMULATION_SOURCES})
         target_link_libraries(p3_parity_core PUBLIC CUDA::cudart)
