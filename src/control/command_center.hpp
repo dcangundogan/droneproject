@@ -102,7 +102,7 @@ public:
         return history_;
     }
     [[nodiscard]] std::size_t pending_count() const noexcept {
-        return pending_.size() + (active_.has_value() ? 1U : 0U);
+        return pending_.size() + active_.size();
     }
 
     [[nodiscard]] static std::string_view type_name(CommandType type) noexcept;
@@ -131,12 +131,16 @@ private:
                  CommandRecord& record);
     void finish(PendingCommand& pending, CommandStatus status,
                 double simulation_time, std::string failure = {});
+    // Removes from active_ every command whose record has left `executing`.
+    void drop_finished();
     [[nodiscard]] bool make_history_room() noexcept;
 
     GroupRegistry groups_;
     std::deque<CommandRecord> history_;
     std::deque<PendingCommand> pending_;
-    std::optional<PendingCommand> active_;
+    // One in-flight command per drone, not one globally: every command in
+    // active_ has an index set disjoint from all the others.
+    std::vector<PendingCommand> active_;
     std::uint64_t next_id_ = 1;
 };
 

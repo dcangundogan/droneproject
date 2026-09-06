@@ -301,3 +301,56 @@ TEST_CASE("A1 aborted commands do not wedge the bounded history",
     REQUIRE(center.history().size() == drone::CommandCenter::maximum_history);
     REQUIRE(center.history().back().status == drone::CommandStatus::aborted);
 }
+
+TEST_CASE("A1 disjoint targets execute concurrently", "[a1][commands]") {
+    drone::Simulation sim(8, drone::BackendKind::cpu_parallel,
+                          drone::NeighborSearch::spatial_grid);
+    drone::CommandCenter center;
+    const auto alpha = center.groups().create("Alpha");
+    const auto bravo = center.groups().create("Bravo");
+    REQUIRE(alpha.has_value());
+    REQUIRE(bravo.has_value());
+    REQUIRE(center.groups().assign(*alpha, std::array<std::size_t, 2>{0, 1}, 8));
+    REQUIRE(center.groups().assign(*bravo, std::array<std::size_t, 2>{4, 5}, 8));
+
+    drone::CommandRequest first{drone::CommandType::move_to, {}, {40, 40, 8, 0}};
+    first.target = {drone::CommandTargetKind::group, *alpha, 0};
+    drone::CommandRequest second{drone::CommandType::move_to, {}, {10, 10, 8, 0}};
+    second.target = {drone::CommandTargetKind::group, *bravo, 0};
+
+    const auto a = center.issue(first, {}, 8, 0.0);
+    const auto b = center.issue(second, {}, 8, 0.0);
+    REQUIRE(a.has_value());
+    REQUIRE(b.has_value());
+
+    center.tick(sim, 0.0);
+
+    std::size_t executing = 0;
+    for (const auto& record : center.history()) {
+        if (record.status == drone::CommandStatus::executing) ++executing;
+    }
+    REQUIRE(executing == 2U);
+}
+
+TEST_CASE("A1 overlapping targets serialise in issue order", "[a1][commands]") {
+    drone::Simulation sim(8, drone::BackendKind::cpu_parallel,
+                          drone::NeighborSearch::spatial_grid);
+    drone::CommandCenter center;
+    const drone::CommandRequest move{
+        drone::CommandType::move_to, {drone::CommandTargetKind::all}, {40, 40, 8, 0}};
+    const auto first = center.issue(move, {}, 8, 0.0);
+    const auto second = center.issue(move, {}, 8, 0.0);
+    REQUIRE(first.has_value());
+    REQUIRE(second.has_value());
+
+    center.tick(sim, 0.0);
+
+    for (const auto& record : center.history()) {
+        if (record.id == *first) {
+            REQUIRE(record.status == drone::CommandStatus::executing);
+        }
+        if (record.id == *second) {
+            REQUIRE(record.status == drone::CommandStatus::queued);
+        }
+    }
+}

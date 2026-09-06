@@ -263,14 +263,25 @@ void CommandCenter::finish(
     }
 }
 
+void CommandCenter::drop_finished() {
+    active_.erase(
+        std::remove_if(active_.begin(), active_.end(),
+                       [this](const PendingCommand& running) {
+                           const CommandRecord* record = find_record(running.id);
+                           return record == nullptr ||
+                                  record->status != CommandStatus::executing;
+                       }),
+        active_.end());
+}
+
 void CommandCenter::abort_all(
     ISwarmControl& simulation, double simulation_time) {
-    if (active_.has_value()) {
-        simulation.hold_position(active_->indices);
-        finish(*active_, CommandStatus::aborted, simulation_time,
+    for (PendingCommand& running : active_) {
+        simulation.hold_position(running.indices);
+        finish(running, CommandStatus::aborted, simulation_time,
                "aborted by operator");
-        active_.reset();
     }
+    active_.clear();
     for (PendingCommand& queued : pending_) {
         finish(queued, CommandStatus::aborted, simulation_time,
                "aborted by operator");
@@ -280,13 +291,14 @@ void CommandCenter::abort_all(
 
 bool CommandCenter::abort(
     std::uint64_t id, ISwarmControl& simulation, double simulation_time) {
-    if (active_.has_value() && active_->id == id) {
+    for (auto it = active_.begin(); it != active_.end(); ++it) {
+        if (it->id != id) continue;
         // The command already executed, so the drones are moving. Neutralise
         // rather than merely dequeue.
-        simulation.hold_position(active_->indices);
-        finish(*active_, CommandStatus::aborted, simulation_time,
+        simulation.hold_position(it->indices);
+        finish(*it, CommandStatus::aborted, simulation_time,
                "aborted by operator");
-        active_.reset();
+        active_.erase(it);
         return true;
     }
     for (auto it = pending_.begin(); it != pending_.end(); ++it) {
@@ -308,62 +320,90 @@ void CommandCenter::tick(ISwarmControl& simulation, double simulation_time) {
         pending_.erase(it);
         // An immediate command does not pre-empt another immediate one: two
         // stop orders serialise in issue order rather than the second
-        // cancelling the first.
-        if (active_.has_value() &&
-            active_->priority != CommandPriority::immediate &&
-            !disjoint(active_->indices, urgent.indices)) {
-            simulation.hold_position(active_->indices);
-            finish(*active_, CommandStatus::aborted, simulation_time,
+        // cancelling the first. Every overlapping normal-priority command
+        // gives way.
+        for (PendingCommand& running : active_) {
+            if (running.priority == CommandPriority::immediate) continue;
+            if (disjoint(running.indices, urgent.indices)) continue;
+            simulation.hold_position(running.indices);
+            finish(running, CommandStatus::aborted, simulation_time,
                    "pre-empted by an immediate command");
-            active_.reset();
         }
+        drop_finished();
         pending_.push_front(std::move(urgent));
         break;
     }
 
-    if (!active_.has_value()) {
-        if (pending_.empty()) return;
-        active_ = std::move(pending_.front());
-        pending_.pop_front();
-        CommandRecord* record = find_record(active_->id);
-        if (record == nullptr) {
-            active_.reset();
-            return;
+    // Promote every pending command whose target set is disjoint from all
+    // running commands AND from every earlier pending command. The second
+    // clause preserves per-drone issue order: two commands aimed at the same
+    // drone still run in the order they were issued, and head-of-line blocking
+    // is confined to the overlapping target set.
+    bool promoted_any = true;
+    while (promoted_any) {
+        promoted_any = false;
+        for (std::size_t index = 0; index < pending_.size(); ++index) {
+            bool blocked = false;
+            for (const PendingCommand& running : active_) {
+                if (!disjoint(pending_[index].indices, running.indices)) {
+                    blocked = true;
+                    break;
+                }
+            }
+            for (std::size_t earlier = 0; !blocked && earlier < index; ++earlier) {
+                if (!disjoint(pending_[index].indices, pending_[earlier].indices)) {
+                    blocked = true;
+                }
+            }
+            if (blocked) continue;
+
+            PendingCommand promoted = std::move(pending_[index]);
+            pending_.erase(pending_.begin() + static_cast<std::ptrdiff_t>(index));
+            CommandRecord* record = find_record(promoted.id);
+            if (record == nullptr) {
+                promoted_any = true;
+                break;
+            }
+            record->status = CommandStatus::executing;
+            record->started_at = simulation_time;
+            if (promoted.indices.empty()) {
+                finish(promoted, CommandStatus::failed, simulation_time,
+                       "target resolved to no drones");
+                promoted_any = true;
+                break;
+            }
+            execute(simulation, promoted, *record);
+            promoted.just_started = true;
+            active_.push_back(std::move(promoted));
+            promoted_any = true;
+            break;
         }
-        record->status = CommandStatus::executing;
-        record->started_at = simulation_time;
-        if (active_->indices.empty()) {
-            finish(*active_, CommandStatus::failed, simulation_time,
-                   "target resolved to no drones");
-            active_.reset();
-            return;
-        }
-        execute(simulation, *active_, *record);
-        active_->just_started = true;
-        return;
     }
 
-    PendingCommand& pending = *active_;
-    CommandRecord* record = find_record(pending.id);
-    if (record == nullptr) {
-        active_.reset();
-        return;
+    // Advance every running command, then drop the ones that finished. A
+    // freshly promoted command clears just_started here and is not evaluated
+    // for completion until the following tick, matching the single-command
+    // behaviour this replaces.
+    for (PendingCommand& running : active_) {
+        CommandRecord* record = find_record(running.id);
+        if (record == nullptr) continue;
+        if (running.just_started) {
+            running.just_started = false;
+            continue;
+        }
+        const CompletionResult completion =
+            simulation.completion(running.indices, running.gate);
+        if (!completion.saw_active) {
+            finish(running, CommandStatus::failed, simulation_time,
+                   "target contains no active drones");
+        } else if (completion.reached) {
+            finish(running, CommandStatus::completed, simulation_time);
+        } else if (simulation_time - record->started_at >= running.timeout) {
+            finish(running, CommandStatus::failed, simulation_time,
+                   "completion gate timed out");
+        }
     }
-    if (pending.just_started) pending.just_started = false;
-    const CompletionResult completion = simulation.completion(
-        pending.indices, pending.gate);
-    if (!completion.saw_active) {
-        finish(pending, CommandStatus::failed, simulation_time,
-               "target contains no active drones");
-        active_.reset();
-    } else if (completion.reached) {
-        finish(pending, CommandStatus::completed, simulation_time);
-        active_.reset();
-    } else if (simulation_time - record->started_at >= pending.timeout) {
-        finish(pending, CommandStatus::failed, simulation_time,
-               "completion gate timed out");
-        active_.reset();
-    }
+    drop_finished();
 }
 
 }  // namespace drone
