@@ -37,8 +37,8 @@ signature and the measured terrain resolution that B1 settles.
 - `src/sim/scenario/definition.hpp`, `.cpp` — `ScenarioDefinition`, parse, discover
 - `src/sim/scenario/module.hpp` — `IScenarioModule`, `ScenarioProgress`
 - `src/sim/scenario/registry.hpp`, `.cpp` — type string → module factory
-- `scripts/dem_to_heightmap.py` — one-off DEM converter
-- `assets/environments/kazdagi/pack.json` + terrain assets
+- `scripts/dem_to_heightmap.py` — one-off DEM converter *(done: B1-T0)*
+- `assets/environments/kazdagi/pack.json` + terrain assets *(`terrain/heightmap.png` and `terrain/SOURCE.md` done: B1-T0)*
 - `assets/scenarios/kazdagi-fire/scenario.json`
 - `tests/test_geo.cpp`, `tests/test_scenario_definition.cpp`, `tests/test_scenario_registry.cpp`
 
@@ -47,7 +47,7 @@ signature and the measured terrain resolution that B1 settles.
 - `src/render/terrain.cpp` — consume the widened heightmap
 - `src/app/scenario.hpp`, `.cpp` — rename `ScenarioRunner` → `ScriptedMissionRunner`
 - `src/app/options.hpp`, `.cpp` — `--scenario-file`
-- `docs/asset-licenses.md` — DEM provenance
+- `docs/asset-licenses.md` — DEM provenance *(done: B1-T0)*
 - `CMakeLists.txt` — new sources and tests
 
 ---
@@ -354,61 +354,50 @@ git commit -m "feat(terrain): store heightmaps at 16 bits so slope survives 1700
 
 ## Task 3: The Kaz Dağları environment pack
 
+> **Task B1-T0 has already done the DEM half of this task.**
+> `scripts/dem_to_heightmap.py`, `assets/environments/kazdagi/terrain/heightmap.png`
+> (1024 × 1024, 16-bit) and the `docs/asset-licenses.md` row exist and are
+> committed. Do not fetch a DEM, do not write the converter, and do not
+> re-derive the terrain numbers — read them out of
+> `assets/environments/kazdagi/terrain/SOURCE.md`. What remains here is
+> `pack.json`, `index.json`, and the segment-count measurement.
+
 **Files:**
-- Create: `scripts/dem_to_heightmap.py`, `assets/environments/kazdagi/pack.json`, `assets/environments/kazdagi/terrain/heightmap.png`
-- Modify: `assets/environments/index.json`, `docs/asset-licenses.md`
+- Create: `assets/environments/kazdagi/pack.json`
+- Modify: `assets/environments/index.json`
 
 **Interfaces:**
-- Consumes: 16-bit `Heightmap` (Task 2)
+- Consumes: 16-bit `Heightmap` (Task 2); the heightmap and terrain numbers from B1-T0
 - Produces: an environment pack whose `worldSize` and `maxHeight` come from real DEM data — B2's fire model samples its slope
 
-- [ ] **Step 1: Write the converter**
+- [ ] **Step 1: Read the terrain numbers out of `SOURCE.md`**
 
-Create `scripts/dem_to_heightmap.py`. It takes a GeoTIFF DEM tile and a
-bounding box, and writes a 16-bit greyscale PNG plus the pack numbers:
+B1-T0 fetched the DEM, wrote `scripts/dem_to_heightmap.py`, produced
+`assets/environments/kazdagi/terrain/heightmap.png` and recorded the
+provenance row in `docs/asset-licenses.md`. Read
+`assets/environments/kazdagi/terrain/SOURCE.md` and take the three numbers
+Step 2 needs:
 
-```python
-"""Convert a DEM tile to a 16-bit heightmap and the pack's terrain numbers.
+| Field | Value |
+|---|---:|
+| `worldSize` | `30000` |
+| `maxHeight` | `1765.99` |
+| `groundAltitude` | `0.00` |
 
-Usage:
-  python scripts/dem_to_heightmap.py --dem <tile.tif> \
-      --lat 39.7061 --lon 26.8925 --size 30000 --out assets/environments/kazdagi
+Two things in that file change what you write, so read it rather than copying
+the table: `groundAltitude` is `0.00` because the box reaches the Gulf of
+Edremit, and the terrain elevation at the anchor is 1400.35 m, which is not the
+`480.0` that Task 1's fixture uses for `ground_altitude_m`. Task 5 has to
+choose that value deliberately.
 
-Prints the worldSize, maxHeight and groundAltitude to paste into pack.json and
-scenario.json, so the two files cannot disagree about the same terrain.
-"""
-```
+Re-running the converter is neither needed nor wanted; its output is
+deterministic and the asset is committed under LFS.
 
-Sample the DEM on a square grid centred on the anchor, `size` metres across,
-using the same metres-per-degree scaling as `src/core/geo.cpp` so the pack and
-the runtime agree. Write `(height - minimum) / (maximum - minimum) * 65535` as
-16-bit. Print `worldSize` (the size argument), `maxHeight`
-(`maximum - minimum`) and `groundAltitude` (`minimum`).
-
-- [ ] **Step 2: Fetch the DEM and run the converter**
-
-Copernicus DEM GLO-30 or SRTM 1-arcsecond covers Kaz Dağları
-(≈39.70 N, 26.89 E). A 30 km box at 30 m resolution is about 1000 × 1000
-samples.
-
-```bash
-python scripts/dem_to_heightmap.py --dem <tile.tif> \
-    --lat 39.7061 --lon 26.8925 --size 30000 \
-    --out assets/environments/kazdagi
-```
-
-- [ ] **Step 3: Record provenance before committing the asset**
-
-Add a row to `docs/asset-licenses.md` with the tile id, the source URL, the
-licence, and the retrieval date. That file currently records that *no* asset in
-this repository has established redistribution rights; an open-licensed DEM with
-documented provenance is the first that does, and it should not be quietly
-mixed in with the unresolved ones.
-
-- [ ] **Step 4: Write the pack**
+- [ ] **Step 2: Write the pack**
 
 Create `assets/environments/kazdagi/pack.json`, following
-`assets/environments/default/pack.json`. Use the converter's printed numbers:
+`assets/environments/default/pack.json`. The terrain numbers below are the
+ones B1-T0 measured and recorded in `SOURCE.md` — do not round them:
 
 ```jsonc
 {
@@ -416,7 +405,7 @@ Create `assets/environments/kazdagi/pack.json`, following
   "version": 1,
   "terrain": {
     "worldSize": 30000,
-    "maxHeight": 1700,
+    "maxHeight": 1765.99,
     "segments": 512,
     "heightmap": "terrain/heightmap.png",
     "albedo": "terrain/forest.jpg",
@@ -434,7 +423,7 @@ unlicensed art — the point of this pack is the terrain.
 
 Register it in `assets/environments/index.json` beside the other three.
 
-- [ ] **Step 5: Measure the render cost of the segment count**
+- [ ] **Step 3: Measure the render cost of the segment count**
 
 `segments: 512` over 30 km is 58 m per segment, against the default pack's
 3.1 m over 400 m. Measure rather than assume:
@@ -449,18 +438,18 @@ Record frame CPU mean and p99. If p99 exceeds the 20 ms control tick, halve
 the commit message — this is the number B2's fire raster resolution will be
 argued against.
 
-- [ ] **Step 6: Run the suite**
+- [ ] **Step 4: Run the suite**
 
 Run: `ctest --preset dev --output-on-failure`
 Expected: PASS. `tests/test_environment_pack.cpp` and
 `tests/test_manifests.cpp` parse every pack in `index.json`, so a malformed
 `pack.json` fails here.
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 5: Commit**
 
 ```bash
-git add scripts/dem_to_heightmap.py assets/environments/kazdagi assets/environments/index.json docs/asset-licenses.md
-git commit -m "feat(assets): add the Kaz Daglari environment pack from Copernicus DEM"
+git add assets/environments/kazdagi/pack.json assets/environments/index.json
+git commit -m "feat(assets): add the Kaz Daglari environment pack over the B1-T0 heightmap"
 ```
 
 ---

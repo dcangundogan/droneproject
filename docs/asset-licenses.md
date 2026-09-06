@@ -2,6 +2,11 @@
 
 **Status:** Day 1 (P0) inventory · **Commit at inventory time:** `0ed38a2`
 
+**Amended 2026-09-06 (B1-T0):** section 1 gained a *Cleared* subsection for the
+Kaz Dağları terrain, the first asset in this repository with documented
+redistribution rights. The original inventory's blanket statement that no asset
+had such rights has been narrowed to the nine files it was actually about.
+
 This file records provenance for every binary asset shipped in `assets/` and
 for every third-party dependency linked into `drone-sim` / `drone-view`.
 
@@ -24,14 +29,42 @@ Only these evidence sources were used. No upstream origin was guessed.
 
 ## 1. Binary assets under `assets/`
 
+Split by whether redistribution rights are established. Nothing may move from
+1.2 to 1.1 without a written licence and a recorded retrieval date.
+
+### 1.1 Cleared — documented open-licence assets
+
+These have a named upstream, a licence, and a retrieval date, and may appear in
+manuscript figures and in a Zenodo deposit provided the required attribution
+travels with them.
+
+| File | Bytes | Upstream origin | Licence | Required attribution | Retrieved | Status |
+|---|---:|---|---|---|---|---|
+| `assets/environments/kazdagi/terrain/heightmap.png` | 1,496,391 | Copernicus DEM GLO-30 (COP-DEM_GLO-30) tiles `Copernicus_DSM_COG_10_N39_00_E026_00_DEM` and `..._E027_00_DEM`, from the AWS Open Data bucket `copernicus-dem-30m` (`https://copernicus-dem-30m.s3.amazonaws.com/`). Derived: cropped to a 30 km box at 39.7061 N, 26.8925 E, resampled to 1024 × 1024 and requantised to 16 bits by `scripts/dem_to_heightmap.py`. | Free licence for the general public under the ESA-User licence for the use of CCM data, per the COP-DEM collection description (`https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM`). Redistribution of derived products is permitted with the attribution opposite. | `produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved` | 2026-09-06 | **CLEARED** |
+
+Full provenance — tile SHA-256s, the exact bounding box, the converter command
+line, and the verification that was run — is in
+`assets/environments/kazdagi/terrain/SOURCE.md`. The source tiles themselves are
+build inputs, not assets: they are not committed.
+
+The rest of the Kaz Dağları pack is **not** covered by this row. Task 3 of the
+B1 plan reuses the sky and albedo art from the `default` pack, which is listed
+in 1.2 and is not cleared; a figure rendering that pack is therefore still
+blocked on the sky and albedo, not on the terrain.
+
+### 1.2 Unresolved — imported from the retired viewer
+
 Every file below entered the repository in commit `f0078b7`
 ("assets: import world assets from the retired viewer under LFS"), which states
 the files are byte-identical to the retired browser viewer's `public/assets`.
 That commit records no upstream source, author, or license for any of them, and
 none of the files carries an embedded copyright or license field.
 
-**Consequence: no asset in this repository has established redistribution or
+**Consequence: none of the nine files below has established redistribution or
 publication rights.** None of them may appear in a manuscript figure as-is.
+(Until 2026-09-06 this sentence read "no asset in this repository", which was
+true of the whole repository at inventory time; the entry in 1.1 is the first
+exception.)
 
 | File | Bytes | Embedded metadata found | Upstream origin | License | Status |
 |---|---:|---|---|---|---|
@@ -138,5 +171,8 @@ EULA installed alongside the toolkit. CPU-only builds have no CUDA dependency.
 - `LICENSE` (Apache-2.0) and `NOTICE`.
 - The upstream license text of each dependency in section 2.
 - This file.
+- The Copernicus attribution line from section 1.1, if the deposit or any
+  figure carries the Kaz Dağları terrain. That asset is cleared for
+  redistribution, but only with that line.
 - Either cleared replacement assets, or an `assets/` tree excluded from the
   deposit with the exclusion stated in the Data Availability Statement.
