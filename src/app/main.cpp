@@ -72,7 +72,7 @@ int main(int argc, const char* const* argv) {
         const auto environment = drone::render::load_environment_pack(
             std::filesystem::path(DRONE_ASSET_DIR) / "environments/default");
         drone::net::UnifiedWebSocketServer publisher(
-            "0.0.0.0", options.websocket_port, 0.02, options.drones
+            options.websocket_host, options.websocket_port, 0.02, options.drones
         );
         publisher.set_scenario(options.scenario);
         std::unique_ptr<drone::net::FrameRecorder> frame_recorder;

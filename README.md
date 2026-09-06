@@ -172,7 +172,10 @@ Publish 10,000 CUDA drones over protocol-v1:
   --backend gpu --headless --drones 10000 --duration 30 --websocket
 ```
 
-The server listens on `ws://localhost:8767`. Add
+The server listens on `ws://127.0.0.1:8767`. It publishes full swarm state and
+the scenario's obstacle geometry with no authentication or transport security,
+so binding it beyond loopback exposes both — pass `--websocket-host <address>`
+only on a network where that is acceptable. Add
 `--record .\out\state.jsonl` to retain the published stream. Available scripted
 CPU scenarios include `demo`, `patrol`, `survey`, `orbit`, `showcase`, and
 `arrow_dance`.

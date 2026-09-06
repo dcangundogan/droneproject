@@ -126,3 +126,16 @@ TEST_CASE("runner rejects a non-positive formation spacing", "[p4][cli]") {
         "drone-sim", "--formation-spacing", "1e15", "--drones", "10000"};
     REQUIRE_THROWS_AS(drone::parse_options(5, count_last), std::invalid_argument);
 }
+
+TEST_CASE("A0 the websocket publisher binds loopback by default", "[a0][options]") {
+    const char* argv[] = {"drone-sim", "--websocket"};
+    const auto options = drone::parse_options(2, argv);
+    REQUIRE(options.websocket);
+    REQUIRE(options.websocket_host == "127.0.0.1");
+}
+
+TEST_CASE("A0 a wider bind is an explicit opt-in", "[a0][options]") {
+    const char* argv[] = {"drone-sim", "--websocket", "--websocket-host", "0.0.0.0"};
+    const auto options = drone::parse_options(4, argv);
+    REQUIRE(options.websocket_host == "0.0.0.0");
+}

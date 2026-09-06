@@ -99,6 +99,12 @@ RunnerOptions parse_options(int argc, const char* const* argv) {
             const auto port = parse_integer<unsigned int>(require_value(i, argc, argv), arg);
             if (port == 0 || port > 65535) throw std::invalid_argument("--ws-port is out of range");
             options.websocket_port = static_cast<std::uint16_t>(port);
+        } else if (arg == "--websocket-host") {
+            const auto value = require_value(i, argc, argv);
+            if (value.empty()) {
+                throw std::invalid_argument("--websocket-host must not be empty");
+            }
+            options.websocket_host = std::string(value);
         } else if (arg == "--scenario") {
             options.scenario = std::string(require_value(i, argc, argv));
         } else if (arg == "--controller") {
@@ -162,6 +168,7 @@ std::string runner_usage() {
         "  --scenario-no-loop         Stop scenario sequencing after one pass\n"
         "  --websocket                Serve viewer protocol on port 8767\n"
         "  --ws-port PORT             Override the WebSocket port\n"
+        "  --websocket-host ADDRESS   Publisher bind address (default 127.0.0.1)\n"
         "  --record PATH              Record protocol envelopes as JSONL\n";
 }
 

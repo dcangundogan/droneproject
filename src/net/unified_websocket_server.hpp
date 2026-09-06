@@ -20,7 +20,7 @@ public:
     using Tap = std::function<void(std::string_view)>;
 
     UnifiedWebSocketServer(
-        std::string host = "0.0.0.0", std::uint16_t port = 8767,
+        std::string host = "127.0.0.1", std::uint16_t port = 8767,
         double sim_dt = 0.004, std::size_t count = 0
     );
     ~UnifiedWebSocketServer();

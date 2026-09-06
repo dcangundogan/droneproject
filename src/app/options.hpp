@@ -31,6 +31,7 @@ struct RunnerOptions {
     bool headless = false;
     bool websocket = false;
     std::uint16_t websocket_port = 8767;
+    std::string websocket_host = "127.0.0.1";
     std::string scenario = "none";
     bool scenario_loop = true;
     std::optional<std::filesystem::path> recording;
