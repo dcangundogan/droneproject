@@ -22,7 +22,10 @@ jobs:
           # ships that toolset.
           - os: windows-2022
             preset: windows-msvc
-          - os: ubuntu-latest
+          # Pinned, not `ubuntu-latest`: on 26.04 the CUDA 12.9 packages are
+          # unavailable, and the default build fuses multiply-adds, which
+          # diverges from the formation_grid golden trace.
+          - os: ubuntu-24.04
             preset: linux-gcc
     runs-on: ${{ matrix.os }}
     steps:
@@ -58,7 +61,7 @@ jobs:
     # Linux install is reliable. This job only proves the CUDA sources compile;
     # runtime behaviour is the opt-in real-GPU job below, and every measurement
     # under docs/evidence/ records the Windows 12.9 toolchain that produced it.
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       # assets/ is tracked with Git LFS (.gitattributes). Without this the
       # checkout leaves pointer files in place and every test that parses a
@@ -107,7 +110,7 @@ jobs:
           --samples 5 --warmup 2 --repeats 1 --seed 42
 
   sanitizers:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       # assets/ is tracked with Git LFS (.gitattributes). Without this the
       # checkout leaves pointer files in place and every test that parses a

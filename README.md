@@ -386,6 +386,7 @@ than it is.
 | `health` | Same — never assigned. Reported as unavailable. |
 | Sensors and estimation | Not modelled. The controller consumes exact state, so results carry no measurement noise, quantization, or estimation delay, and are optimistic. |
 | Flight model | A reduced-order translational model with motor lag, quadratic drag, and a thrust-tilt approximation. All four motors receive the same command; there is no torque, inertia tensor, or rigid-body attitude dynamics. Not a high-fidelity 6-DoF quadrotor model. |
+| Motor command | The normalised motor command is the square root of the thrust demand, matching the quadratic thrust model. Earlier revisions used the demand directly, so vehicles hovered about 3.18 m below their commanded altitude. Committed evidence under `docs/evidence/` predates the correction and has not been re-measured. |
 | Battery | Constant linear drain, independent of thrust, speed, and mass. No energy, endurance, or range conclusion can be drawn from it. |
 | Collision statistics | Governed by a 0.3 m centre-to-centre legacy trigger that undercounts geometry-derived contacts. See [the collision model](docs/collision-model.md). |
 | `gpu_crossover_n = 1250` | A legacy dispatch threshold derived from the simplified backend microbenchmark. It is not an end-to-end crossover; automatic selection changes execution semantics while CPU/CUDA numerical parity remains ungated. It is unchanged pending new comparable backend-mode evidence. |

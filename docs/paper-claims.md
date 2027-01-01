@@ -73,6 +73,12 @@ the retired Python oracle establishes port correctness, not physical validity.
    speed, and mass. No energy, endurance, or range claim may be made from it.
 4. Results measured on one machine must state hardware generalizability as a
    limitation.
+5. All evidence recorded before the motor-command correction was produced with
+   the linear mapping inherited from the Python oracle, which leaves an armed
+   vehicle about 3.18 m below its commanded altitude. Contact, path-length,
+   completion and CPU/CUDA parity numbers must be re-measured before they are
+   claimed for the corrected model. The golden-trace tests (C1) still verify
+   the port, with `legacy_linear_motor_command` enabled.
 
 ## Change log
 

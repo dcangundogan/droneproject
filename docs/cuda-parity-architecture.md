@@ -189,7 +189,9 @@ Each CUDA physics substep preserves the CPU expression sequence:
 1. Calculate motor lag `alpha = dt / (motor_time_constant + dt)`.
 2. Derive desired acceleration from velocity command, force components, force
    norm, thrust limiting, armed-dependent vertical target thrust, average
-   current motor, and the clamped common motor command.
+   current motor, and the common motor command, which is the square root of the
+   clamped thrust fraction (or the fraction itself when
+   `legacy_linear_motor_command` is set).
 3. Derive RPM, revolutions per second, per-motor thrust, ground-effect ratio and
    cap, total thrust, and thrust components from roll and pitch.
 4. Calculate per-component quadratic drag, update velocity, apply XY and Z

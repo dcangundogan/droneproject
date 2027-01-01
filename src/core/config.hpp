@@ -22,6 +22,12 @@ struct SimulationConfig {
     // 20 N limit, a 28.6 degree tilt left less vertical thrust than gravity
     // plus drag and caused drones to descend during horizontal flight.
     float max_thrust = 40.0F;
+    // Thrust is quadratic in rotor speed, so the normalised motor command is the
+    // square root of the normalised thrust demand. The retired Python oracle
+    // used the demand directly, which under-produces thrust and leaves an armed
+    // vehicle hovering about 3.18 m below its commanded altitude. Set this only
+    // to compare against the pinned golden traces.
+    bool legacy_linear_motor_command = false;
     float motor_time_constant = 0.05F;
     float drag_coefficient = 0.5F;
     float max_velocity_xy = 5.0F;

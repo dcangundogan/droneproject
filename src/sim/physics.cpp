@@ -73,7 +73,9 @@ void PhysicsEngine::step(float dt) {
         );
         const float thrust_scale = std::min(1.0F, max_thrust / (force_norm + 0.001F));
         const float target_thrust_z = state_.armed[i] != 0U ? force_z * thrust_scale : 0.0F;
-        const float target_motor = std::clamp(target_thrust_z / max_thrust, 0.0F, 1.0F);
+        const float thrust_fraction = std::clamp(target_thrust_z / max_thrust, 0.0F, 1.0F);
+        const float target_motor = config_.legacy_linear_motor_command
+            ? thrust_fraction : std::sqrt(thrust_fraction);
         const float current_motor = (
             state_.motor_0[i] + state_.motor_1[i] +
             state_.motor_2[i] + state_.motor_3[i]

@@ -1,5 +1,6 @@
 #include "core/config.hpp"
 #include "sim/physics.hpp"
+#include "sim/simulation.hpp"
 #include "support/golden_trace.hpp"
 
 #include <cmath>
@@ -20,6 +21,7 @@ void check_fixture(std::size_t count) {
 
     drone::SimulationConfig config;
     config.num_drones = count;
+    config.legacy_linear_motor_command = true;
     drone::PhysicsEngine physics(config);
     auto& state = physics.state();
     auto& commands = physics.velocity_commands();
@@ -70,4 +72,30 @@ void check_fixture(std::size_t count) {
 TEST_CASE("one physics substep matches the Python float32 oracle", "[physics][parity][phase1]") {
     SECTION("N=25") { check_fixture(25); }
     SECTION("N=1000") { check_fixture(1000); }
+}
+
+TEST_CASE("a zero velocity command holds an armed vehicle level", "[physics][hover]") {
+    const auto settled_vertical_speed = [](bool legacy) {
+        drone::SimulationConfig config;
+        config.num_drones = 1;
+        config.legacy_linear_motor_command = legacy;
+        drone::PhysicsEngine physics(config);
+        physics.reset(1);
+        physics.state().z[0] = 1000.0F;
+        physics.state().armed[0] = 1U;
+        for (int step = 0; step < 2500; ++step) physics.step(config.physics_dt);
+        return physics.state().vz[0];
+    };
+    REQUIRE(std::abs(settled_vertical_speed(false)) <= 0.01F);
+    // The retired oracle's mapping sinks under the same command.
+    REQUIRE(settled_vertical_speed(true) < -1.0F);
+}
+
+TEST_CASE("takeoff settles at the commanded altitude", "[physics][hover]") {
+    drone::Simulation simulation(1);
+    simulation.set_obstacles({});
+    simulation.takeoff(8.0F);
+    for (int tick = 0; tick < 600; ++tick) simulation.step();
+    // The controller's position deadband is 0.15 m.
+    REQUIRE(std::abs(simulation.state().z[0] - 8.0F) <= 0.16F);
 }
