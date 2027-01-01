@@ -25,6 +25,9 @@ public:
     void arm_all() noexcept;
     void disarm_all() noexcept;
     void step(float dt);
+    void set_legacy_linear_motor_command(bool enabled) noexcept {
+        config_.legacy_linear_motor_command = enabled;
+    }
 
     [[nodiscard]] SwarmState& state() noexcept { return state_; }
     [[nodiscard]] const SwarmState& state() const noexcept { return state_; }

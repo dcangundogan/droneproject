@@ -18,6 +18,7 @@ void require_trace(const std::string& scenario, bool apply_formation) {
         (scenario + "_n25_seed42.json")
     );
     drone::Simulation simulation(25);
+    simulation.use_legacy_linear_motor_command();
     if (apply_formation) {
         simulation.set_obstacles(drone::render::load_environment_pack(
             std::filesystem::path(DRONE_ASSET_DIR) / "environments/default"

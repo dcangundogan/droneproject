@@ -419,8 +419,10 @@ __global__ void reduced_order_physics_kernel(
         1.0F, max_thrust / (force_norm + 0.001F));
     const float target_thrust_z = armed[i] != 0U
         ? force_z * thrust_scale : 0.0F;
-    const float target_motor = fminf(fmaxf(
+    const float thrust_fraction = fminf(fmaxf(
         target_thrust_z / max_thrust, 0.0F), 1.0F);
+    const float target_motor = config.legacy_linear_motor_command
+        ? thrust_fraction : sqrtf(thrust_fraction);
     const float current_motor = (
         motors[i * 4] + motors[i * 4 + 1] +
         motors[i * 4 + 2] + motors[i * 4 + 3]) / 4.0F;

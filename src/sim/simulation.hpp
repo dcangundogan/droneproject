@@ -45,6 +45,9 @@ public:
     [[nodiscard]] float formation_spacing_override() const noexcept {
         return formation_spacing_override_;
     }
+    // Reproduces the retired Python oracle's motor command for golden-trace
+    // comparison. CPU only; throws on a CUDA simulation.
+    void use_legacy_linear_motor_command();
     void takeoff(float altitude);
     void land();
     void set_waypoint(float x, float y, float z);

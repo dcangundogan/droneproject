@@ -90,6 +90,15 @@ Simulation::Simulation(
     }
 }
 
+void Simulation::use_legacy_linear_motor_command() {
+    if (simulation_backend_ != nullptr) {
+        throw std::logic_error(
+            "the legacy motor command is only available on the CPU simulation");
+    }
+    config_.legacy_linear_motor_command = true;
+    physics_.set_legacy_linear_motor_command(true);
+}
+
 CompletionResult Simulation::completion(
     std::span<const std::size_t> indices, const CompletionGate& gate) {
     if (simulation_backend_ != nullptr) {

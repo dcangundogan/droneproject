@@ -20,6 +20,7 @@ void check_trajectory(const std::string& scenario) {
     REQUIRE(trace.drone_count() == 25);
 
     drone::Simulation simulation(25);
+    simulation.use_legacy_linear_motor_command();
     simulation.reset();
     simulation.takeoff(8.0F);
 
